@@ -2,6 +2,18 @@ const {test}=require('node:test'),assert=require('node:assert/strict'),fs=requir
 const {chromium,webkit}=require('playwright');
 const DOCS=process.env.TAB_TEST_DOCS || path.resolve(__dirname,'../docs'),ORIGIN='http://localhost:18479';
 const api=(page,url,method='GET',body)=>page.evaluate(async({url,method,body})=>{const r=await fetch(url,{method,body:body?JSON.stringify(body):undefined});if(!r.ok)throw Error(await r.text());return r.json();},{url,method,body});
+// waitForFunction treats an async predicate's Promise as truthy. Await each read.
+async function waitForDurableRead(page, condition, names, source){
+ const failure=new Error(source+' did not expose both durable racks within 5 seconds');
+ let timer;
+ const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>reject(failure),5000);});
+ try{
+  while(true){
+   if(await Promise.race([page.evaluate(condition,names),timeout]))return;
+   await Promise.race([new Promise(resolve=>setTimeout(resolve,100)),timeout]);
+  }
+ }finally{clearTimeout(timer);}
+}
 async function context(browser){
  const ctx=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'});
  await ctx.route('**/*',async route=>{const url=new URL(route.request().url());if(url.origin!==ORIGIN)return route.abort();const file=path.resolve(DOCS,decodeURIComponent(url.pathname).slice(1));if(!file.startsWith(DOCS+path.sep))return route.abort();try{await route.fulfill({status:200,contentType:{'.html':'text/html','.js':'application/javascript','.json':'application/json','.css':'text/css','.woff2':'font/woff2'}[path.extname(file)]||'application/octet-stream',body:fs.readFileSync(file)});}catch(_){await route.fulfill({status:404,body:'Not found'});}});
@@ -246,7 +258,7 @@ for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]]){
     // committed racks before a cold third page reads its initial snapshot.
     // A lost cross-tab write still fails this test (bounded 5 s, no skips).
     const expectedRacks=['Quota contender allowed','Quota legitimate owner'];
-    await second.waitForFunction(async names=>{
+    await waitForDurableRead(second,async names=>{
       try{
         const idb=window.OCEstadoIDB;
         if(!idb||idb.soportado===false||typeof idb.leer!=='function')return false;
@@ -254,19 +266,19 @@ for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]]){
         return Array.isArray(saved?.ubicaciones)&&names.every(n=>
           saved.ubicaciones.filter(u=>u.nombre===n&&!u.borrado).length===1);
       }catch(_){return false;}
-    },expectedRacks,{timeout:5000,polling:100});
+    },expectedRacks,'IndexedDB');
     const third=await ctx.newPage();await third.goto(ORIGIN+'/index.html',{waitUntil:'load'});
     // Cold-start IndexedDB rescue runs asynchronously after the HTML load.
     // Wait for the actual API on the THIRD page to expose the committed state,
     // not just for the second page's IDB mirror to contain the data. Still
     // assert that neither rack disappears, duplicates, or stays invisible.
     try{
-      await third.waitForFunction(async names=>{
+      await waitForDurableRead(third,async names=>{
         const r=await fetch('/api/ubicaciones');
         if(!r.ok)return false;
         const racks=await r.json();
         return names.every(n=>racks.filter(x=>x.nombre===n).length===1);
-      },expectedRacks,{timeout:5000,polling:100});
+      },expectedRacks,'Cold tab API');
     }catch(error){
       const facts=await third.evaluate(async()=>{
         const racks=await (await fetch('/api/ubicaciones')).json();
