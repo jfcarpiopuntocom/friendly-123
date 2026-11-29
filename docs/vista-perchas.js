@@ -895,21 +895,67 @@
         _cablearCompradores(body);
         return;
       }
-      body.innerHTML = resumenHtml + repartoHtml + `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;">${
+      const esLang = String(window.OCI18n?.locale?.() || 'en').startsWith('es');
+      const barraFiltro = prods.length > 4
+        ? `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">
+             <input id="vp-carpeta-buscar" type="search" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="search" placeholder="${esLang ? 'Buscar en esta percha…' : 'Search this shelf…'}" style="flex:1;min-width:150px;min-height:44px;padding:8px 12px;border:2px solid var(--azul-medio,#2c4a68);border-radius:8px;font-size:16px;background:#fff;color:var(--ink);">
+             <button type="button" id="vp-carpeta-bajo" aria-pressed="false" style="min-height:44px;padding:6px 12px;border:2px solid var(--azul-medio,#2c4a68);border-radius:8px;background:#fff;color:var(--azul-medio,#2c4a68);font-size:13px;font-weight:700;cursor:pointer;touch-action:manipulation;">${esLang ? 'Stock bajo / 0' : 'Low / 0 stock'}</button>
+           </div>`
+        : '';
+      body.innerHTML = resumenHtml + repartoHtml + barraFiltro + `<div id="vp-carpeta-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;">${
         prods.map((p) => {
           const c = SIMON[p.estado] || SIMON.azul;
           const estrella = p.estrella ? '★ ' : '';
           const puedeEd = !!(window.OCAuth && window.OCAuth.puedeGestionar && window.OCAuth.puedeGestionar());
-          return `<button data-vp-prod="${esc(p.id)}" style="text-align:left;border:2px solid ${c.border};border-radius:10px;padding:0;overflow:hidden;background:var(--blanco-calido,#fbf5e8);cursor:pointer;">
+          const stock = window.OCBusinessReadModel?.stock(p);
+          const bajoFlag = stock?.known && (stock.units === 0 || stock.units <= p.umbralAmarillo) ? '1' : '0';
+          return `<button type="button" data-vp-prod="${esc(p.id)}" data-vp-nombre="${esc((p.nombre || '') + ' ' + (p.sku || '') + ' ' + (p.barcode || ''))}" data-vp-bajo="${bajoFlag}" style="text-align:left;border:2px solid ${c.border};border-radius:10px;padding:0;overflow:hidden;background:var(--blanco-calido,#fbf5e8);cursor:pointer;">
             <div style="height:8px;background:${c.bg};"></div>
             <div style="padding:10px 12px;">
               <strong style="font-family:var(--font-display);font-size:15px;color:var(--ink);display:block;line-height:1.2;">${estrella}${esc(p.nombre)}</strong>
               <div style="font-size:13px;color:var(--ink-soft);margin-top:4px;">Stock: ${p.stockActual} · ${money(p.precio)}</div>
-              ${puedeEd ? `<span data-vp-edit="${esc(p.id)}" style="display:inline-block;margin-top:8px;padding:4px 12px;border:2px solid var(--azul-medio,#2E6278);border-radius:5px;font-size:13px;font-weight:700;color:var(--azul-medio,#2E6278);">Edit</span>` : ""}
+              ${puedeEd ? `<span data-vp-edit="${esc(p.id)}" style="display:inline-flex;align-items:center;min-height:36px;margin-top:8px;padding:4px 12px;border:2px solid var(--azul-medio,#2E6278);border-radius:5px;font-size:13px;font-weight:700;color:var(--azul-medio,#2E6278);">Edit</span>` : ""}
             </div>
           </button>`;
         }).join('')
       }</div>`;
+      const fInput = body.querySelector('#vp-carpeta-buscar');
+      const fBajo = body.querySelector('#vp-carpeta-bajo');
+      const cGrid = body.querySelector('#vp-carpeta-grid');
+      if (fInput && fBajo && cGrid) {
+        let soloBajo = false;
+        const filtrarCarpeta = () => {
+          const q = (fInput.value || '').trim().toLowerCase();
+          let vis = 0;
+          cGrid.querySelectorAll('[data-vp-prod]').forEach((card) => {
+            const okTxt = !q || (card.getAttribute('data-vp-nombre') || '').toLowerCase().includes(q);
+            const okBajo = !soloBajo || card.getAttribute('data-vp-bajo') === '1';
+            const show = okTxt && okBajo;
+            card.style.display = show ? '' : 'none';
+            if (show) vis += 1;
+          });
+          let emptyEl = body.querySelector('#vp-carpeta-vacio');
+          if (vis === 0) {
+            if (!emptyEl) {
+              emptyEl = document.createElement('p');
+              emptyEl.id = 'vp-carpeta-vacio';
+              emptyEl.setAttribute('role', 'status');
+              emptyEl.style.cssText = 'grid-column:1/-1;margin:8px 0;font-size:14px;color:var(--ink);font-weight:700;';
+              cGrid.appendChild(emptyEl);
+            }
+            emptyEl.textContent = esLang ? 'Ningún producto coincide con el filtro.' : 'No products match this filter.';
+          } else if (emptyEl) emptyEl.remove();
+        };
+        fInput.addEventListener('input', filtrarCarpeta);
+        fInput.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && fInput.value) { ev.stopPropagation(); fInput.value = ''; filtrarCarpeta(); } });
+        fBajo.addEventListener('click', () => {
+          soloBajo = !soloBajo;
+          fBajo.setAttribute('aria-pressed', String(soloBajo));
+          fBajo.style.background = soloBajo ? 'var(--azul-medio,#2c4a68)' : '#fff';
+          fBajo.style.color = soloBajo ? '#fff' : 'var(--azul-medio,#2c4a68)';
+          filtrarCarpeta();
+        });
+      }
       _cablearCompradores(body);
     } catch (err) {
       body.innerHTML = `<p style="color:var(--rojo,#a3392a);font-size:14px;">No se pudo cargar: ${esc(err.message)}</p>`;

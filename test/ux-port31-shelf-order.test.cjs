@@ -14,6 +14,8 @@ for(const [i,path] of paths.entries())test('UX shelves null-last ascending/desce
  assert.deepEqual(order(src,i,false),['ten','two','zero','unknown','missing']);
  // All unrelated code, including transfers and report projection, is byte identical.
  let normalized=src.replace(chunk(src,...bounds[i]),chunk(old,...bounds[i])).replace(chunk(src,...sortBounds[i]),chunk(old,...sortBounds[i]));
+ const oldRender=[["      body.innerHTML = resumenHtml + repartoHtml + `<div style=\"display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;\">","    } catch (err) {\n      body.innerHTML ="],["body.innerHTML=resumenHtml+repartoHtml+`<div style=\"display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;\">","}catch(err){body.innerHTML="]],newRender=[["      const esLang = String(window.OCI18n?.locale?.() || 'en').startsWith('es');","    } catch (err) {\n      body.innerHTML ="],["const esLang=String(window.OCI18n?.locale?.()||\"en\").startsWith(\"es\"),barraFiltro","}catch(err){body.innerHTML="]];
+ normalized=normalized.replace(chunk(normalized,...newRender[i]),chunk(old,...oldRender[i]));
  assert.equal(normalized,old);
 });
 for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]])test('UX shelves sort preference and touch controls '+name,async()=>{
