@@ -74,4 +74,4 @@ html.ui2 .tecla{background:#FFFFFF!important;border:1px solid #E8ECF2!important;
 html.ui2 .tecla.hundida{background:#0F1923!important;border-color:#0F1923!important;color:#FFFFFF!important;-webkit-text-fill-color:#FFFFFF!important;box-shadow:none!important}
 
 html.ui2 :focus-visible{outline:3px solid #5294AC!important;outline-offset:2px}
-@media (prefers-reduced-motion:reduce){html.ui2 *{transition:none!important}}
+@media (prefers-reduced-motion:reduce){html.ui2 *{transition:none!important;animation-duration:0.01ms!important;animation-iteration-count:1!important;scroll-behavior:auto!important}}
