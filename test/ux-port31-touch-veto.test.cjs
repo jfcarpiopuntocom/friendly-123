@@ -4,7 +4,10 @@ const {chromium,webkit}=require('playwright');
 const base='9d1f33e3e202e18255cf06b368476cbbfc43da54';
 test('UX: JFC vetoes preserve undo and accounting',()=>{
  const read=p=>fs.readFileSync(p,'utf8'),old=p=>execFileSync('git',['show',base+':'+p],{encoding:'utf8'});
- assert.equal(read('docs/avanzado-extra.js'),old('docs/avanzado-extra.js'));
+ // Only the workshop #31 target-label hunk is allowed in Advanced; all other bytes remain protected.
+ for(const [p,from,to] of [["docs/avanzado-extra.js","          <span style=\"color:var(--ink-soft);\">${fmtVentas(f.ventasBrutas)} sold · ${f.cumplimientoMeta ?? 0}% of target</span>","          <span style=\"color:var(--ink-soft);\">${fmtVentas(f.ventasBrutas)} sold · ${f.cumplimientoMeta == null ? ((window.OCI18n && window.OCI18n.getLang && window.OCI18n.getLang() === \"es\") ? \"Sin meta\" : \"No target set\") : f.cumplimientoMeta + \"% of target\"}</span>"],["docs/avanzado-extra.min.js","          <span style=\"color:var(--ink-soft);\">${fmtVentas(f.ventasBrutas)} sold \\xB7 ${f.cumplimientoMeta??0}% of target</span>","          <span style=\"color:var(--ink-soft);\">${fmtVentas(f.ventasBrutas)} sold \\xB7 ${f.cumplimientoMeta==null?window.OCI18n&&window.OCI18n.getLang&&window.OCI18n.getLang()===\"es\"?\"Sin meta\":\"No target set\":f.cumplimientoMeta+\"% of target\"}</span>"]]){
+  const current=read(p);assert.equal(current.split(to).length,2,'one approved target-label hunk');assert.equal(current.replace(to,from),old(p),p);
+ }
  // Only the separately approved search function may differ in app-inline-01 at this stage.
  const stripSearch=(s,end)=>{const i=s.indexOf('function montarBuscadorVender(productos)'),j=s.indexOf(end,i+1);assert.ok(i>=0&&j>i);return s.slice(0,i)+s.slice(j)};
  for(const [p,end] of [['src/app/app-inline-01.js','// Gestor de categorías (JFC 2026-09-01)'],['docs/app-inline-01.min.js','async function ocMontarTraslado(']]){
