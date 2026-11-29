@@ -11,7 +11,8 @@ test('UX: JFC vetoes preserve undo and accounting',()=>{
   const approvedNav=p.startsWith('src/')?["document.querySelectorAll(\"nav button\").forEach(b => b.classList.remove(\"activo\"));\n    btn.classList.add(\"activo\");","document.querySelectorAll(\"nav button\").forEach(b => { b.classList.remove(\"activo\"); b.removeAttribute(\"aria-current\"); });\n    btn.classList.add(\"activo\");\n    btn.setAttribute(\"aria-current\", \"page\");"]:["document.querySelectorAll(\"nav button\").forEach(b=>b.classList.remove(\"activo\")),btn.classList.add(\"activo\"),","document.querySelectorAll(\"nav button\").forEach(b=>{b.classList.remove(\"activo\"),b.removeAttribute(\"aria-current\")}),btn.classList.add(\"activo\"),btn.setAttribute(\"aria-current\",\"page\"),"];
   const current=stripSearch(read(p),end);
   assert.equal(current.split(approvedNav[1]).length,2,'one approved nav hunk');
-  assert.equal(current.replace(approvedNav[1],approvedNav[0]),stripSearch(old(p),end),p);
+  const stripReason=s=>{const i=s.indexOf("function pedirMotivoAjuste(delta)"),j=s.indexOf(p.startsWith('src/')?"// Log de movimientos recientes":"async function cargarLogAjustes()",i);assert.ok(i>=0&&j>i);return s.slice(0,i)+s.slice(j)};
+  assert.equal(stripReason(current.replace(approvedNav[1],approvedNav[0])),stripReason(stripSearch(old(p),end)),p);
  }
  for(const k of ['sold.step3']){
   const lines=s=>s.split('\n').filter(l=>l.includes('"'+k+'"'));

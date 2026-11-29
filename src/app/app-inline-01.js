@@ -3559,6 +3559,7 @@ function pedirMotivoAjuste(delta){
     const esMas = delta > 0;
     const opciones = esMas ? MOTIVOS_AJUSTE.mas : MOTIVOS_AJUSTE.menos;
     let modal = document.getElementById("oc-motivo-modal");
+    if (modal && modal.style.display === "flex") { resolve(null); return; }
     if (!modal){
       modal = document.createElement("div");
       modal.id = "oc-motivo-modal";
@@ -3582,14 +3583,20 @@ function pedirMotivoAjuste(delta){
         </div>
       </div>`;
     modal.style.display = "flex";
-    const cerrar = (val) => { modal.style.display = "none"; resolve(val); };
+    const onMotKey = (ev) => { if (ev.key === "Escape" && !ev.isComposing) { ev.preventDefault(); cerrar(null); } };
+    document.addEventListener("keydown", onMotKey, true);
+    const cerrar = (val) => { document.removeEventListener("keydown", onMotKey, true); modal.onclick = null; modal.style.display = "none"; resolve(val); };
     modal.querySelectorAll("[data-mot]").forEach(b => b.addEventListener("click", () => cerrar(b.dataset.mot)));
     modal.querySelector("[data-mot-cancel]").addEventListener("click", () => cerrar(null));
-    modal.addEventListener("click", (e) => { if (e.target === modal) cerrar(null); });
+    modal.onclick = (e) => { if (e.target === modal) cerrar(null); };
     const otroWrap = modal.querySelector("[data-mot-otrowrap]");
+    const otroTxt = modal.querySelector("[data-mot-otrotxt]");
+    if (otroTxt) otroTxt.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter" && !ev.isComposing) { ev.preventDefault(); modal.querySelector("[data-mot-otrook]").click(); }
+    });
     modal.querySelector("[data-mot-otro]").addEventListener("click", () => {
       otroWrap.style.display = "block";
-      const t = modal.querySelector("[data-mot-otrotxt]"); if (t) setTimeout(() => t.focus(), 60);
+      if (otroTxt) otroTxt.focus();
     });
     modal.querySelector("[data-mot-otrook]").addEventListener("click", () => {
       const t = modal.querySelector("[data-mot-otrotxt]");
