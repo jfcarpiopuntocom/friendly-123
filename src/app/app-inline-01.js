@@ -2541,8 +2541,9 @@ if (elLogoHeader) elLogoHeader.addEventListener("click", () => {
 // --- Navegación ---
 document.querySelectorAll("nav button").forEach(btn => {
   btn.addEventListener("click", () => {
-    document.querySelectorAll("nav button").forEach(b => b.classList.remove("activo"));
+    document.querySelectorAll("nav button").forEach(b => { b.classList.remove("activo"); b.removeAttribute("aria-current"); });
     btn.classList.add("activo");
+    btn.setAttribute("aria-current", "page");
     document.querySelectorAll(".vista").forEach(v => v.classList.remove("activa"));
     document.getElementById(`vista-${btn.dataset.vista}`).classList.add("activa");
     refrescarVistaActiva();

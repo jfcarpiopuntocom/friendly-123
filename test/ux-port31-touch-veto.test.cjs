@@ -7,7 +7,12 @@ test('UX: JFC vetoes preserve undo and accounting',()=>{
  assert.equal(read('docs/avanzado-extra.js'),old('docs/avanzado-extra.js'));
  // Only the separately approved search function may differ in app-inline-01 at this stage.
  const stripSearch=(s,end)=>{const i=s.indexOf('function montarBuscadorVender(productos)'),j=s.indexOf(end,i+1);assert.ok(i>=0&&j>i);return s.slice(0,i)+s.slice(j)};
- for(const [p,end] of [['src/app/app-inline-01.js','// Gestor de categorías (JFC 2026-09-01)'],['docs/app-inline-01.min.js','async function ocMontarTraslado(']])assert.equal(stripSearch(read(p),end),stripSearch(old(p),end),p);
+ for(const [p,end] of [['src/app/app-inline-01.js','// Gestor de categorías (JFC 2026-09-01)'],['docs/app-inline-01.min.js','async function ocMontarTraslado(']]){
+  const approvedNav=p.startsWith('src/')?["document.querySelectorAll(\"nav button\").forEach(b => b.classList.remove(\"activo\"));\n    btn.classList.add(\"activo\");","document.querySelectorAll(\"nav button\").forEach(b => { b.classList.remove(\"activo\"); b.removeAttribute(\"aria-current\"); });\n    btn.classList.add(\"activo\");\n    btn.setAttribute(\"aria-current\", \"page\");"]:["document.querySelectorAll(\"nav button\").forEach(b=>b.classList.remove(\"activo\")),btn.classList.add(\"activo\"),","document.querySelectorAll(\"nav button\").forEach(b=>{b.classList.remove(\"activo\"),b.removeAttribute(\"aria-current\")}),btn.classList.add(\"activo\"),btn.setAttribute(\"aria-current\",\"page\"),"];
+  const current=stripSearch(read(p),end);
+  assert.equal(current.split(approvedNav[1]).length,2,'one approved nav hunk');
+  assert.equal(current.replace(approvedNav[1],approvedNav[0]),stripSearch(old(p),end),p);
+ }
  for(const k of ['sold.step3']){
   const lines=s=>s.split('\n').filter(l=>l.includes('"'+k+'"'));
   assert.deepEqual(lines(read('docs/i18n.js')),lines(old('docs/i18n.js')));
