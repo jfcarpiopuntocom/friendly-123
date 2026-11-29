@@ -1,7 +1,7 @@
 {
   "version": "v0.9.38",
-  "fecha": "2026-11-28",
-  "changelog": "v0.9.38: candidato UX, contención de grids de Inventario y Sold en 320 px; sin cambios al motor.",
+  "fecha": "2026-11-29",
+  "changelog": "v0.9.38: candidato UX incremental — contención móvil, contraste, microcopy ES/EN, ayuda y controles táctiles/teclado. Conserva Undo 5 s, capa contable y motor.",
   "requerida": false,
   "shell": "f123-shell-v938",
   "apagar": [],
