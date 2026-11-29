@@ -3463,11 +3463,21 @@
     editorDialog = document.createElement('dialog'); editorDialog.id = 'dashboard-editor';
     editorDialog.setAttribute('aria-labelledby', 'dashboard-editor-title');
     var bar = document.createElement('header'), title = document.createElement('h2'), close = document.createElement('button');
-    title.id = 'dashboard-editor-title'; title.textContent = es ? 'Editar en el dashboard' : 'Edit in dashboard';
+    var tipoEd = (url.hash.match(/^#editar=([^:]+):/) || [])[1];
+    var titulosEd = {
+      venta: es ? 'Editar venta' : 'Edit sale',
+      producto: es ? 'Editar producto' : 'Edit product',
+      comisionpercha: es ? 'Ajustar trato de percha' : 'Adjust shelf deal',
+      comisionproducto: es ? 'Ajustar comisión de producto' : 'Adjust product commission',
+      comisiones: es ? 'Registrar pago' : 'Record payment'
+    };
+    title.id = 'dashboard-editor-title'; title.textContent = titulosEd[tipoEd] || (es ? 'Editar en el dashboard' : 'Edit in dashboard');
     close.id = 'dashboard-editor-close'; close.type = 'button'; close.textContent = es ? 'Volver al dashboard' : 'Back to dashboard';
+    close.style.marginInlineStart = 'auto';
     close.addEventListener('click', cerrarEditorDashboard); bar.append(title, close);
     var frame = document.createElement('iframe'); frame.title = es ? 'Editor de Friendly' : 'Friendly editor';
     var loading = document.createElement('span'); loading.setAttribute('role', 'status');
+    loading.style.flexBasis = '100%';
     loading.textContent = es ? 'Cargando editor…' : 'Loading editor…'; bar.appendChild(loading);
     frame.setAttribute('aria-busy', 'true');
     frame.addEventListener('load', function () { loading.hidden = true; frame.removeAttribute('aria-busy'); });

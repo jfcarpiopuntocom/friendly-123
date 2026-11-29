@@ -42,6 +42,29 @@ const scanHunks=[
   ]
 ];
 function withoutScan(source,i){for(const [oldHunk,newHunk] of scanHunks[i]){assert.equal(source.split(newHunk).length,2,'one approved scanner hunk');source=source.replace(newHunk,oldHunk)}return source}
+const {createHash}=require('node:crypto');
+const starSections=[
+  [
+    "ntById(\"estrellaHoy\");\n    if (cont) {\n      con",
+    "\n    }\n  } catch (_) { /* sin estrellas: el bloq",
+    "8703d00be82818c9a589056a682ee77ca0260d740ad662e44b8d7bbbfb8ae766",
+    "ntById(\"estrellaHoy\");\n    if (cont) {\n      cont.innerHTML = estrellas.length ? `\n        <h3 class=\"seccion\">${t(\"hoy.boostHeading\")}</h3>\n        <ul class=\"lista-alertas\">${estrellas.map(p =>\n          `<li class=\"amarillo\" style=\"background:#FFFFFF;color:#0F1923;border:2px solid var(--sim-amarillo);\"><span style=\"margin-right:8px;\">⭐</span>${escHtml(p.nombre)} · ${p.stockActual} ${t(\"hoy.inStock\")} · ${fmtMoney(p.precio)}</li>`\n        ).join(\"\")}</ul>` : \"\";"
+  ],
+  [
+    "0)),cont=document.getElementById(\"estrellaHoy\");",
+    "}catch{}const mood=document.getElementById(\"mood",
+    "56d4c7b91a820eb2b31d964284035a223ad5b54cd6908ccc4eb670f188bbc188",
+    "0)),cont=document.getElementById(\"estrellaHoy\");cont&&(cont.innerHTML=estrellas.length?`\n        <h3 class=\"seccion\">${t(\"hoy.boostHeading\")}</h3>\n        <ul class=\"lista-alertas\">${estrellas.map(p=>`<li class=\"amarillo\" style=\"background:#FFFFFF;color:#0F1923;border:2px solid var(--sim-amarillo);\"><span style=\"margin-right:8px;\">\\u2B50</span>${escHtml(p.nombre)} \\xB7 ${p.stockActual} ${t(\"hoy.inStock\")} \\xB7 ${fmtMoney(p.precio)}</li>`).join(\"\")}</ul>`:\"\")"
+  ]
+];
+function withoutStar(source,i){
+ const [start,end,digest,original]=starSections[i];
+ assert.equal(source.split(start).length,2,'one approved Star block');
+ const left=source.indexOf(start),right=source.indexOf(end,left);
+ assert.ok(right>left);
+ assert.equal(createHash('sha256').update(source.slice(left,right)).digest('hex'),digest);
+ return source.slice(0,left)+original+source.slice(right);
+}
 const base='9d1f33e3e202e18255cf06b368476cbbfc43da54';
 test('UX: JFC vetoes preserve undo and accounting',()=>{
  const read=p=>fs.readFileSync(p,'utf8'),old=p=>execFileSync('git',['show',base+':'+p],{encoding:'utf8'});
@@ -55,7 +78,7 @@ test('UX: JFC vetoes preserve undo and accounting',()=>{
   const approvedNav=p.startsWith('src/')?["document.querySelectorAll(\"nav button\").forEach(b => b.classList.remove(\"activo\"));\n    btn.classList.add(\"activo\");","document.querySelectorAll(\"nav button\").forEach(b => { b.classList.remove(\"activo\"); b.removeAttribute(\"aria-current\"); });\n    btn.classList.add(\"activo\");\n    btn.setAttribute(\"aria-current\", \"page\");"]:["document.querySelectorAll(\"nav button\").forEach(b=>b.classList.remove(\"activo\")),btn.classList.add(\"activo\"),","document.querySelectorAll(\"nav button\").forEach(b=>{b.classList.remove(\"activo\"),b.removeAttribute(\"aria-current\")}),btn.classList.add(\"activo\"),btn.setAttribute(\"aria-current\",\"page\"),"];
   const count=p.startsWith('src/')?"count = document.getElementById(\"basketUnitCount\");\n  if (count) {\n    const units = _carritoVenta.reduce((total, line) => total + line.cantidad, 0);\n    count.textContent = units ? ` (${units})` : \"\";\n  }\n  const ":"count=document.getElementById(\"basketUnitCount\");if(count){const units=_carritoVenta.reduce((total,line)=>total+line.cantidad,0);count.textContent=units?` (${units})`:\"\"}const ";
   const source=read(p);assert.equal(source.split(count).length,2,'one approved basket count hunk');
-  const current=stripSearch(withoutScan(source.replace(count,''),p.startsWith('src/')?0:1),end);
+  const current=stripSearch(withoutStar(withoutScan(source.replace(count,''),p.startsWith('src/')?0:1),p.startsWith('src/')?0:1),end);
   assert.equal(current.split(approvedNav[1]).length,2,'one approved nav hunk');
   const stripReason=s=>{const i=s.indexOf("function pedirMotivoAjuste(delta)"),j=s.indexOf(p.startsWith('src/')?"// Log de movimientos recientes":"async function cargarLogAjustes()",i);assert.ok(i>=0&&j>i);return s.slice(0,i)+s.slice(j)};
   assert.equal(stripReason(current.replace(approvedNav[1],approvedNav[0])),stripReason(stripSearch(old(p),end)),p);

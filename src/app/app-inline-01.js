@@ -2827,11 +2827,29 @@ async function cargarHoy(){
     const estrellas = (Array.isArray(prods) ? prods : []).filter(p => p.estrella && p.stockActual > 0 && !(p.perecible && p.diasParaVencer < 0));
     const cont = document.getElementById("estrellaHoy");
     if (cont) {
+      const sold = document.querySelector('nav button[data-vista="escanear"]');
+      const canOpenSold = sold && !sold.disabled && sold.getClientRects().length;
+      const action = window.OCI18n?.locale?.().startsWith("es") ? "Vender ›" : "Sell ›";
       cont.innerHTML = estrellas.length ? `
         <h3 class="seccion">${t("hoy.boostHeading")}</h3>
-        <ul class="lista-alertas">${estrellas.map(p =>
-          `<li class="amarillo" style="background:#FFFFFF;color:#0F1923;border:2px solid var(--sim-amarillo);"><span style="margin-right:8px;">⭐</span>${escHtml(p.nombre)} · ${p.stockActual} ${t("hoy.inStock")} · ${fmtMoney(p.precio)}</li>`
-        ).join("")}</ul>` : "";
+        <ul class="lista-alertas">${estrellas.map(p => {
+          const label = `<span><span aria-hidden="true" style="margin-right:8px;">⭐</span>${escHtml(p.nombre)} · ${p.stockActual} ${t("hoy.inStock")} · ${fmtMoney(p.precio)}</span>`;
+          const content = canOpenSold ? `<button type="button" data-boost-nombre="${escHtml(p.nombre)}" style="width:100%;min-height:44px;display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left;padding:0;border:0;background:transparent;color:inherit;font:inherit;cursor:pointer;">${label}<strong>${action}</strong></button>` : label;
+          return `<li class="amarillo" style="background:#FFFFFF;color:#0F1923;border:2px solid var(--sim-amarillo);">${content}</li>`;
+        }).join("")}</ul>` : "";
+      if (!cont.dataset.boostWired) {
+        cont.dataset.boostWired = "1";
+        cont.addEventListener("click", e => {
+          const button = e.target.closest("button[data-boost-nombre]");
+          const nav = document.querySelector('nav button[data-vista="escanear"]');
+          const search = document.getElementById("venderBuscarInput");
+          if (!button || !nav || nav.disabled || !nav.getClientRects().length || !search) return;
+          _venderCategoriaActiva = "";
+          search.value = button.dataset.boostNombre;
+          nav.click();
+          search.dispatchEvent(new Event("input", { bubbles: true }));
+        });
+      }
     }
   } catch (_) { /* sin estrellas: el bloque queda vacío */ }
 
