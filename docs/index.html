@@ -523,7 +523,7 @@
          cliente ya elegido arriba. Ninguna reemplaza a la otra. -->
     <div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
       <button id="btnModoQuick" data-modo-venta="quick" style="font-size:14px;font-weight:700;padding:7px 14px;border-radius:20px;border:2px solid var(--azul-medio,#2c4a68);cursor:pointer;">⚡ Quick tap</button>
-      <button id="btnModoCarrito" data-modo-venta="carrito" style="font-size:14px;font-weight:700;padding:7px 14px;border-radius:20px;border:2px solid var(--azul-medio,#2c4a68);cursor:pointer;">🧺 Fill a basket</button>
+      <button id="btnModoCarrito" data-modo-venta="carrito" style="font-size:14px;font-weight:700;padding:7px 14px;border-radius:20px;border:2px solid var(--azul-medio,#2c4a68);cursor:pointer;">🧺 Fill a basket<span id="basketUnitCount"></span></button>
     </div>
     <!-- Buscador/filtro rapido ANTES del grid tactil (JFC 2026-07-30). Solo
          filtra los botones ya renderizados por cargarGridVender() - no

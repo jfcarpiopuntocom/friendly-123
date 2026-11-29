@@ -126,6 +126,11 @@ function agregarAlCarrito(p) {
 }
 
 function pintarCarrito() {
+  const count = document.getElementById("basketUnitCount");
+  if (count) {
+    const units = _carritoVenta.reduce((total, line) => total + line.cantidad, 0);
+    count.textContent = units ? ` (${units})` : "";
+  }
   const panel = document.getElementById("panelCarrito");
   const lista = document.getElementById("listaCarrito");
   const subtotalEl = document.getElementById("subtotalCarrito");

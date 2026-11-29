@@ -4,7 +4,10 @@ const {chromium,webkit}=require('playwright');
 const base='9d1f33e3e202e18255cf06b368476cbbfc43da54',before=execFileSync('git',['show',base+':docs/index.html'],{encoding:'utf8'}),after=fs.readFileSync('docs/index.html','utf8');
 const ids=["inputBuscarInventario","perchaComision","perchaCasa","perchaMeta","perchaMinimo","perchaContrib","inputEscaner","cliTelefono","gastoConcepto","gastoMonto","inputGastosMensuales"];
 test('UX input attributes only, post-PIN scripts unchanged',()=>{
- const a=before.split('\n'),b=after.split('\n');
+ const countMarkup="<span id=\"basketUnitCount\"></span>";
+ assert.equal(after.split(countMarkup).length,2);
+ assert.ok(after.includes('Fill a basket'+countMarkup+'</button>'));
+ const a=before.split('\n'),b=after.replace(countMarkup,'').split('\n');
  assert.equal(a.length,b.length);
  const changed=a.flatMap((l,i)=>l!==b[i]?[l]:[]);
  const extra=["data-vista=\"hoy\"","data-vista=\"inventario\"","data-vista=\"escanear\"","data-vista=\"perchas\"","data-vista=\"clientes\"","data-vista=\"comisiones\"","data-vista=\"gastos\"","data-vista=\"etiquetas\"","data-vista=\"avanzado\"","id=\"btnAltaProducto\"","id=\"btnVaciarCarrito\"","id=\"btnSellarVenta\"","id=\"cerrarModal\"","id=\"cerrarModalFicha\""];
