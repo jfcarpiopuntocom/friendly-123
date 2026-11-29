@@ -547,9 +547,11 @@
     var m = document.createElement("div");
     m.className = "pp-modal";
     m.id = "pp-modal-abono";
+    var es = global.OCI18n && String(global.OCI18n.locale()).startsWith('es');
+    var tituloAbono = (es ? "Registrar abono" : "Record a payment") + (nombre ? " — " + esc(nombre) : "");
     m.innerHTML =
       '<div class="pp-caja">' +
-        '<h3>Record a payment</h3>' +
+        '<h3>' + tituloAbono + '</h3>' +
         '<p class="pp-resumen" id="pp-ab-ctx">Loading...</p>' +
         '<div class="pp-fg"><label for="pp-ab-monto">Payment amount</label>' +
           '<input id="pp-ab-monto" type="number" inputmode="decimal" min="0.01" step="any">' +
@@ -565,7 +567,6 @@
       '</div>';
     document.body.appendChild(m);
     var q = function (id) { return m.querySelector("#" + id); };
-    var es = global.OCI18n && String(global.OCI18n.locale()).startsWith('es');
     q("pp-ab-partial-hint").textContent = es ? "Puedes abonar una parte, por ejemplo $10 de $35." : "You can pay part of the balance, e.g. $10 of $35.";
     var montoEditadoPorOperador = false;
     q("pp-ab-monto").addEventListener("input", function () { montoEditadoPorOperador = true; });

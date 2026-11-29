@@ -65,6 +65,37 @@ function withoutStar(source,i){
  assert.equal(createHash('sha256').update(source.slice(left,right)).digest('hex'),digest);
  return source.slice(0,left)+original+source.slice(right);
 }
+const buyerHunks=[
+  [
+    [
+      "Producto === \"ticket\"));\n    });\n  }\n  monta",
+      "Producto === \"ticket\"), document.getElementById(\"ventaCliente\")?.value);\n    });\n  }\n  monta"
+    ],
+    [
+      "VentaInfo(id, esTicket){\n  let p, clientes =",
+      "VentaInfo(id, esTicket, clienteElegido = \"\"){\n  let p, clientes ="
+    ],
+    [
+      "e\", avisarCredito);\n  avisarCredito();\n  /* v361: impuesto d",
+      "e\", avisarCredito);\n  if (clienteElegido && Array.from(selCli.options).some(o => o.value === clienteElegido)) {\n    selCli.value = clienteElegido;\n    selCli.dispatchEvent(new Event(\"change\", { bubbles: true }));\n  } else {\n    avisarCredito();\n  }\n  /* v361: impuesto d"
+    ]
+  ],
+  [
+    [
+      "poProducto===\"ticket\"))})),montarBuscadorVen",
+      "poProducto===\"ticket\"),document.getElementById(\"ventaCliente\")?.value)})),montarBuscadorVen"
+    ],
+    [
+      "lVentaInfo(id,esTicket){let p,clientes=[];tr",
+      "lVentaInfo(id,esTicket,clienteElegido=\"\"){let p,clientes=[];tr"
+    ],
+    [
+      "hange\",avisarCredito),avisarCredito();let _v",
+      "hange\",avisarCredito),clienteElegido&&Array.from(selCli.options).some(o=>o.value===clienteElegido)?(selCli.value=clienteElegido,selCli.dispatchEvent(new Event(\"change\",{bubbles:!0}))):avisarCredito();let _v"
+    ]
+  ]
+];
+function withoutBuyer(source,i){for(const [oldHunk,newHunk] of buyerHunks[i]){assert.equal(source.split(newHunk).length,2,'one approved Sold buyer hunk');source=source.replace(newHunk,oldHunk)}return source}
 const base='9d1f33e3e202e18255cf06b368476cbbfc43da54';
 test('UX: JFC vetoes preserve undo and accounting',()=>{
  const read=p=>fs.readFileSync(p,'utf8'),old=p=>execFileSync('git',['show',base+':'+p],{encoding:'utf8'});
@@ -78,7 +109,7 @@ test('UX: JFC vetoes preserve undo and accounting',()=>{
   const approvedNav=p.startsWith('src/')?["document.querySelectorAll(\"nav button\").forEach(b => b.classList.remove(\"activo\"));\n    btn.classList.add(\"activo\");","document.querySelectorAll(\"nav button\").forEach(b => { b.classList.remove(\"activo\"); b.removeAttribute(\"aria-current\"); });\n    btn.classList.add(\"activo\");\n    btn.setAttribute(\"aria-current\", \"page\");"]:["document.querySelectorAll(\"nav button\").forEach(b=>b.classList.remove(\"activo\")),btn.classList.add(\"activo\"),","document.querySelectorAll(\"nav button\").forEach(b=>{b.classList.remove(\"activo\"),b.removeAttribute(\"aria-current\")}),btn.classList.add(\"activo\"),btn.setAttribute(\"aria-current\",\"page\"),"];
   const count=p.startsWith('src/')?"count = document.getElementById(\"basketUnitCount\");\n  if (count) {\n    const units = _carritoVenta.reduce((total, line) => total + line.cantidad, 0);\n    count.textContent = units ? ` (${units})` : \"\";\n  }\n  const ":"count=document.getElementById(\"basketUnitCount\");if(count){const units=_carritoVenta.reduce((total,line)=>total+line.cantidad,0);count.textContent=units?` (${units})`:\"\"}const ";
   const source=read(p);assert.equal(source.split(count).length,2,'one approved basket count hunk');
-  const current=stripSearch(withoutStar(withoutScan(source.replace(count,''),p.startsWith('src/')?0:1),p.startsWith('src/')?0:1),end);
+  const current=stripSearch(withoutStar(withoutScan(withoutBuyer(source.replace(count,''),p.startsWith('src/')?0:1),p.startsWith('src/')?0:1),p.startsWith('src/')?0:1),end);
   assert.equal(current.split(approvedNav[1]).length,2,'one approved nav hunk');
   const stripReason=s=>{const i=s.indexOf("function pedirMotivoAjuste(delta)"),j=s.indexOf(p.startsWith('src/')?"// Log de movimientos recientes":"async function cargarLogAjustes()",i);assert.ok(i>=0&&j>i);return s.slice(0,i)+s.slice(j)};
   assert.equal(stripReason(current.replace(approvedNav[1],approvedNav[0])),stripReason(stripSearch(old(p),end)),p);

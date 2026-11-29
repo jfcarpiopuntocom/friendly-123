@@ -25,8 +25,12 @@ for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]])for(const l
      }
      return result;
     };
-    abonarCliente(c.id,'Synthetic payment fixture');return c.id;
+    abonarCliente(c.id,'Synthetic <em>payment</em> & fixture');return c.id;
    },lang);
+   const title=page.locator('#pp-modal-abono h3');
+   const prefix=lang==='es'?'Registrar abono':'Record a payment';
+   assert.equal(await title.textContent(),prefix+' — Synthetic <em>payment</em> & fixture');
+   assert.equal(await title.locator('em').count(),0,'the customer name is text');
    await page.locator('#pp-ab-monto').fill('15');await page.locator('#pp-ab-ok').click();
    await page.waitForFunction(()=>typeof window.__releasePayment==='function');
    await new Promise(r=>setTimeout(r,1200));

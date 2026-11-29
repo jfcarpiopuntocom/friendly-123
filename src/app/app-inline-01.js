@@ -323,7 +323,7 @@ async function cargarGridVender(){
          la PANTALLA DE DATOS DE VENTA (captura cliente/pago; obligatoria en tickets).
          El modal hace el refresh (gridVender/cierre) al confirmar. */
       const _pv = (window._productosVenderCache || []).find(x => x.id === b.dataset.venderTile);
-      abrirPanelVentaInfo(b.dataset.venderTile, !!(_pv && _pv.tipoProducto === "ticket"));
+      abrirPanelVentaInfo(b.dataset.venderTile, !!(_pv && _pv.tipoProducto === "ticket"), document.getElementById("ventaCliente")?.value);
     });
   }
   montarBuscadorVender(productos);
@@ -4927,7 +4927,7 @@ async function venderUno(id){
    mano (REGLA 1b), traducido a inglés (friendly es la app en inglés), reusando
    los helpers propios de friendly (pintarFicha/mostrarToastAnular/cargarGridVender). */
 let _ventaInfoProductoCache = null;
-async function abrirPanelVentaInfo(id, esTicket){
+async function abrirPanelVentaInfo(id, esTicket, clienteElegido = ""){
   let p, clientes = [];
   try { p = await (await fetch(`${API}/productos/${id}`)).json(); }
   catch (err) { console.error("[abrirPanelVentaInfo]", err); await ocAlert("Could not reach the server."); return; }
@@ -5255,7 +5255,12 @@ async function abrirPanelVentaInfo(id, esTicket){
     } catch (_) {}
   };
   selCli.addEventListener("change", avisarCredito);
-  avisarCredito();
+  if (clienteElegido && Array.from(selCli.options).some(o => o.value === clienteElegido)) {
+    selCli.value = clienteElegido;
+    selCli.dispatchEvent(new Event("change", { bubbles: true }));
+  } else {
+    avisarCredito();
+  }
   /* v361: impuesto de ESTA venta, con la configuración del cuaderno. Solo
      informa; el cálculo que se guarda lo hace el backend al confirmar. */
   let _viCfgImp = null;
