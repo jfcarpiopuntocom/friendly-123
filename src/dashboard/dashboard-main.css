@@ -54,7 +54,8 @@
   .top img{height:30px;width:auto;display:block;flex-shrink:0}
   .top .neg{font-family:var(--font-display);font-size:clamp(16px,2vw,20px);font-weight:700}
   .top .tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-  .top .tools button{background:#fff;border:2px solid var(--hairline);border-radius:10px;min-height:42px;padding:8px 12px;font:700 14px var(--font-body);cursor:pointer}
+  .top .tools button{background:#fff;border:2px solid var(--hairline);border-radius:10px;min-height:44px;padding:8px 12px;font:700 14px var(--font-body);cursor:pointer;touch-action:manipulation}
+  button,select,.cm-actions a{touch-action:manipulation}
   .top .tools button:focus-visible{outline:3px solid var(--rust);outline-offset:2px}
   @media print{
     @page{size:auto;margin:14mm}
@@ -117,7 +118,7 @@
   #pol{position:fixed;inset:0;z-index:990;background:#0F1923D9;display:none;
     align-items:center;justify-content:center;padding:18px;}
   #pol.on{display:flex}
-  #pol .card{max-width:520px;width:100%;max-height:88vh;overflow-y:auto;text-align:left}
+  #pol .card{max-width:520px;width:100%;max-height:88vh;max-height:88dvh;overscroll-behavior:contain;overflow-y:auto;text-align:left}
   #pol h2{font-size:21px;margin:0 0 12px}
   #pol p{font-size:15px;line-height:1.6;margin:0 0 11px}
   #pol li{font-size:15px;line-height:1.6;margin:0 0 7px}
@@ -193,8 +194,8 @@
   .cm-card{background:var(--card);border:2px solid var(--hairline);border-radius:6px;padding:14px 16px;margin:0 0 12px}
   .cm-bar{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap}
   .cm-bar label{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:700;flex:1 1 240px;min-width:0;overflow-x:clip}
-  .cm-bar select{flex:1 1 180px;min-width:0;max-width:100%;min-height:40px;font-size:14px;font-weight:700;padding:4px 10px;border:2px solid var(--body-c);border-radius:6px;background:#FFFFFF;color:var(--ink)}
-  .cm-key{min-height:40px;padding:6px 12px;border:2px solid var(--body-c);border-radius:6px;background:#FFFFFF;font-family:var(--font-display);font-weight:700;font-size:14px;cursor:pointer;color:var(--ink)}
+  .cm-bar select{flex:1 1 180px;min-width:0;max-width:100%;min-height:44px;font-size:16px;font-weight:700;padding:4px 10px;border:2px solid var(--body-c);border-radius:6px;background:#FFFFFF;color:var(--ink)}
+  .cm-key{min-height:44px;padding:6px 12px;border:2px solid var(--body-c);border-radius:6px;background:#FFFFFF;font-family:var(--font-display);font-weight:700;font-size:14px;cursor:pointer;color:var(--ink)}
   .cm-key.on{background:var(--body-c);color:#FFFFFF !important;-webkit-text-fill-color:#FFFFFF !important}
   .cm-key.rojo{border-color:#B0183E;color:#B0183E !important;-webkit-text-fill-color:#B0183E !important}
   .cm-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:10px;margin:0 0 14px}
@@ -211,7 +212,7 @@
   .cm-verde{color:#086944 !important;-webkit-text-fill-color:#086944 !important}
   .cm-rojo{color:#B0183E !important;-webkit-text-fill-color:#B0183E !important}
   .cm-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
-  .cm-actions a,.cm-actions button{min-height:40px;padding:6px 12px;border:2px solid var(--ink);border-radius:6px;background:#FFFFFF;font-family:var(--font-display);font-weight:700;font-size:14px;color:var(--ink) !important;-webkit-text-fill-color:var(--ink) !important;text-decoration:none;display:inline-flex;align-items:center;cursor:pointer}
+  .cm-actions a,.cm-actions button{min-height:44px;padding:6px 12px;border:2px solid var(--ink);border-radius:6px;background:#FFFFFF;font-family:var(--font-display);font-weight:700;font-size:14px;color:var(--ink) !important;-webkit-text-fill-color:var(--ink) !important;text-decoration:none;display:inline-flex;align-items:center;cursor:pointer}
   .cm-actions a.pagar{background:var(--rust);border-color:#C05000;color:#FFFFFF !important;-webkit-text-fill-color:#FFFFFF !important;font-size:16px}
   .cm-h{font-family:var(--font-display);font-size:16px;font-weight:700;margin:0}
   /* v423: barras de reparto. Azul #1F5FB8 = asociado, verde #086944 = casa (paleta validada, CVD dE 19).
