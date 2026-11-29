@@ -54,7 +54,7 @@
     "./email-recovery.js": "sha256-f11c8266a00e3e2a57e855493b55fbce9993bdc9a3acd3f56f94c3e36b49d3ec",
     "./auth-ui.min.js": "sha256-2ab8b0d5e9208ac448a0498a8aaa2191399f418c9d3681f32f017aa152384f48",
     "./backup-scheduler.min.js": "sha256-62b9a35755483adfeb42aa8e917d60396e796b925df4f5c972eb0796936ab79e",
-    "./avanzado-extra.min.js": "sha256-23220e96df2bce666c0fd0840bc0d9eecd033c2c1bfb9ce4c7c1e6923afb4449",
+    "./avanzado-extra.min.js": "sha256-88461b6b125232f227101062092cacdb5362147eef1c06f08b7136e7d659c73d",
     "./artista.min.js": "sha256-3217c0b472a3a2c392766b0c5edc41947df04c8bbcb3cf88338583fc89fbd427",
     "./soporte-visual.js": "sha256-86240327b358e9fbb4e07aec4b42a9c0eb8b0873d916ba2354cb325ae5c0e26b",
     "./geo-ping.min.js": "sha256-7167ffa9edfdd66b88e1c30d73bda72d166664195b94f14610743259c8d7318c",
