@@ -1,12 +1,14 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),{execFileSync}=require('node:child_process');
 const {chromium,webkit}=require('playwright');
+const {patches:csvPatches}=require('./helpers/ux-port31-csv-encoding.cjs');
+function withoutCsv(s,i){for(const [a,b] of [...csvPatches[i]].reverse()){assert.equal(s.split(b).length,2,'one approved CSV hunk');s=s.replace(b,a)}return s}
 const base='9d1f33e3e202e18255cf06b368476cbbfc43da54';
 test('UX: JFC vetoes preserve undo and accounting',()=>{
  const read=p=>fs.readFileSync(p,'utf8'),old=p=>execFileSync('git',['show',base+':'+p],{encoding:'utf8'});
  // Only the workshop #31 target-label hunk is allowed in Advanced; all other bytes remain protected.
  for(const [p,from,to] of [["docs/avanzado-extra.js","          <span style=\"color:var(--ink-soft);\">${fmtVentas(f.ventasBrutas)} sold · ${f.cumplimientoMeta ?? 0}% of target</span>","          <span style=\"color:var(--ink-soft);\">${fmtVentas(f.ventasBrutas)} sold · ${f.cumplimientoMeta == null ? ((window.OCI18n && window.OCI18n.getLang && window.OCI18n.getLang() === \"es\") ? \"Sin meta\" : \"No target set\") : f.cumplimientoMeta + \"% of target\"}</span>"],["docs/avanzado-extra.min.js","          <span style=\"color:var(--ink-soft);\">${fmtVentas(f.ventasBrutas)} sold \\xB7 ${f.cumplimientoMeta??0}% of target</span>","          <span style=\"color:var(--ink-soft);\">${fmtVentas(f.ventasBrutas)} sold \\xB7 ${f.cumplimientoMeta==null?window.OCI18n&&window.OCI18n.getLang&&window.OCI18n.getLang()===\"es\"?\"Sin meta\":\"No target set\":f.cumplimientoMeta+\"% of target\"}</span>"]]){
-  const current=read(p);assert.equal(current.split(to).length,2,'one approved target-label hunk');const i=p.endsWith('.min.js')?1:0,[fromInit,toInit]=[["else initSeguro();","else Promise.resolve().then(initSeguro);"],["document.addEventListener(\"DOMContentLoaded\",initSeguro):initSeguro();","document.addEventListener(\"DOMContentLoaded\",initSeguro):Promise.resolve().then(initSeguro);"]][i];assert.equal(current.split(toInit).length,2,'one post-PIN initialization hunk');assert.equal(current.replace(to,from).replace(toInit,fromInit),old(p),p);
+  const current=read(p);assert.equal(current.split(to).length,2,'one approved target-label hunk');const i=p.endsWith('.min.js')?1:0,[fromInit,toInit]=[["else initSeguro();","else Promise.resolve().then(initSeguro);"],["document.addEventListener(\"DOMContentLoaded\",initSeguro):initSeguro();","document.addEventListener(\"DOMContentLoaded\",initSeguro):Promise.resolve().then(initSeguro);"]][i];assert.equal(current.split(toInit).length,2,'one post-PIN initialization hunk');assert.equal(withoutCsv(current,i).replace(to,from).replace(toInit,fromInit),old(p),p);
  }
  // Only the separately approved search function may differ in app-inline-01 at this stage.
  const stripSearch=(s,end)=>{const i=s.indexOf('function montarBuscadorVender(productos)'),j=s.indexOf(end,i+1);assert.ok(i>=0&&j>i);return s.slice(0,i)+s.slice(j)};
