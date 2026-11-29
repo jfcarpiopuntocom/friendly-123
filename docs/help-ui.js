@@ -136,8 +136,7 @@
       seg: [
         "Save your recovery email in Advanced before changing any PIN. No email, no recovery.",
         "Export a backup from Advanced from time to time.",
-        "The dot at the top: white = up to date, gray = syncing, black = offline. Offline you keep selling; it syncs when the signal is back.",
-        "The sun/moon button switches light or dark on this device."
+        "The dot at the top: white = up to date, gray = syncing, black = offline. Offline you keep selling; it syncs when the signal is back."
       ],
       datTit: "Your data and license",
       dat: `When device sync is on, the business state needed to keep the shared notebook equal (products, stock, sales, customers and photos) travels encrypted through the sync relay to the other devices on your license. Each device keeps a local copy you can export any time. Activation starts a full <span class="oc-prueba-dias">30</span>-day trial. The license lasts <b>5 years</b>, with updates included for all 5.`,
@@ -222,8 +221,7 @@
       seg: [
         "Guarda tu correo de recuperación en Avanzado antes de cambiar cualquier PIN. Sin correo no hay recuperación.",
         "Exporta un respaldo desde Avanzado de vez en cuando.",
-        "El punto de arriba: blanco = al día, gris = sincronizando, negro = sin conexión. Sin conexión sigues vendiendo; se sincroniza al volver la señal.",
-        "El botón de sol/luna cambia a claro u oscuro en este aparato."
+        "El punto de arriba: blanco = al día, gris = sincronizando, negro = sin conexión. Sin conexión sigues vendiendo; se sincroniza al volver la señal."
       ],
       datTit: "Tus datos y tu licencia",
       dat: `Cuando la sincronización está activa, el estado necesario para mantener igual el cuaderno compartido (productos, stock, ventas, clientes y fotos) viaja cifrado por el relay de sync hacia los otros aparatos de tu licencia. Cada aparato conserva una copia local que puedes exportar cuando quieras. La activación abre una prueba completa de <span class="oc-prueba-dias">30</span> días. La licencia dura <b>5 años</b>, con actualizaciones incluidas los 5.`,
