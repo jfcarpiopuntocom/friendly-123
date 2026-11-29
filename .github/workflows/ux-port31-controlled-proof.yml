@@ -1,0 +1,61 @@
+name: UX port31 controlled proof (NO DEPLOY)
+on:
+  pull_request:
+    branches: [master]
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.head_ref == 'qa/ux-port31-controlled-ab-20261129'
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.62.1-noble
+    defaults:
+      run:
+        shell: bash -e {0}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Canonical served assets and exact three UX tests
+        run: |
+          set -euo pipefail
+          node scripts/build-app-entry.cjs --check
+          node scripts/build-dashboard-entry.cjs --check
+          cp docs/version-manifest.json /tmp/ux-manifest.json
+          node scripts/gen-manifest.js
+          diff -u /tmp/ux-manifest.json docs/version-manifest.json
+          git diff --exit-code
+          node --require ./test/helpers/sin-red-produccion.cjs --test --test-concurrency=1 test/ux-port31-grid-320px.test.cjs test/ux-port31-microcopy-contrast.test.cjs test/ux-port31-touch-veto.test.cjs
+      - name: Controlled A B B A, no product writes or assertion changes
+        if: always()
+        run: |
+          set -uo pipefail
+          base=9d1f33e3e202e18255cf06b368476cbbfc43da54
+          a01=1584cf47c61fd1f1daf8b045f6da3ab40701daa3
+          git show "$base:docs/sw.js" > /tmp/ux-A-sw.js || exit 1
+          git show "$a01:docs/sw.js" > /tmp/ux-B-sw.js || exit 1
+          diff -u /tmp/ux-A-sw.js /tmp/ux-B-sw.js || true
+          cmp test/p0-sw-document-affinity.test.cjs <(git show "$base:test/p0-sw-document-affinity.test.cjs") || exit 1
+          failed=0
+          for sample in A1 B1 B2 A2; do
+            cp "/tmp/ux-${sample:0:1}-sw.js" docs/sw.js
+            echo "===== SAMPLE $sample ====="
+            sha256sum docs/sw.js
+            node --require ./test/helpers/sin-red-produccion.cjs --test --test-concurrency=1 test/p0-sw-document-affinity.test.cjs > "/tmp/ux-$sample.log" 2>&1
+            rc=$?
+            cat "/tmp/ux-$sample.log"
+            echo "SAMPLE $sample exit=$rc"
+            echo "$sample exit=$rc" >> "$GITHUB_STEP_SUMMARY"
+            if (( rc != 0 )); then failed=1; fi
+          done
+          git restore docs/sw.js
+          exit "$failed"
