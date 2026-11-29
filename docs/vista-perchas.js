@@ -85,7 +85,15 @@
     { key: 'ventasMes', label: 'Monthly sales' },
     { key: 'cumplimiento', label: 'Target %' },
   ];
-  let _ordenPercha = { col: null, asc: true };
+  let _ordenPercha = (() => {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem('f123_vp_orden') || 'null');
+      if (saved && typeof saved === 'object' && COLUMNAS_PERCHA.some((c) => c.key === saved.col)) {
+        return { col: saved.col, asc: saved.asc !== false };
+      }
+    } catch (_) {}
+    return { col: null, asc: true };
+  })();
   function pintarBotonesOrdenPercha() {
     const cont = document.getElementById('vp-orden');
     if (!cont) return;
@@ -98,7 +106,7 @@
         /* JFC 2026-09-24: las pastillas de orden son teclas del case (.tecla), la
            activa se hunde. Mismo idioma que Commissions y el nav. */
         b.className = 'tecla';
-        b.style.cssText = 'font-size:13px;min-height:36px;padding:4px 10px;margin:0;';
+        b.style.cssText = 'font-size:13px;min-height:44px;padding:6px 12px;margin:0;touch-action:manipulation;';
         cont.appendChild(b);
       });
       cont.addEventListener('click', (e) => {
@@ -107,6 +115,7 @@
         const key = b.dataset.ordPerchaCol;
         if (_ordenPercha.col === key) _ordenPercha.asc = !_ordenPercha.asc;
         else { _ordenPercha.col = key; _ordenPercha.asc = true; }
+        try { sessionStorage.setItem('f123_vp_orden', JSON.stringify(_ordenPercha)); } catch (_) {}
         cargar();
       });
     }
@@ -741,9 +750,12 @@
         const col = _ordenPercha.col;
         ms.sort((a, b) => {
           const va = a[col], vb = b[col];
+          if (va == null && vb == null) return 0;
+          if (va == null) return 1;
+          if (vb == null) return -1;
           let r;
-          if (typeof va === 'number' && typeof vb === 'number') r = (va || 0) - (vb || 0);
-          else r = String(va == null ? '' : va).localeCompare(String(vb == null ? '' : vb), 'en', { sensitivity: 'base', numeric: true });
+          if (typeof va === 'number' && typeof vb === 'number') r = va - vb;
+          else r = String(va).localeCompare(String(vb), 'en', { sensitivity: 'base', numeric: true });
           return _ordenPercha.asc ? r : -r;
         });
       } else {
