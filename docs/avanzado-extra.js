@@ -2976,7 +2976,8 @@ var _avxEsDefer = !!(document.currentScript && document.currentScript.defer);
         fetch(`${API}/reportes/balance?ubicacionId=${u}`).then((r) => r.json()),
         fetch(`${API}/reportes/valorizado?ubicacionId=${u}`).then((r) => r.json()),
       ]);
-      const fila = (a, b) => `"${a}","${b}"`;
+      const escCsv = (v) => String(v == null ? "" : v).replace(/"/g, '""');
+      const fila = (a, b) => `"${escCsv(a)}","${escCsv(b)}"`;
       const filas = [
         fila("Accounting report — friendly-123", new Date().toLocaleString(window.OCI18n ? window.OCI18n.locale() : "en-US")),
         fila("NOTICE", "Input for your accountant. Not a valid tax declaration."),
@@ -3003,7 +3004,7 @@ var _avxEsDefer = !!(document.currentScript && document.currentScript.defer);
         fila("Product", "Stock,Costo,Venta,Utilidad potencial"),
         ...val.productos.map((p) => fila(p.nombre, `${p.stockActual},${money(p.valorCosto)},${money(p.valorVenta)},${money(p.utilidadPotencial)}`)),
       ];
-      const csv = "" + filas.join("\n"); // BOM para que Excel abra tildes bien
+      const csv = "\uFEFF" + filas.join("\n"); // BOM UTF-8 real para que Excel abra tildes bien
       const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
