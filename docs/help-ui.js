@@ -319,7 +319,19 @@
     const tag = document.getElementById("oc-help-tagline");
     if (tag) tag.textContent = window.t("brand.slogan");
     const cerrar = document.getElementById("oc-help-cerrar");
-  try{const _x=document.getElementById("oc-help-x"); if(_x) _x.onclick=()=>document.getElementById("oc-help-modal").classList.remove("abierto");}catch(e){}
+    const esLang = window.OCI18n && window.OCI18n.getLang && window.OCI18n.getLang() === "es";
+    try {
+      const _x = document.getElementById("oc-help-x");
+      if (_x) {
+        const lblClose = esLang ? "Cerrar" : "Close";
+        _x.setAttribute("aria-label", lblClose);
+        _x.setAttribute("title", lblClose);
+        _x.onclick = () => document.getElementById("oc-help-modal").classList.remove("abierto");
+      }
+      if (typeof brandLogo !== "undefined" && brandLogo) {
+        brandLogo.title = esLang ? "Ir a Hoy" : "Go to Today";
+      }
+    } catch (e) {}
     if (cerrar) cerrar.textContent = window.t("help.gotIt");
   }
   window.addEventListener("oc-lang-change", pintarTextosFijos);
@@ -338,7 +350,7 @@
   const brandLogo = document.createElement("img");
   brandLogo.src = "./img/logo-720.png";
   brandLogo.alt = "friendly-123";
-  brandLogo.title = "Ir a Hoy";
+  brandLogo.title = (window.OCI18n && window.OCI18n.getLang && window.OCI18n.getLang() === "es") ? "Ir a Hoy" : "Go to Today";
   brandLogo.style.cssText = "height:22px;width:auto;object-fit:contain;display:block;cursor:pointer;";
   brandLogo.onerror = function () { this.style.display = "none"; };
   brandLogo.addEventListener("click", () => {
