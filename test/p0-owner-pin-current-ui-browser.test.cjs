@@ -16,6 +16,14 @@ test('Owner screen and explicit edit use the confirmed credential despite stale 
    OCYjs.meta.set('pinsRol',{owner:'731',emp:'583',acct:'914'});
    OCYjs.meta.set('ownerPinConfirmado','731');
   });
+  const filled=()=>page.locator('#oc-slots .slot.lleno').count();
+  await page.keyboard.press('7');
+  await page.keyboard.press('3');
+  assert.equal(await filled(),2,'physical keys enter digits in the current owner pad');
+  await page.keyboard.press('Backspace');
+  assert.equal(await filled(),1,'Backspace erases only the last digit');
+  await page.keyboard.press('Escape');
+  assert.equal(await filled(),0,'Escape clears the main pad before touch input');
   for(const d of '731')await page.locator('#oc-pad button[data-d="'+d+'"]').click();
   await page.waitForFunction(()=>OCAuth.rolActual()==='dueno');
   await page.waitForFunction(()=>window.__ocPostPinListo===true&&typeof window.cargarHoy==='function');

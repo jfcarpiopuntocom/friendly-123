@@ -52,7 +52,7 @@
     "./i18n.min.js": "sha256-1b9334d69ecec51189bdd0092257aeee09ce9671bbb06ab605ad95a09da4e3ea",
     "./crypto-store.min.js": "sha256-562b53e92e67802a602ce1eddce36c98e946bd19fe4a94a6fa91a6300a35fa04",
     "./email-recovery.js": "sha256-f11c8266a00e3e2a57e855493b55fbce9993bdc9a3acd3f56f94c3e36b49d3ec",
-    "./auth-ui.min.js": "sha256-2ab8b0d5e9208ac448a0498a8aaa2191399f418c9d3681f32f017aa152384f48",
+    "./auth-ui.min.js": "sha256-915d05b2ccb771c43a76b9408f42883e8643a5d66311cad000983255ea6ac2dd",
     "./backup-scheduler.min.js": "sha256-62b9a35755483adfeb42aa8e917d60396e796b925df4f5c972eb0796936ab79e",
     "./avanzado-extra.min.js": "sha256-88461b6b125232f227101062092cacdb5362147eef1c06f08b7136e7d659c73d",
     "./artista.min.js": "sha256-3217c0b472a3a2c392766b0c5edc41947df04c8bbcb3cf88338583fc89fbd427",
