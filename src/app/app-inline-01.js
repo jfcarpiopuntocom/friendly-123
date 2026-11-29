@@ -368,18 +368,41 @@ function montarBuscadorVender(productos){
     if (q && idx) {
       try { idsCoinciden = new Set(idx.search(q).map(r => r.id)); } catch (_) { idsCoinciden = null; }
     }
-    const qLower = q.toLowerCase();
+    const qNorm = typeof normalizarTexto === "function" ? normalizarTexto(q) : q.toLowerCase();
+    let visibles = 0;
+    const grid = document.getElementById("gridVender");
     document.querySelectorAll("#gridVender [data-vender-tile]").forEach(btn => {
       const p = productosPorId.get(btn.dataset.venderTile);
       if (!p) return;
+      const hay = (s) => (typeof normalizarTexto === "function" ? normalizarTexto(s || "") : String(s || "").toLowerCase()).includes(qNorm);
       const matchTexto = !q
         ? true
-        : idsCoinciden
-          ? idsCoinciden.has(p.id)
-          : (p.nombre.toLowerCase().includes(qLower) || (p.categoria || "").toLowerCase().includes(qLower));
+        : (idsCoinciden && idsCoinciden.size > 0)
+          ? (idsCoinciden.has(p.id) || hay(p.nombre) || hay(p.sku) || hay(p.barcode))
+          : (hay(p.nombre) || hay(p.categoria) || hay(p.sku) || hay(p.barcode));
       const matchCategoria = !_venderCategoriaActiva || (window.OCCategorias ? window.OCCategorias.normalizar(p.categoria) : p.categoria) === _venderCategoriaActiva;
-      btn.style.display = (matchTexto && matchCategoria) ? "" : "none";
+      const show = matchTexto && matchCategoria;
+      btn.style.display = show ? "" : "none";
+      if (show) visibles += 1;
     });
+    if (grid) {
+      let vacio = document.getElementById("venderVacioMsg");
+      if (visibles === 0 && (q || _venderCategoriaActiva)) {
+        if (!vacio) {
+          vacio = document.createElement("p");
+          vacio.id = "venderVacioMsg";
+          vacio.setAttribute("role", "status");
+          vacio.style.cssText = "grid-column:1/-1;margin:8px 0;padding:12px 14px;background:#FFFFFF;border:2px solid var(--linea,#CBD5E1);border-radius:10px;font-size:14px;color:#0F1923;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;";
+          grid.appendChild(vacio);
+        }
+        const es = window.OCI18n && window.OCI18n.locale && window.OCI18n.locale().startsWith("es");
+        vacio.innerHTML = `<span>${es ? "Sin productos para este filtro." : "No products match this filter."}</span><button type="button" id="venderLimpiarFiltros" style="min-height:44px;padding:6px 14px;border-radius:8px;border:2px solid var(--azul-medio,#2c4a68);background:#FFFFFF;color:#0F1923;font-weight:700;cursor:pointer;">${es ? "Limpiar filtros" : "Clear filters"}</button>`;
+        const btnL = document.getElementById("venderLimpiarFiltros");
+        if (btnL) btnL.onclick = () => { input.value = ""; _venderCategoriaActiva = ""; montarBuscadorVender(window._productosVenderCache || []); input.focus(); };
+      } else if (vacio) {
+        vacio.remove();
+      }
+    }
   }
   // A refresh replaces the search index too. The single input listener must
   // call the current filter, rather than retain the first catalog's index.
@@ -398,6 +421,9 @@ function montarBuscadorVender(productos){
   if (!input.dataset.listenerListo) {
     input.dataset.listenerListo = "1";
     input.addEventListener("input", () => input._ocAplicarFiltroVender());
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && input.value) { e.preventDefault(); input.value = ""; input._ocAplicarFiltroVender(); }
+    });
   }
   aplicarFiltro();
 }
