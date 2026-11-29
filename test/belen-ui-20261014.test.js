@@ -14,11 +14,16 @@ for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]])test(`Belé
   });
   await ctx.addInitScript(()=>{window.WebSocket=class{constructor(){this.readyState=3}send(){}close(){}addEventListener(){}removeEventListener(){}};});
   const app=await ctx.newPage();await app.goto(ORIGIN+'/index.html');await app.waitForFunction(()=>window.OCAuth&&window.OCSecure&&window.AMG?.Hechos);
-  const fx=await app.evaluate(async()=>{
+  // v937: the synthetic authorized session must trigger the production post-PIN loader.
+  await app.evaluate(async()=>{
    OCAuth.rolActual=()=> 'dueno';if(window.OCTabSession)OCTabSession.isCurrent=()=>true;
    localStorage.setItem('f123_owned',JSON.stringify({licenseCode:'F123-TEST-0000-0000-00000',nombreNegocio:'Synthetic Belén regression'}));
    await OCSecure.guardarSecreto('789',[],'357','');
    document.querySelectorAll('[id*="gate"]').forEach(e=>e.style.display='none');document.body.style.overflow='';
+   window.dispatchEvent(new CustomEvent('oc-login',{detail:{rol:'dueno',demo:false}}));
+  });
+  await app.waitForFunction(()=>window.__ocPostPinListo===true&&typeof window.mostrarFormNuevoProducto==='function'&&typeof window.cargarInventario==='function'&&typeof window.cargarVentasSold==='function');
+  const fx=await app.evaluate(async()=>{
    const req=async(u,b)=>{const r=await fetch(u,{method:'POST',body:JSON.stringify(b)});if(!r.ok)throw Error(await r.text());return r.json()};
    const client=await req('/api/clientes',{nombre:'Synthetic first debtor'});
    const person=await req('/api/promotoras',{nombre:'Synthetic paid associate',comisionBase:40});
