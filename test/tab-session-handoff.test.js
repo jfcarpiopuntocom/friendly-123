@@ -221,7 +221,7 @@ for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]]){
 
 
 for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]]){
- for(const stage of ['intent','lease']){
+ for(const stage of ['intent','lease','idb-only']){
   test(`Fable P1-4 storage pressure on the old lease keys (${name}, ${stage}): nobody is expelled, both screens keep writing, no lease or intent is stranded`,async()=>{
    const web=await engine.launch({headless:true});
    try{
@@ -249,6 +249,19 @@ for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]]){
     assert.equal(firstState.tabSession,'undefined');assert.equal(secondState.tabSession,'undefined');
     assert.equal(await second.evaluate(()=>window.__quotaLeaseThrown),0,'no lease write is even attempted, so quota cannot fence a screen');
     assert.equal(firstState.leases.length,0,'no lease and never a stranded two-minute takeover intent');
+    if(stage==='idb-only'){
+     for(const tab of [first,second]) await tab.evaluate(()=>{
+      window.__blockedShelfMirrors=0;
+      const original=Storage.prototype.setItem;
+      Storage.prototype.setItem=function(key,value){
+       if(String(key).includes('f123_estado_v4')){
+        window.__blockedShelfMirrors++;
+        throw new DOMException('Synthetic notebook journal is full','QuotaExceededError');
+       }
+       return original.call(this,key,value);
+      };
+     });
+    }
     const expectedRacks=['Quota contender allowed','Quota legitimate owner'];
     for(const tab of [first,second]){
      await tab.evaluate(names=>{
@@ -265,10 +278,19 @@ for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]]){
       };
      },expectedRacks);
     }
-    const contender=await second.evaluate(async()=>{const r=await fetch('/api/ubicaciones',{method:'POST',body:JSON.stringify({nombre:'Quota contender allowed',tipo:'propio'})});return r.status;});
+    const write=(tab,nombre)=>tab.evaluate(async nombre=>{
+     const r=await fetch('/api/ubicaciones',{method:'POST',body:JSON.stringify({nombre,tipo:'propio'})});
+     return r.status;
+    },nombre);
+    const contenderWrite=write(second,expectedRacks[0]);
+    const ownerWrite=stage==='idb-only'?write(first,expectedRacks[1]):null;
+    const contender=await contenderWrite;
     assert.ok(contender>=200&&contender<300,`contender write is accepted; status ${contender}`);
-    const accepted=await first.evaluate(async()=>{const r=await fetch('/api/ubicaciones',{method:'POST',body:JSON.stringify({nombre:'Quota legitimate owner',tipo:'propio'})});return r.status;});
+    const accepted=await (ownerWrite||write(first,expectedRacks[1]));
     assert.ok(accepted>=200&&accepted<300,`existing owner must still be able to work; status ${accepted}`);
+    if(stage==='idb-only') {
+     assert.ok(await second.evaluate(()=>window.__blockedShelfMirrors)>0,'the A/B write was refused; IndexedDB is the only current copy');
+    }
     // The generic catalog save is asynchronous: HTTP 2xx alone is NOT a
     // durable ACK. Verify the actual IndexedDB notebook contains both
     // committed racks before a cold third page reads its initial snapshot.

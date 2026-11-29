@@ -18,6 +18,15 @@ for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]])for(const l
     const orig=window.fetch;
     window.fetch=async(u,o)=>{
      const result=await orig(u,o);
+     if(String(u)==='/api/clientes/'+c.id+'/cartera'&&(!o||!o.method)){
+      const cartera=await result.json();
+      cartera.consumosPendientes=[
+       {cargoKey:'cargo:one',motivo:'First purchase',monto:9.50,pendiente:9.50,estado:'pendiente'},
+       {cargoKey:'cargo:partial',motivo:'Partial purchase',monto:7,pendiente:4.25,estado:'parcial'},
+       {cargoKey:'cargo:two',motivo:'Second purchase',monto:1.25,pendiente:1.25,estado:'pendiente'}
+      ];
+      return new Response(JSON.stringify(cartera),{status:result.status,headers:{'Content-Type':'application/json'}});
+     }
      if(String(u).endsWith('/abonar')&&o&&o.method==='POST'){
       window.__paymentBody=JSON.parse(o.body);
       await new Promise(r=>{window.__releasePayment=r});
@@ -31,7 +40,24 @@ for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]])for(const l
    const prefix=lang==='es'?'Registrar abono':'Record a payment';
    assert.equal(await title.textContent(),prefix+' — Synthetic <em>payment</em> & fixture');
    assert.equal(await title.locator('em').count(),0,'the customer name is text');
-   await page.locator('#pp-ab-monto').fill('15');await page.locator('#pp-ab-ok').click();
+   const amount=page.locator('#pp-ab-monto');
+   const summary=page.locator('#pp-ab-partial-hint');
+   const chips=page.locator('#pp-ab-consumos .pp-chip');
+   const partial=chips.filter({hasText:'Partial purchase'});
+   const first=chips.filter({hasText:'First purchase'});
+   await partial.waitFor({state:'visible'});
+   assert.deepEqual(await chips.evaluateAll(items=>items.map(el=>el.dataset.k)),['cargo:partial','cargo:one','cargo:two']);
+   await partial.click();
+   assert.equal(await amount.inputValue(),'4.25');
+   await amount.fill('5');
+   assert.match(await summary.textContent(),lang==='es'?/supera lo seleccionado/:/exceeds the selection/);
+   await amount.fill('');
+   await first.click();
+   assert.equal(await amount.inputValue(),'13.75');
+   assert.match(await summary.textContent(),lang==='es'?/seleccionado.*a pagar/:/selected.*to pay/);
+   assert.equal(await page.evaluate(()=>window.__paymentBody),undefined);
+   await partial.click();await first.click();
+   await amount.fill('15');await page.locator('#pp-ab-ok').click();
    await page.waitForFunction(()=>typeof window.__releasePayment==='function');
    await new Promise(r=>setTimeout(r,1200));
    assert.equal(await page.locator('#pp-ab-ok').isDisabled(),true,'submit remains locked while the payment is pending');

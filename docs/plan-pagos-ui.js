@@ -555,7 +555,7 @@
         '<p class="pp-resumen" id="pp-ab-ctx">Loading...</p>' +
         '<div class="pp-fg"><label for="pp-ab-monto">Payment amount</label>' +
           '<input id="pp-ab-monto" type="number" inputmode="decimal" min="0.01" step="any">' +
-          '<p id="pp-ab-partial-hint" style="font-size:13px;margin:6px 0 0;">You can pay part of the amount owed, e.g. $10 of $35.</p>' +
+          '<p id="pp-ab-partial-hint" role="status" style="font-size:13px;margin:6px 0 0;">You can pay part of the amount owed, e.g. $10 of $35.</p>' +
           '<button type="button" id="pp-ab-change" class="pp-anular" style="display:none;">Change amount before payment</button></div>' +
         /* 2026-10-21 (fiados de Belen, decision JFC): quien cobra toca los consumos que se pagan.
            Sin seleccion, el pago queda «sin asignar» (nunca se reparte solo). */
@@ -567,9 +567,13 @@
       '</div>';
     document.body.appendChild(m);
     var q = function (id) { return m.querySelector("#" + id); };
-    q("pp-ab-partial-hint").textContent = es ? "Puedes abonar una parte, por ejemplo $10 de $35." : "You can pay part of the balance, e.g. $10 of $35.";
+    var sugerenciaAbono = es ? "Puedes abonar una parte, por ejemplo $10 de $35." : "You can pay part of the balance, e.g. $10 of $35.";
+    q("pp-ab-partial-hint").textContent = sugerenciaAbono;
     var montoEditadoPorOperador = false;
-    q("pp-ab-monto").addEventListener("input", function () { montoEditadoPorOperador = true; });
+    q("pp-ab-monto").addEventListener("input", function (ev) {
+      montoEditadoPorOperador = ev.currentTarget.value !== "" || ev.currentTarget.validity.badInput;
+      actualizarResumenAbono(centavosElegidos());
+    });
     var anterior = null, pendienteAsignacion = null, referenciaLocalValida = true;
     var consumosCargados = [];
     try { anterior = abonoPendiente(clienteId); } catch (_) { referenciaLocalValida = false; }
@@ -665,6 +669,23 @@
     // Orden en que quien cobra toco los consumos: ese orden (elegido, no automatico) decide
     // cual queda parcial si el pago no alcanza para todos.
     var elegidos = [];
+    function centavosElegidos() {
+      var botones = q("pp-ab-consumos").querySelectorAll(".pp-chip");
+      return elegidos.reduce(function (s, k) {
+        var el = Array.prototype.find.call(botones, function (node) { return node.getAttribute("data-k") === k; });
+        return s + Math.round(Number(el && el.getAttribute("data-p")) * 100);
+      }, 0);
+    }
+    function actualizarResumenAbono(total) {
+      var hint = q("pp-ab-partial-hint"), valor = q("pp-ab-monto").value;
+      var excede = elegidos.length && Math.round(Number(valor) * 100) > total;
+      hint.style.color = excede ? "#B0183E" : "";
+      if (!elegidos.length || pendienteAsignacion) { hint.textContent = sugerenciaAbono; return; }
+      var seleccionado = fmt(total / 100) + (es ? " seleccionado" : " selected");
+      hint.textContent = valor === "" ? seleccionado :
+        seleccionado + " · " + fmt(Number(valor)) + (es ? " a pagar" : " to pay") +
+        (excede ? (es ? ". El abono supera lo seleccionado." : ". Payment exceeds the selection.") : "");
+    }
     function pintarConsumos(lista) {
       if (pendienteAsignacion) return; // Se reintenta solo la intencion ya confirmada.
       lista = Array.isArray(lista) ? lista : [];
@@ -672,7 +693,10 @@
       q("pp-ab-consumos-wrap").style.display = "";
       q("pp-ab-consumos-lbl").textContent = es ? "¿Qué consumos paga? Toca los que se pagan." : "Which purchases does this pay? Tap the ones being paid.";
       var box = q("pp-ab-consumos");
-      box.innerHTML = lista.map(function (c) {
+      // Presentation only. partesElegidas still allocates in the order the operator taps.
+      box.innerHTML = lista.slice().sort(function (a, b) {
+        return Number(b.estado === "parcial") - Number(a.estado === "parcial");
+      }).map(function (c) {
         var fecha = c.fecha ? new Date(c.fecha).toLocaleDateString(es ? "es" : "en") : "";
         var falta = c.estado === "parcial" ? (es ? " · falta " : " · owes ") + fmt(c.pendiente) : "";
         return '<button type="button" class="pp-chip" data-k="' + esc(c.cargoKey) + '" data-p="' + Number(c.pendiente) +
@@ -684,12 +708,10 @@
           var k = b.getAttribute("data-k"), i = elegidos.indexOf(k);
           if (i === -1) { elegidos.push(k); b.classList.add("pp-chip-on"); }
           else { elegidos.splice(i, 1); b.classList.remove("pp-chip-on"); }
-          var total = elegidos.reduce(function (s, kk) {
-            var el = Array.prototype.find.call(box.querySelectorAll(".pp-chip"), function (node) { return node.getAttribute("data-k") === kk; });
-            return s + Math.round(Number(el && el.getAttribute("data-p")) * 100);
-          }, 0);
+          var total = centavosElegidos();
           // A chosen purchase sets a SUGGESTION, never replaces the amount the cashier typed.
           if (elegidos.length && !montoEditadoPorOperador) q("pp-ab-monto").value = (total / 100).toFixed(2);
+          actualizarResumenAbono(total);
         });
       });
     }

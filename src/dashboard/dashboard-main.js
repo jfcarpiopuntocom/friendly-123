@@ -1953,7 +1953,7 @@
       '<button type="button" data-x="xlsx">Excel</button>' +
       '<button type="button" data-x="pdf">PDF</button>' +
       '<button type="button" data-x="json">JSON</button>' +
-      '<button type="button" data-x="copy">Copy</button>';
+      '<button type="button" data-x="copy" aria-live="polite">Copy</button>';
     /* M10: tres reportes de UNA pagina, listos para el contador o el banco.
        Un CSV de 4.000 filas no le sirve a nadie; un resumen firmado con fecha
        si. Se arman con jsPDF directo, no con el export de la tabla, porque no
@@ -1975,7 +1975,8 @@
           "No cargó la herramienta de exportación. Recarga la página con internet y vuelve a intentarlo.";
         return;
       }
-      ejecutarExportacion(b, b.dataset.x, function () { exportar(b.dataset.x); });
+      if (b.dataset.x === "copy") { copiarTabla(b); return; }
+       ejecutarExportacion(b, b.dataset.x, function () { exportar(b.dataset.x); });
     });
     $("buscar").addEventListener("input", function () { filtrar(this.value); });
     montarPeriodoRapido();
@@ -2151,6 +2152,7 @@
       renderVertical: "virtual",     /* miles de filas sin matar un teléfono viejo */
       placeholder: "Nada que mostrar todavía.",
       movableColumns: true,
+      clipboard: "copy",
       /* El nombre largo se corta por ancho; el tooltip lo devuelve entero sin
          obligar a ensanchar la columna ni a hacer scroll lateral. */
       /* El tooltip devuelve lo que se VE, no el dato crudo: sobre la columna
@@ -2252,6 +2254,23 @@
     doc.save(filename);
   }
 
+  var avisoCopiar = 0;
+  function copiarTabla(boton) {
+    var origen = tabla, copiado = false;
+    var confirmar = function () { copiado = true; };
+    origen.on("clipboardCopied", confirmar);
+    try { origen.copyToClipboard("all"); }
+    catch (_) {}
+    finally { origen.off("clipboardCopied", confirmar); }
+    var es = localStorage.getItem("f123_lang") === "es";
+    boton.textContent = copiado ? (es ? "Copiado ✓" : "Copied ✓") :
+      (es ? "No se pudo copiar" : "Could not copy");
+    clearTimeout(avisoCopiar);
+    avisoCopiar = setTimeout(function () {
+      boton.textContent = localStorage.getItem("f123_lang") === "es" ? "Copiar" : "Copy";
+    }, 1800);
+  }
+
   function exportar(tipo) {
     /* \w no incluye acentos ni ñ: "Panadería Ñusta" salia como "Panadera usta".
        Se quitan solo los caracteres que los sistemas de archivos prohiben. */
@@ -2268,7 +2287,6 @@
       if (tipo === "csv") tabla.download("csv", f + ".csv", { bom: true });
       else if (tipo === "xlsx") tabla.download("xlsx", f + ".xlsx", { sheetName: titulo });
       else if (tipo === "json") tabla.download("json", f + ".json");
-      else if (tipo === "copy") { tabla.copyToClipboard("all"); }
       else if (tipo === "pdf") pdfDeTabla(f + ".pdf", nombre);
     } catch (e) {
       $("cierre").innerHTML = "<strong>No se pudo exportar.</strong>Puede que no haya cargado la herramienta de exportación. Recarga la página e inténtalo de nuevo.";
