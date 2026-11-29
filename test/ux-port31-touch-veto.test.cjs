@@ -3,6 +3,45 @@ const {test}=require('node:test'),assert=require('node:assert/strict'),fs=requir
 const {chromium,webkit}=require('playwright');
 const {patches:csvPatches}=require('./helpers/ux-port31-csv-encoding.cjs');
 function withoutCsv(s,i){for(const [a,b] of [...csvPatches[i]].reverse()){assert.equal(s.split(b).length,2,'one approved CSV hunk');s=s.replace(b,a)}return s}
+const scanHunks=[
+  [
+    [
+      "u propio panel\n  const codigo = document.getElementById(\"inputEscaner\").value.trim();\n  ",
+      "u propio panel\n  const campo = document.getElementById(\"inputEscaner\");\n  const codigo = campo.value.trim();\n  const focoAlEscanear = document.activeElement;\n  "
+    ],
+    [
+      "sonarBeepExito();\n}\n\n",
+      "sonarBeepExito();\n  if (document.activeElement === focoAlEscanear && campo.value.trim() === codigo && !modalEscaneoAbierto()) {\n    campo.select();\n  }\n}\n\n"
+    ],
+    [
+      "ara no robarle el foco.\n",
+      "ara no robarle el foco.\nfunction modalEscaneoAbierto() {\n  if (document.querySelector(\"dialog[open], #modalFicha.activo\")) return true;\n  return [\"oc-ventainfo-overlay\", \"oc-nuevo-cli-modal\", \"oc-showcli-modal\", \"oc-cantidad-modal\", \"oc-motivo-modal\"].some(id => {\n    const modal = document.getElementById(id);\n    return modal && modal.style.display && modal.style.display !== \"none\";\n  });\n}\n"
+    ],
+    [
+      "\") && !otroInputEnfocado) {\n      document.getEl",
+      "\") && !otroInputEnfocado && !modalEscaneoAbierto()) {\n      document.getEl"
+    ]
+  ],
+  [
+    [
+      "\"fichaResultado\";const codigo=document.getElementById(\"inputEscaner\").value.trim(),",
+      "\"fichaResultado\";const campo=document.getElementById(\"inputEscaner\"),codigo=campo.value.trim(),focoAlEscanear=document.activeElement,"
+    ],
+    [
+      "sonarBeepExito()}",
+      "sonarBeepExito(),document.activeElement===focoAlEscanear&&campo.value.trim()===codigo&&!modalEscaneoAbierto()&&campo.select()}"
+    ],
+    [
+      "urrentTime+.12)}catch{}}",
+      "urrentTime+.12)}catch{}}function modalEscaneoAbierto(){return document.querySelector(\"dialog[open], #modalFicha.activo\")?!0:[\"oc-ventainfo-overlay\",\"oc-nuevo-cli-modal\",\"oc-showcli-modal\",\"oc-cantidad-modal\",\"oc-motivo-modal\"].some(id=>{const modal=document.getElementById(id);return modal&&modal.style.display&&modal.style.display!==\"none\"})}"
+    ],
+    [
+      "\")&&!otroInputEnfocado&&document.getElementById(",
+      "\")&&!otroInputEnfocado&&!modalEscaneoAbierto()&&document.getElementById("
+    ]
+  ]
+];
+function withoutScan(source,i){for(const [oldHunk,newHunk] of scanHunks[i]){assert.equal(source.split(newHunk).length,2,'one approved scanner hunk');source=source.replace(newHunk,oldHunk)}return source}
 const base='9d1f33e3e202e18255cf06b368476cbbfc43da54';
 test('UX: JFC vetoes preserve undo and accounting',()=>{
  const read=p=>fs.readFileSync(p,'utf8'),old=p=>execFileSync('git',['show',base+':'+p],{encoding:'utf8'});
@@ -16,7 +55,7 @@ test('UX: JFC vetoes preserve undo and accounting',()=>{
   const approvedNav=p.startsWith('src/')?["document.querySelectorAll(\"nav button\").forEach(b => b.classList.remove(\"activo\"));\n    btn.classList.add(\"activo\");","document.querySelectorAll(\"nav button\").forEach(b => { b.classList.remove(\"activo\"); b.removeAttribute(\"aria-current\"); });\n    btn.classList.add(\"activo\");\n    btn.setAttribute(\"aria-current\", \"page\");"]:["document.querySelectorAll(\"nav button\").forEach(b=>b.classList.remove(\"activo\")),btn.classList.add(\"activo\"),","document.querySelectorAll(\"nav button\").forEach(b=>{b.classList.remove(\"activo\"),b.removeAttribute(\"aria-current\")}),btn.classList.add(\"activo\"),btn.setAttribute(\"aria-current\",\"page\"),"];
   const count=p.startsWith('src/')?"count = document.getElementById(\"basketUnitCount\");\n  if (count) {\n    const units = _carritoVenta.reduce((total, line) => total + line.cantidad, 0);\n    count.textContent = units ? ` (${units})` : \"\";\n  }\n  const ":"count=document.getElementById(\"basketUnitCount\");if(count){const units=_carritoVenta.reduce((total,line)=>total+line.cantidad,0);count.textContent=units?` (${units})`:\"\"}const ";
   const source=read(p);assert.equal(source.split(count).length,2,'one approved basket count hunk');
-  const current=stripSearch(source.replace(count,''),end);
+  const current=stripSearch(withoutScan(source.replace(count,''),p.startsWith('src/')?0:1),end);
   assert.equal(current.split(approvedNav[1]).length,2,'one approved nav hunk');
   const stripReason=s=>{const i=s.indexOf("function pedirMotivoAjuste(delta)"),j=s.indexOf(p.startsWith('src/')?"// Log de movimientos recientes":"async function cargarLogAjustes()",i);assert.ok(i>=0&&j>i);return s.slice(0,i)+s.slice(j)};
   assert.equal(stripReason(current.replace(approvedNav[1],approvedNav[0])),stripReason(stripSearch(old(p),end)),p);

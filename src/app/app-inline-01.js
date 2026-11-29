@@ -4106,7 +4106,9 @@ async function abrirEdicionDesdeInventario(id){
 // --- VISTA ESCANEAR ---
 async function ejecutarEscaneo(){
   fichaTargetActual = "fichaResultado"; // el buscador siempre pinta en su propio panel
-  const codigo = document.getElementById("inputEscaner").value.trim();
+  const campo = document.getElementById("inputEscaner");
+  const codigo = campo.value.trim();
+  const focoAlEscanear = document.activeElement;
   const contenedor = document.getElementById("fichaResultado");
   if (!codigo){
     contenedor.innerHTML = "";
@@ -4139,6 +4141,9 @@ async function ejecutarEscaneo(){
   const p = await res.json();
   pintarFicha(p);
   sonarBeepExito();
+  if (document.activeElement === focoAlEscanear && campo.value.trim() === codigo && !modalEscaneoAbierto()) {
+    campo.select();
+  }
 }
 
 // --- Beep de confirmación (tronco de UX de escaneo) ---
@@ -4165,6 +4170,13 @@ function sonarBeepExito(){
 // "apuntar y escanear" sin tener que tocar la pantalla entre cada lectura.
 // Se cancela si el usuario está escribiendo en otro input (ej. el formulario
 // de "nuevo producto" que vive en esta misma vista) para no robarle el foco.
+function modalEscaneoAbierto() {
+  if (document.querySelector("dialog[open], #modalFicha.activo")) return true;
+  return ["oc-ventainfo-overlay", "oc-nuevo-cli-modal", "oc-showcli-modal", "oc-cantidad-modal", "oc-motivo-modal"].some(id => {
+    const modal = document.getElementById(id);
+    return modal && modal.style.display && modal.style.display !== "none";
+  });
+}
 let refocoTimer = null;
 document.getElementById("inputEscaner").addEventListener("blur", () => {
   clearTimeout(refocoTimer);
@@ -4172,7 +4184,7 @@ document.getElementById("inputEscaner").addEventListener("blur", () => {
     const vistaActiva = document.getElementById("vista-escanear");
     const activo = document.activeElement;
     const otroInputEnfocado = activo && activo !== document.body && activo.id !== "inputEscaner" && (activo.tagName === "INPUT" || activo.tagName === "SELECT" || activo.tagName === "TEXTAREA");
-    if (vistaActiva && vistaActiva.classList.contains("activa") && !otroInputEnfocado) {
+    if (vistaActiva && vistaActiva.classList.contains("activa") && !otroInputEnfocado && !modalEscaneoAbierto()) {
       document.getElementById("inputEscaner").focus();
     }
   }, 2000);
