@@ -386,7 +386,7 @@
       <button data-estado="negro" data-i18n="filter.dormant">Dormant</button>
     </div>
     <div class="barra-busca-orden barra-media">
-    <input id="inputBuscarInventario" type="search" data-i18n-attr="placeholder:inv.searchPlaceholder" placeholder="Search by name, SKU or category…" style="width:100%;padding:10px 12px;margin-bottom:10px;border:2px solid var(--azul-medio,#2c4a68);border-radius:8px;font-size:15px;">
+    <input id="inputBuscarInventario" type="search" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="search" data-i18n-attr="placeholder:inv.searchPlaceholder" placeholder="Search by name, SKU or category…" style="width:100%;padding:10px 12px;margin-bottom:10px;border:2px solid var(--azul-medio,#2c4a68);border-radius:8px;font-size:16px;">
     <!-- Ordenar por columna (2026-07-29): mismo dato, otra vista — no reemplaza
          la busqueda de arriba, la complementa. Todos los roles la ven: el
          inventario es operativo, no dato personal de cliente. -->
@@ -446,11 +446,11 @@
                100. Se guarda un unico numero —lo que se lleva el asociado— y
                aparte como lo dice este negocio. -->
           <label style="font-size:13px;"><span data-i18n="common.takesPct">Associate takes %</span><br>
-            <input id="perchaComision" type="number" min="0" max="100" step="0.5" placeholder="e.g. 25" data-i18n-attr="placeholder:common.phCommission25" style="padding:8px;border:2px solid var(--azul-medio);border-radius:5px;width:110px;"></label>
+            <input id="perchaComision" type="number" inputmode="decimal" min="0" max="100" step="0.5" placeholder="e.g. 25" data-i18n-attr="placeholder:common.phCommission25" style="padding:8px;border:2px solid var(--azul-medio);border-radius:5px;width:110px;"></label>
           <label style="font-size:13px;"><span data-i18n="common.houseKeepsPct">House keeps %</span><br>
-            <input id="perchaCasa" type="number" min="0" max="100" step="0.5" placeholder="e.g. 75" style="padding:8px;border:2px solid var(--azul-medio);border-radius:5px;width:110px;"></label>
+            <input id="perchaCasa" type="number" inputmode="decimal" min="0" max="100" step="0.5" placeholder="e.g. 75" style="padding:8px;border:2px solid var(--azul-medio);border-radius:5px;width:110px;"></label>
           <label style="font-size:13px;"><span data-i18n="shelves.monthlyTarget">Monthly target $</span><br>
-            <input id="perchaMeta" type="number" min="0" placeholder="e.g. 300" data-i18n-attr="placeholder:common.phTarget300" style="padding:8px;border:2px solid var(--azul-medio);border-radius:5px;width:110px;"></label>
+            <input id="perchaMeta" type="number" inputmode="decimal" min="0" placeholder="e.g. 300" data-i18n-attr="placeholder:common.phTarget300" style="padding:8px;border:2px solid var(--azul-medio);border-radius:5px;width:110px;"></label>
           <!-- TRATOS MIXTOS (JFC 2026-08-19). El motor de reparto en
                mock-backend.js YA soportaba minimoGarantizado y contribFija
                (ver repartir(): el minimo levanta la comision cuando el % da
@@ -462,9 +462,9 @@
                Vacio = 0 = se comporta exactamente como antes: cero migracion,
                ningun trato existente cambia de valor. -->
           <label style="font-size:13px;"><span data-i18n="shelves.guaranteedMin">Guaranteed minimum $</span><br>
-            <input id="perchaMinimo" type="number" min="0" step="any" placeholder="optional" data-i18n-attr="placeholder:common.phOptional" style="padding:8px;border:2px solid var(--azul-medio);border-radius:5px;width:110px;"></label>
+            <input id="perchaMinimo" type="number" inputmode="decimal" min="0" step="any" placeholder="optional" data-i18n-attr="placeholder:common.phOptional" style="padding:8px;border:2px solid var(--azul-medio);border-radius:5px;width:110px;"></label>
           <label style="font-size:13px;"><span data-i18n="shelves.fixedContrib">Fixed contribution $</span><br>
-            <input id="perchaContrib" type="number" min="0" step="any" placeholder="optional" data-i18n-attr="placeholder:common.phOptional" style="padding:8px;border:2px solid var(--azul-medio);border-radius:5px;width:110px;"></label>
+            <input id="perchaContrib" type="number" inputmode="decimal" min="0" step="any" placeholder="optional" data-i18n-attr="placeholder:common.phOptional" style="padding:8px;border:2px solid var(--azul-medio);border-radius:5px;width:110px;"></label>
           <button id="perchaCrear" class="ir" style="padding:10px 16px;" data-i18n="shelves.addShelfBtn">+ Add shelf</button>
         </div>
         <p id="perchaMsg" role="status" aria-live="polite" style="font-size:14px;margin-top:8px;"></p>
@@ -573,7 +573,7 @@
     <div class="panel-escaner tag-card">
       <h4 style="margin:0 0 6px;font-size:17px;" data-i18n="sold.scanHeading">Scan or search by code</h4>
       <p data-i18n="sold.scanIntro">Type or paste the barcode / SKU. (On a tablet with a camera, the reader connects right here.)</p>
-      <input id="inputEscaner" type="text" placeholder="e.g. 7501234567001 or MAR-RED-20" data-i18n-attr="placeholder:sold.scanPlaceholder" autocomplete="off">
+      <input id="inputEscaner" type="text" placeholder="e.g. 7501234567001 or MAR-RED-20" data-i18n-attr="placeholder:sold.scanPlaceholder" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="search">
       <br>
       <button class="ir" id="btnEscanear" data-i18n="sold.searchBtn">Search</button>
       <!-- EVENTO ACTIVO (JFC 2026-08-25): mismo patron que el selector de cliente.
@@ -723,7 +723,7 @@
     <summary class="ir" style="display:inline-flex;align-items:center;min-height:44px;padding:8px 16px;cursor:pointer;list-style:none;" data-i18n="cust.addBtn">+ Add customer</summary>
     <div class="tag-card" style="padding:14px;display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:8px;">
       <input id="cliNombre" type="text" placeholder="Customer name" data-i18n-attr="placeholder:cust.namePlaceholder" style="flex:2;min-width:160px;padding:10px;border:2px solid var(--azul-medio);border-radius:6px;">
-      <input id="cliTelefono" type="tel" placeholder="WhatsApp (optional)" data-i18n-attr="placeholder:cust.phonePlaceholder" style="flex:1;min-width:150px;padding:10px;border:2px solid var(--azul-medio);border-radius:6px;">
+      <input id="cliTelefono" type="tel" inputmode="tel" placeholder="WhatsApp (optional)" data-i18n-attr="placeholder:cust.phonePlaceholder" style="flex:1;min-width:150px;padding:10px;border:2px solid var(--azul-medio);border-radius:6px;">
       <label style="font-size:14px;display:flex;align-items:center;gap:6px;"><input id="cliCuenca" type="checkbox"><span data-i18n="cust.cuenca">Lives in Cuenca</span></label>
       <select id="cliGenero" aria-label="Gender" data-i18n-attr="aria-label:cust.gender" style="padding:10px;border:2px solid var(--azul-medio);border-radius:6px;"><option value="unknown" data-i18n="cust.genderUnknown">Gender: unknown</option><option value="male" data-i18n="cust.genderMale">Male</option><option value="female" data-i18n="cust.genderFemale">Female</option></select>
       <select id="cliEdad" aria-label="Age range" data-i18n-attr="aria-label:cust.ageRange" style="padding:10px;border:2px solid var(--azul-medio);border-radius:6px;"></select>
@@ -800,7 +800,7 @@
     <div class="panel-escaner tag-card" style="text-align:left;">
       <p style="margin:0 0 8px;font-size:14px;font-weight:700;" data-i18n="exp.record">Record an expense</p>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-        <input id="gastoConcepto" type="text" placeholder="What was it? (e.g. rent, supplies, transport)" style="flex:2;min-width:160px;padding:9px;border:2px solid var(--azul-medio);border-radius:4px;font-size:15px;">
+        <input id="gastoConcepto" type="text" autocapitalize="sentences" enterkeyhint="next" placeholder="What was it? (e.g. rent, supplies, transport)" style="flex:2;min-width:160px;padding:9px;border:2px solid var(--azul-medio);border-radius:4px;font-size:16px;">
         <select id="gastoCategoria" title="Category" style="flex:1;min-width:130px;padding:9px;border:2px solid var(--azul-medio);border-radius:4px;font-size:15px;">
           <option value="rent" data-i18n="exp.cat.rent">Rent</option>
           <option value="utilities" data-i18n="exp.cat.utilities">Utilities</option>
@@ -813,7 +813,7 @@
           <option value="maintenance" data-i18n="exp.cat.maintenance">Maintenance / repairs</option>
           <option value="other" selected data-i18n="exp.cat.other">Other</option>
         </select>
-        <input id="gastoMonto" type="number" min="0" step="any" placeholder="Amount" style="flex:1;min-width:100px;padding:9px;border:2px solid var(--azul-medio);border-radius:4px;font-size:15px;">
+        <input id="gastoMonto" type="number" inputmode="decimal" enterkeyhint="done" min="0" step="any" placeholder="Amount" style="flex:1;min-width:100px;padding:9px;border:2px solid var(--azul-medio);border-radius:4px;font-size:16px;">
         <input id="gastoFecha" type="date" style="flex:1;min-width:130px;padding:8px;border:2px solid var(--azul-medio);border-radius:4px;font-size:15px;">
         <!-- JFC 2026-09-08: nº de factura/invoice del proveedor externo, para control tributario básico. Opcional. -->
         <label><span data-i18n="exp.paymentMethod">Payment method</span>
@@ -884,7 +884,7 @@
         <label style="font-size:14px;font-weight:700;"><span data-i18n="adv.pickLocation">Pick a location to edit its expenses:</span><br>
           <select id="gastosUbicSelector" style="margin-top:6px;padding:8px;border:2px solid var(--rust);border-radius:5px;"></select></label>
       </div>
-      <input id="inputGastosMensuales" type="number" min="0" step="any" placeholder="e.g. 350.00" data-i18n-attr="placeholder:adv.expensesPlaceholder" style="text-align:left; max-width:220px;">
+      <input id="inputGastosMensuales" type="number" inputmode="decimal" enterkeyhint="done" min="0" step="any" placeholder="e.g. 350.00" data-i18n-attr="placeholder:adv.expensesPlaceholder" style="text-align:left; max-width:220px;">
       <br>
       <button class="ir" id="btnGuardarGastos" data-i18n="adv.save">Save</button>
       <p id="msgGastos" style="font-size:14px; margin-top:10px;"></p>
