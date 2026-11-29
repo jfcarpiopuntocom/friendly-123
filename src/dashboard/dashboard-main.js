@@ -2042,13 +2042,13 @@
     if(!busqueda||$("periodo-rapido"))return;
     var selector=document.createElement("select");
     selector.id="periodo-rapido";selector.setAttribute("aria-label","Pick dates");
-    [["","—"],["today","Today"],["yesterday","Yesterday"],["7d","7 days"],
+    [["","All dates"],["today","Today"],["yesterday","Yesterday"],["7d","7 days"],
      ["thisMonth","This month"],["lastMonth","Last month"],["custom","Pick dates"]]
       .forEach(function(entry){var option=document.createElement("option");option.value=entry[0];option.textContent=entry[1];selector.appendChild(option);});
     var desde=document.createElement("input"),hasta=document.createElement("input");
     desde.type=hasta.type="date";desde.id="periodo-desde";hasta.id="periodo-hasta";
-    desde.setAttribute("aria-label","Pick dates");
-    hasta.setAttribute("aria-label","Pick dates");
+    desde.setAttribute("aria-label","From date");
+    hasta.setAttribute("aria-label","To date");
     desde.hidden=hasta.hidden=true;
     selector.addEventListener("change",function(){
       desde.hidden=hasta.hidden=selector.value!=="custom";
@@ -2120,6 +2120,11 @@
     var v = VISTAS[vista];
     var agrupador=$("agrupar-por");
     if(agrupador)agrupador.hidden=vista!=="ganancia";
+    var selPer=$("periodo-rapido"), dPer=$("periodo-desde"), hPer=$("periodo-hasta");
+    var usaPeriodo = (vista === "ventas" || vista === "ganancia");
+    if (selPer) selPer.hidden = !usaPeriodo;
+    if (dPer) dPer.hidden = !usaPeriodo || !selPer || selPer.value !== "custom";
+    if (hPer) hPer.hidden = !usaPeriodo || !selPer || selPer.value !== "custom";
     var filas = v.filas();
     var dependencias={productos:['productos'],clientes:['clientes'],ventas:['ventas'],ganancia:['ventas'],reposicion:['productos'],eventos:['ventas'],liquidaciones:['liquidaciones'],perchas:['perchas'],movimientos:['movimientos'],promotoras:['promotoras'],gastos:['gastos'],transferencias:['transferencias'],hechosFinancieros:['hechosFinancieros']};
     var incompleta=(dependencias[vista]||[]).some(function(k){return datos.cobertura&&datos.cobertura[k]===false;});
@@ -3903,7 +3908,7 @@
     ["What did it earn me?", "¿Cuánto me dejó?"], ["Group by", "Agrupar por"],
     ["Margin %", "Margen %"], ["Sales without cost", "Ventas sin costo"],
     // D2 strings are precisely the ES/EN pairs approved by JFC on 17-Nov.
-    ["Today","Hoy"],["Yesterday","Ayer"],["7 days","7 días"],["This month","Este mes"],["Last month","Mes anterior"],["Pick dates","Elegir fechas"],
+    ["Today","Hoy"],["Yesterday","Ayer"],["7 days","7 días"],["This month","Este mes"],["Last month","Mes anterior"],["Pick dates","Elegir fechas"],["All dates","Todas las fechas"],["From date","Desde"],["To date","Hasta"],
     // Puerta y politica de datos
     ["Dashboard", "Tablero de control"],
     ["Dashboard · friendly-123", "Tablero de control · friendly-123"],
