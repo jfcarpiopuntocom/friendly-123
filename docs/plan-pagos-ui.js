@@ -52,7 +52,7 @@
     "#pp-ab-consumos .pp-chip.pp-chip-on{background:#19354B !important;color:#FFFFFF !important;-webkit-text-fill-color:#FFFFFF !important;}" +
     ".pp-prox{display:block;font-size:14px;color:#2C3E50 !important;-webkit-text-fill-color:#2C3E50 !important;margin-top:6px;}" +
     "#pp-filtro{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px;}" +
-    "#pp-filtro button{min-height:44px;padding:10px 16px;border:2px solid #E2E8ED;border-radius:10px;background:#FFFFFF;" +
+    "#pp-filtro button,#pp-filtro-reset{min-height:44px;padding:10px 16px;border:2px solid #E2E8ED;border-radius:10px;background:#FFFFFF;" +
       "font-size:14px;font-weight:700;color:#2C3E50 !important;-webkit-text-fill-color:#2C3E50 !important;cursor:pointer;}" +
     "#pp-filtro button.on{background:#0F1923;border-color:#0F1923;color:#FFFFFF !important;-webkit-text-fill-color:#FFFFFF !important;}" +
     ".pp-modal{position:fixed;inset:0;z-index:9998;background:rgba(15,25,35,.82);display:flex;align-items:center;" +
@@ -872,15 +872,18 @@
   // B3 · la alerta en Hoy, y el filtro en Clientes
   // ---------------------------------------------------------------------------
   function clientesConEstado() {
-    if (!global.AMG || !global.AMG.PlanPagos) return Promise.resolve([]);
-    return fetch(API + "/clientes").then(function (r) { return r.json(); }).then(function (d) {
+    if (!global.AMG || !global.AMG.PlanPagos) return Promise.resolve(null);
+    return fetch(API + "/clientes").then(function (r) {
+      if (!r.ok) throw new Error("Customer list unavailable");
+      return r.json();
+    }).then(function (d) {
       var lista = ((d && d.clientes) || d || []).filter(function (c) { return c && !c.borrado && !c.despedido; });
       return Promise.all(lista.map(function (c) {
         return global.AMG.PlanPagos.estadoDelPlan(c.id).then(function (e) {
           return { id: c.id, nombre: c.nombre, estado: e };
         });
       }));
-    }).catch(function () { return []; });
+    }).catch(function () { return null; });
   }
 
   function refrescarHoy() {
@@ -888,7 +891,7 @@
     if (!caja) return;
     if (!esDueno()) { caja.classList.remove("hay"); return; }
     clientesConEstado().then(function (todos) {
-      var atrasados = todos.filter(function (x) {
+      var atrasados = (todos || []).filter(function (x) {
         if (!x.estado.hayPlan || x.estado.estado !== "atrasado") return false;
         // La casilla de avisarme manda tambien aca.
         try { return global.AMG.Cartera ? global.AMG.Cartera.alertaActiva(x.id) : true; } catch (_) { return true; }
@@ -910,29 +913,41 @@
     });
   }
 
-  var filtroActual = "todos";
+  var solicitudFiltro = 0;
   function aplicarFiltro(cual) {
-    filtroActual = cual;
+    var solicitud = ++solicitudFiltro;
     var barra = document.getElementById("pp-filtro");
     if (barra) {
       barra.querySelectorAll("button").forEach(function (b) {
         b.classList.toggle("on", b.dataset.f === cual);
       });
     }
-    clientesConEstado().then(function (todos) {
-      var mapa = {};
-      todos.forEach(function (x) { mapa[x.id] = x.estado; });
-      document.querySelectorAll('[id^="cartera-"]').forEach(function (el) {
+    var estado = document.getElementById("pp-filtro-vacio");
+    if (estado) estado.hidden = true;
+    return (cual === "todos" ? Promise.resolve([]) : clientesConEstado()).then(function (todos) {
+      if (solicitud !== solicitudFiltro || !esDueno()) return;
+      var mapa = Object.create(null);
+      (todos || []).forEach(function (x) { mapa[x.id] = x.estado; });
+      var visibles = 0;
+      var tarjetas = document.querySelectorAll('#vista-clientes .cliente-card [id^="cartera-"]');
+      tarjetas.forEach(function (el) {
         var id = el.id.replace("cartera-", "");
         var e = mapa[id] || { hayPlan: false };
-        var mostrar = cual === "todos" ||
+        var mostrar = cual === "todos" || !todos ||
           (cual === "conplan" && e.hayPlan) ||
           (cual === "atrasados" && e.hayPlan && e.estado === "atrasado");
         // Se oculta la TARJETA entera, no solo el chip: filtrar a medias es peor
         // que no filtrar, porque deja al dueno contando tarjetas vacias.
-        var card = el.closest(".cliente-card") || el.parentElement;
-        if (card) card.style.display = mostrar ? "" : "none";
+        el.closest(".cliente-card").style.display = mostrar ? "" : "none";
+        if (mostrar) visibles += 1;
       });
+      if (!estado || cual === "todos" || (todos && (visibles || (!tarjetas.length && todos.length)))) return;
+      var es = global.OCI18n && String(global.OCI18n.locale()).startsWith("es");
+      estado.querySelector("[role=status]").textContent = !todos
+        ? (es ? "No se pudo aplicar el filtro." : "Could not apply the filter.")
+        : (es ? "Ningún cliente coincide con este filtro." : "No customers match this filter.");
+      estado.querySelector("button").textContent = es ? "Ver todos" : "Show all";
+      estado.hidden = false;
     });
   }
 
@@ -954,6 +969,14 @@
       var ancla = cli.querySelector("details");
       if (ancla && ancla.nextSibling) cli.insertBefore(f, ancla.nextSibling);
       else cli.appendChild(f);
+      var estado = document.createElement("p");
+      estado.id = "pp-filtro-vacio";
+      estado.hidden = true;
+      estado.innerHTML = '<span role="status"></span> <button type="button" id="pp-filtro-reset">Show all</button>';
+      f.after(estado);
+      estado.querySelector("button").addEventListener("click", function () {
+        aplicarFiltro("todos").then(function () { f.querySelector('[data-f="todos"]').focus(); });
+      });
       f.querySelectorAll("button").forEach(function (b) {
         b.addEventListener("click", function () { aplicarFiltro(b.dataset.f); });
       });
@@ -972,6 +995,9 @@
   /* Al cerrar sesion la alerta desaparece: un encargado no debe ver la lista
      global de quien debe, ni siquiera de refilon. */
   global.addEventListener("oc-logout", function () {
+    solicitudFiltro += 1;
+    var estado = document.getElementById("pp-filtro-vacio");
+    if (estado) estado.hidden = true;
     var c = document.getElementById("pp-hoy");
     if (c) { c.classList.remove("hay"); c.innerHTML = ""; }
   });

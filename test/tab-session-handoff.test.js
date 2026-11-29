@@ -249,6 +249,22 @@ for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]]){
     assert.equal(firstState.tabSession,'undefined');assert.equal(secondState.tabSession,'undefined');
     assert.equal(await second.evaluate(()=>window.__quotaLeaseThrown),0,'no lease write is even attempted, so quota cannot fence a screen');
     assert.equal(firstState.leases.length,0,'no lease and never a stranded two-minute takeover intent');
+    const expectedRacks=['Quota contender allowed','Quota legitimate owner'];
+    for(const tab of [first,second]){
+     await tab.evaluate(names=>{
+      const idb=window.OCEstadoIDB;
+      const original=idb.guardar;
+      const saves=[];
+      window.__quotaRackSaves=saves;
+      idb.guardar=function(state,...opts){
+       const entry={rev:state?._rev,names:names.map(n=>state?.ubicaciones?.filter(x=>x.nombre===n&&!x.borrado).length??0),result:'waiting'};
+       saves.push(entry);
+       const saved=original.call(this,state,...opts);
+       Promise.resolve(saved).then(ok=>{entry.result=ok;entry.error=idb.ultimoError?.()?.name??null;},e=>{entry.result=e?.name??'rejected';});
+       return saved;
+      };
+     },expectedRacks);
+    }
     const contender=await second.evaluate(async()=>{const r=await fetch('/api/ubicaciones',{method:'POST',body:JSON.stringify({nombre:'Quota contender allowed',tipo:'propio'})});return r.status;});
     assert.ok(contender>=200&&contender<300,`contender write is accepted; status ${contender}`);
     const accepted=await first.evaluate(async()=>{const r=await fetch('/api/ubicaciones',{method:'POST',body:JSON.stringify({nombre:'Quota legitimate owner',tipo:'propio'})});return r.status;});
@@ -257,16 +273,30 @@ for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]]){
     // durable ACK. Verify the actual IndexedDB notebook contains both
     // committed racks before a cold third page reads its initial snapshot.
     // A lost cross-tab write still fails this test (bounded 5 s, no skips).
-    const expectedRacks=['Quota contender allowed','Quota legitimate owner'];
-    await waitForDurableRead(second,async names=>{
-      try{
-        const idb=window.OCEstadoIDB;
-        if(!idb||idb.soportado===false||typeof idb.leer!=='function')return false;
-        const saved=await idb.leer();
-        return Array.isArray(saved?.ubicaciones)&&names.every(n=>
-          saved.ubicaciones.filter(u=>u.nombre===n&&!u.borrado).length===1);
-      }catch(_){return false;}
-    },expectedRacks,'IndexedDB');
+    try{
+     await waitForDurableRead(second,async names=>{
+       try{
+         const idb=window.OCEstadoIDB;
+         if(!idb||idb.soportado===false||typeof idb.leer!=='function')return false;
+         const saved=await idb.leer();
+         return Array.isArray(saved?.ubicaciones)&&names.every(n=>
+           saved.ubicaciones.filter(u=>u.nombre===n&&!u.borrado).length===1);
+       }catch(_){return false;}
+     },expectedRacks,'IndexedDB');
+    }catch(error){
+     const unavailable=new Promise(resolve=>setTimeout(()=>resolve({probe:'timed out'}),700));
+     const facts=await Promise.all([first,second].map(tab=>Promise.race([tab.evaluate(async names=>{
+      const counts=state=>names.map(n=>state?.ubicaciones?.filter(x=>x.nombre===n&&!x.borrado).length??0);
+      const ab=window.OCEstadoAB?.leer?.();
+      const local=await (await fetch('/api/ubicaciones')).json();
+      const idb=await window.OCEstadoIDB?.leer?.();
+      return {saves:window.__quotaRackSaves,local:counts({ubicaciones:local}),
+       abRev:ab?.revMax,abCounts:counts(JSON.parse(ab?.buffers?.[ab.activo]||'null')),
+       conflicts:ab?.conflictos?.length,idbRev:idb?._rev,idbCounts:counts(idb)};
+     },expectedRacks).catch(e=>({probe:e.name})),unavailable])));
+     console.error('TAB_RACK_SAVE_FORENSIC',JSON.stringify(facts));
+     throw error;
+    }
     const third=await ctx.newPage();await third.goto(ORIGIN+'/index.html',{waitUntil:'load'});
     // Cold-start IndexedDB rescue runs asynchronously after the HTML load.
     // Wait for the actual API on the THIRD page to expose the committed state,
