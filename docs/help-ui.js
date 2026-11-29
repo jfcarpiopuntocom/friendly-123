@@ -207,7 +207,7 @@
       ],
       cliTit: "Clientes",
       cli: [
-        "<b>Record debt (fiado)</b> y <b>Record credit (abono)</b> llevan lo que cada cliente debe o tiene a favor.",
+        "<b>Record debt (fiado)</b> y <b>Registrar pago</b> llevan lo que cada cliente debe o tiene a favor.",
         "Califica confiabilidad (estrellas) y trato (corazones) de 1 a 5. Una calificación baja te deja anotar la hora del incidente, para cámaras o audios.",
         "Dueño y admin: corrigen fecha, hora y nota de un incidente con el lápiz en <b>Incidents</b>, y mandan a la lista negra con <b>Fire client</b>. Se puede reactivar después."
       ],
@@ -239,7 +239,7 @@
         ],
         colAccion: "Rojo o naranja: avisa al dueño. Negro: coméntalo, no se está vendiendo.",
         cliTit: "Clientes",
-        cli: ["<b>Record debt (fiado)</b> cuando un cliente se lleva algo para pagar después; <b>Record credit (abono)</b> cuando paga por adelantado."],
+        cli: ["<b>Record debt (fiado)</b> cuando un cliente se lleva algo para pagar después; <b>Registrar pago</b> cuando abona."],
         etiTit: "Etiquetas",
         eti: ["Reimprime una etiqueta perdida o dañada: búscala por nombre o código en <b>Etiquetas</b>."],
         senTit: "Si el punto de arriba se pone negro",

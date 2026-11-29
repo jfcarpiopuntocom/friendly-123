@@ -253,42 +253,42 @@
 </header>
 
 <nav>
-  <button data-vista="hoy" class="activo">
+  <button type="button" data-vista="hoy" class="activo">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"></circle><line x1="12" y1="2" x2="12" y2="5"></line><line x1="12" y1="19" x2="12" y2="22"></line><line x1="2" y1="12" x2="5" y2="12"></line><line x1="19" y1="12" x2="22" y2="12"></line><line x1="4.6" y1="4.6" x2="6.6" y2="6.6"></line><line x1="17.4" y1="17.4" x2="19.4" y2="19.4"></line><line x1="4.6" y1="19.4" x2="6.6" y2="17.4"></line><line x1="17.4" y1="6.6" x2="19.4" y2="4.6"></line></svg>
     <span data-i18n="nav.today">Today</span>
   </button>
-  <button data-vista="inventario">
+  <button type="button" data-vista="inventario">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="10" width="8" height="8"></rect><rect x="13" y="10" width="8" height="8"></rect><rect x="8" y="3" width="8" height="6"></rect></svg>
     <span data-i18n="nav.inventory">Inventory</span>
   </button>
-  <button data-vista="escanear">
+  <button type="button" data-vista="escanear">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="1" x2="12" y2="23"></line><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path></svg>
     <span data-i18n="nav.sell">Sold</span>
   </button>
   <!-- Panel de fotos de perchas con semaforo de meta (vista-perchas.js) -->
-  <button data-vista="perchas">
+  <button type="button" data-vista="perchas">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
     <span data-i18n="nav.shelves">Shelves</span>
   </button>
-  <button data-vista="clientes">
+  <button type="button" data-vista="clientes">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.4"></circle><path d="M2.8 20c0-3.4 2.8-5.6 6.2-5.6s6.2 2.2 6.2 5.6"></path><circle cx="17" cy="9" r="2.6"></circle><path d="M15.4 14.9c2.9 0 5.8 1.8 5.8 5.1"></path></svg>
     <span data-i18n="nav.customers">Customers</span>
   </button>
-  <button data-vista="comisiones">
+  <button type="button" data-vista="comisiones">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"></path><path d="m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"></path><path d="M7 21h10"></path><path d="M12 3v18"></path><path d="M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"></path></svg>
     <span data-i18n="nav.commissions">Commissions</span>
   </button>
   <!-- GASTOS (2026-08-27): registrar gastos individuales y ver gastos vs ingresos. -->
-  <button data-vista="gastos">
+  <button type="button" data-vista="gastos">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"></path><path d="M16 12h.01M3 9h18"></path></svg>
     <span data-i18n="nav.expenses">Expenses</span>
   </button>
   <!-- ETIQUETAS (JFC 2026-08-28): bajado en prioridad, tras Expenses y antes de Advanced. -->
-  <button data-vista="etiquetas">
+  <button type="button" data-vista="etiquetas">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11.2V5a1 1 0 0 1 1-1h6.2L21 14.8 13.8 22 3 11.2z"></path><circle cx="7.6" cy="7.6" r="1.3" fill="currentColor" stroke="none"></circle></svg>
     <span data-i18n="nav.labels">Labels</span>
   </button>
-  <button data-vista="avanzado">
+  <button type="button" data-vista="avanzado">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"></path></svg>
     <span data-i18n="nav.advanced">Advanced</span>
   </button>
@@ -364,7 +364,7 @@
     <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;">
       <h3 class="seccion" style="margin-top:0;flex:1;" data-i18n="inv.heading">My products</h3>
       <!-- Alta libre (+): SOLO dueno. Se revela en cargarInventario() segun rol. -->
-      <button id="btnAltaProducto" class="ir" style="display:none;padding:10px 16px;flex-shrink:0;" onclick="abrirAltaProducto()" data-i18n="inv.add">+ Add</button>
+      <button type="button" id="btnAltaProducto" class="ir" style="display:none;padding:10px 16px;flex-shrink:0;" onclick="abrirAltaProducto()" data-i18n="inv.add">+ Add</button>
     </div>
     <details style="margin:-4px 0 12px;font-size:14px;">
       <summary style="cursor:pointer;font-size:13px;font-family:var(--font-mono);color:var(--azul-medio,#2c4a68);font-weight:700;list-style:none;" data-i18n="how.toggle">How does it work? &#9656;</summary>
@@ -565,8 +565,8 @@
         <strong id="subtotalCarrito" style="font-size:20px;color:#0F1923;">$0.00</strong>
       </div>
       <div style="display:flex;gap:10px;margin-top:12px;">
-        <button id="btnVaciarCarrito" style="flex:0 0 auto;font-size:14px;padding:9px 14px;border-radius:8px;border:2px solid #C0392B;background:transparent;color:#C0392B !important;-webkit-text-fill-color:#C0392B !important;cursor:pointer;">Empty basket</button>
-        <button id="btnSellarVenta" style="flex:1;font-size:16px;font-weight:700;padding:9px 14px;border-radius:8px;border:2px solid #006B3C;background:#006B3C;color:#fff !important;-webkit-text-fill-color:#fff !important;cursor:pointer;">✓ Check out</button>
+        <button type="button" id="btnVaciarCarrito" style="flex:0 0 auto;font-size:14px;padding:9px 14px;border-radius:8px;border:2px solid #C0392B;background:transparent;color:#C0392B !important;-webkit-text-fill-color:#C0392B !important;cursor:pointer;">Empty basket</button>
+        <button type="button" id="btnSellarVenta" style="flex:1;font-size:16px;font-weight:700;padding:9px 14px;border-radius:8px;border:2px solid #006B3C;background:#006B3C;color:#fff !important;-webkit-text-fill-color:#fff !important;cursor:pointer;">✓ Check out</button>
       </div>
       <p id="carritoMsg" style="font-size:14px;font-weight:700;margin:8px 0 0;"></p>
     </div>
@@ -919,7 +919,7 @@
 <!-- MODAL ETIQUETA -->
 <div class="modal-fondo" id="modalEtiqueta">
   <div class="etiqueta-imprimible tag-card" id="contenidoEtiqueta">
-    <button class="cerrar" id="cerrarModal">✕</button>
+    <button type="button" class="cerrar" id="cerrarModal" aria-label="Close" title="Close" data-i18n-attr="aria-label:common.close,title:common.close">✕</button>
   </div>
   <!-- Botones de acción fuera de la etiqueta imprimible: no aparecen en el preview ni en papel -->
   <div id="oc-etiqueta-acciones" class="no-print" style="margin-top:12px;text-align:center;"></div>
@@ -929,7 +929,7 @@
      Inventario abre AQUÍ su editor, sin saltar a Vender. -->
 <div class="modal-fondo" id="modalFicha">
   <div class="tag-card" style="max-width:560px;width:94%;max-height:86vh;overflow-y:auto;position:relative;padding:18px;background:var(--blanco-calido,#F8F9FB);border-radius:12px;">
-    <button class="cerrar" id="cerrarModalFicha" style="position:absolute;top:8px;right:10px;">✕</button>
+    <button type="button" class="cerrar" id="cerrarModalFicha" aria-label="Close" title="Close" data-i18n-attr="aria-label:common.close,title:common.close" style="position:absolute;top:8px;right:10px;">✕</button>
     <div id="fichaModalBody" style="margin-top:14px;"></div>
   </div>
 </div>

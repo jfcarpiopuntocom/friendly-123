@@ -7,7 +7,9 @@ test('UX input attributes only, post-PIN scripts unchanged',()=>{
  const a=before.split('\n'),b=after.split('\n');
  assert.equal(a.length,b.length);
  const changed=a.flatMap((l,i)=>l!==b[i]?[l]:[]);
- assert.equal(changed.length,ids.length+2);
+ const extra=["data-vista=\"hoy\"","data-vista=\"inventario\"","data-vista=\"escanear\"","data-vista=\"perchas\"","data-vista=\"clientes\"","data-vista=\"comisiones\"","data-vista=\"gastos\"","data-vista=\"etiquetas\"","data-vista=\"avanzado\"","id=\"btnAltaProducto\"","id=\"btnVaciarCarrito\"","id=\"btnSellarVenta\"","id=\"cerrarModal\"","id=\"cerrarModalFicha\""];
+ assert.equal(changed.length,ids.length+2+extra.length);
+ for(const marker of extra)assert.equal(changed.filter(l=>l.includes(marker)&&/<button\b/.test(l)).length,1,marker);
  assert.equal(changed.filter(l=>l.includes('data-i18n="sold.intro"')||l.includes('data-i18n="sold.step1"')).length,2);
  for(const id of ids)assert.equal(changed.filter(l=>l.includes('id="'+id+'"')).length,1,id);
 });
