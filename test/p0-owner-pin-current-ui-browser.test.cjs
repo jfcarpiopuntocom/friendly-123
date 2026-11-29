@@ -7,7 +7,7 @@ test('Owner screen and explicit edit use the confirmed credential despite stale 
  const {srv,base}=await startServer();let browser;
  try{
   browser=await webkit.launch({headless:true});
-  const {page}=await openDevice(browser,base,{width:390,height:650});
+  const {page}=await openDevice(browser,base,{width:390,height:650,prePin:true});
   page.setDefaultTimeout(5000);
   await page.waitForFunction(()=>OCYjs.estado==='activo'&&OCYjs.meta);
   await page.evaluate(async()=>{
@@ -18,6 +18,7 @@ test('Owner screen and explicit edit use the confirmed credential despite stale 
   });
   for(const d of '731')await page.locator('#oc-pad button[data-d="'+d+'"]').click();
   await page.waitForFunction(()=>OCAuth.rolActual()==='dueno');
+  await page.waitForFunction(()=>window.__ocPostPinListo===true&&typeof window.cargarHoy==='function');
   if(await page.locator('#am-welcome.abierto').isVisible())await page.locator('#am-welcome button').last().click();
   const product=await page.evaluate(async()=>{
    const r=await fetch('/api/productos',{method:'POST',body:JSON.stringify({nombre:'Synthetic PIN preservation item',barcode:'PIN-CURRENT-UI',precio:12,costo:4,stockInicial:3})});
