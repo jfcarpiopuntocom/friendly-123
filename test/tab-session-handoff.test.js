@@ -178,7 +178,21 @@ for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]]){
  test(`same-browser durable edit reaches inventory DOM directly (${name})`,async()=>{
   const web=await engine.launch({headless:true});try{
    const ctx=await context(web),{page:first,ids}=await seed(ctx),second=await ctx.newPage();await second.goto(ORIGIN+'/index.html',{waitUntil:'load'});
-   for(const page of [first,second])await page.evaluate(()=>{window.OCAuth=Object.assign({},OCAuth,{rolActual:()=> 'dueno'});document.getElementById('oc-gate').style.display='none';});
+   for(const page of [first,second]){
+    await page.evaluate(()=>{
+     window.OCAuth=Object.assign({},OCAuth,{rolActual:()=> 'dueno'});
+     document.getElementById('oc-gate').style.display='none';
+     window.dispatchEvent(new CustomEvent('oc-login',{detail:{rol:'dueno',demo:false}}));
+    });
+    await page.waitForFunction(()=>window.__ocPostPinListo===true&&typeof window.cargarInventario==='function');
+    if(await page.locator('#am-welcome.abierto').isVisible()) await page.locator('#am-welcome-ok').click();
+    const reminder=page.locator('#am-welcome-reminder');
+    if(await reminder.isVisible()){
+     await page.locator('#am-rec-check').check();
+     await page.locator('#am-rec-continuar').click();
+     await reminder.waitFor({state:'hidden'});
+    }
+   }
    await second.locator('button[data-vista="inventario"]').click();await second.waitForFunction(()=>document.getElementById('gridInventario').textContent.includes('Synthetic immediate product'));
    await second.evaluate(()=>{window.__localDomMs=null;window.__tabEvents=[];window.addEventListener('storage',e=>__tabEvents.push({key:e.key}));window.addEventListener('oc-sync-merge',e=>__tabEvents.push({merge:e.detail}));new MutationObserver(()=>{if(document.getElementById('gridInventario').textContent.includes('Synthetic changed directly'))window.__localDomMs=performance.timeOrigin+performance.now();}).observe(document.getElementById('gridInventario'),{subtree:true,childList:true,characterData:true});});
    const origin=await first.evaluate(()=>performance.timeOrigin+performance.now());
