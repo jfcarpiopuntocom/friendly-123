@@ -23,6 +23,9 @@ for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]])test(`Belé
    window.dispatchEvent(new CustomEvent('oc-login',{detail:{rol:'dueno',demo:false}}));
   });
   await app.waitForFunction(()=>window.__ocPostPinListo===true&&typeof window.mostrarFormNuevoProducto==='function'&&typeof window.cargarInventario==='function'&&typeof window.cargarVentasSold==='function');
+  // Fresh synthetic owner follows the real first-login welcome flow before exercising the form.
+  await app.locator('#am-welcome-ok').click();
+  await app.locator('#am-welcome').waitFor({state:'hidden'});
   const fx=await app.evaluate(async()=>{
    const req=async(u,b)=>{const r=await fetch(u,{method:'POST',body:JSON.stringify(b)});if(!r.ok)throw Error(await r.text());return r.json()};
    const client=await req('/api/clientes',{nombre:'Synthetic first debtor'});

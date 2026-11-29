@@ -8,7 +8,9 @@ test('UX input attributes only, post-PIN scripts unchanged',()=>{
  assert.equal(a.length,b.length);
  const changed=a.flatMap((l,i)=>l!==b[i]?[l]:[]);
  const extra=["data-vista=\"hoy\"","data-vista=\"inventario\"","data-vista=\"escanear\"","data-vista=\"perchas\"","data-vista=\"clientes\"","data-vista=\"comisiones\"","data-vista=\"gastos\"","data-vista=\"etiquetas\"","data-vista=\"avanzado\"","id=\"btnAltaProducto\"","id=\"btnVaciarCarrito\"","id=\"btnSellarVenta\"","id=\"cerrarModal\"","id=\"cerrarModalFicha\""];
- assert.equal(changed.length,ids.length+2+extra.length);
+ assert.equal(changed.length,ids.length+4+extra.length);
+ assert.equal(changed.filter(l=>l.includes('id="venderBuscarInput"')).length,1);
+ assert.equal(changed.filter(l=>l.includes('width:100%;box-sizing:border-box;padding:10px 12px;border:2px solid var(--azul-medio,#2c4a68);border-radius:6px;font-size:15px;margin-bottom:8px;')).length,1);
  for(const marker of extra)assert.equal(changed.filter(l=>l.includes(marker)&&/<button\b/.test(l)).length,1,marker);
  assert.equal(changed.filter(l=>l.includes('data-i18n="sold.intro"')||l.includes('data-i18n="sold.step1"')).length,2);
  for(const id of ids)assert.equal(changed.filter(l=>l.includes('id="'+id+'"')).length,1,id);

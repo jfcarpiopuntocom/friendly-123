@@ -4,7 +4,10 @@ const {chromium,webkit}=require('playwright');
 const base='9d1f33e3e202e18255cf06b368476cbbfc43da54';
 test('UX: JFC vetoes preserve undo and accounting',()=>{
  const read=p=>fs.readFileSync(p,'utf8'),old=p=>execFileSync('git',['show',base+':'+p],{encoding:'utf8'});
- for(const p of ['src/app/app-inline-01.js','docs/avanzado-extra.js'])assert.equal(read(p),old(p),p);
+ assert.equal(read('docs/avanzado-extra.js'),old('docs/avanzado-extra.js'));
+ // Only the separately approved search function may differ in app-inline-01 at this stage.
+ const stripSearch=(s,end)=>{const i=s.indexOf('function montarBuscadorVender(productos)'),j=s.indexOf(end,i+1);assert.ok(i>=0&&j>i);return s.slice(0,i)+s.slice(j)};
+ for(const [p,end] of [['src/app/app-inline-01.js','// Gestor de categorías (JFC 2026-09-01)'],['docs/app-inline-01.min.js','async function ocMontarTraslado(']])assert.equal(stripSearch(read(p),end),stripSearch(old(p),end),p);
  for(const k of ['sold.step3']){
   const lines=s=>s.split('\n').filter(l=>l.includes('"'+k+'"'));
   assert.deepEqual(lines(read('docs/i18n.js')),lines(old('docs/i18n.js')));

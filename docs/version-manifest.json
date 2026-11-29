@@ -3,7 +3,7 @@
   "shell": "f123-shell-v938",
   "algoritmo": "sha256",
   "files": {
-    "./index.html": "sha256-3fc2ad4993dccce10a87b02a416f510c300f73370257897e30e285b68f73a4b4",
+    "./index.html": "sha256-e66e2e7647169b1a379dffccfb1837da6609c9bc6422a57c241054475f3e2fdc",
     "./logo.png": "sha256-672333ee93520b7d2c541bfc73dc553985a98d71a53bbebcbac28ceafe6f639a",
     "./img/logo-720.png": "sha256-621d161800503a13f3aa6248b6829ce69d9265b708d2d228e5eb051b9bd775ae",
     "./copiar-libre.js": "sha256-d30e6b2c6515df2608a7d7083c51a8251483a5443c785fefedf6b51b2910afd8",
@@ -121,7 +121,7 @@
     "./manifest.json": "sha256-743a5bb38267f5bfc683b81232d64227e5d6c6bec0dd3dd35856029da1db8923",
     "./dashboard-manifest.json": "sha256-c1847d560f60b8639d590ae6bf7dad29c6b1e88604cb3d4949d54e556a83f870",
     "./pwa-rescue.html": "sha256-51917debbf27e6c529869a2fa88764f1d04405b55823b265d547890c714a1967",
-    "./app-inline-01.min.js": "sha256-9009a584108e37f3dfb2211ef0ee1119015be911643a6274ce6f234aeedcc9bc",
+    "./app-inline-01.min.js": "sha256-0938b5c5cf75220714cf7a4ada2b2caaf3d0f198407c43497628d2ab2cc0e29f",
     "./commissions-by-person.js": "sha256-7d21c4a2f2a69d879dcddaa6712d1e8ea159aaad554670dbaf563b2d5bbc3a61",
     "./app-inline-02.min.js": "sha256-b47c0440ecc7c35d54332f9be3bf992b033114708bce3283cc523aebf8932588",
     "./app-inline-03.min.js": "sha256-8beb02b59eb92a2c483ffe2bef5a5dfc4aa9e73e3eabf749b34053884519c460",
