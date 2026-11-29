@@ -59,7 +59,7 @@
     "./soporte-visual.js": "sha256-86240327b358e9fbb4e07aec4b42a9c0eb8b0873d916ba2354cb325ae5c0e26b",
     "./geo-ping.min.js": "sha256-7167ffa9edfdd66b88e1c30d73bda72d166664195b94f14610743259c8d7318c",
     "./novedades.min.js": "sha256-36d9fe33a987b1d06d9759c2b1ed6d4d90a6f733f3bd2a79d6d784d35a9185bb",
-    "./help-ui.min.js": "sha256-ac3e863f27d1c8287394e3c93a3bd47a6deaa54b63338ff29c2625dacd3fd16c",
+    "./help-ui.min.js": "sha256-357d314f71d9a177c03c19a48be79fff3eb9731a0553f5bbe9cbdb697a3a50ae",
     "./idb-fotos.min.js": "sha256-4155b0bf95e6d65800c0f5a3a6322cb7a51204cebbed2f8d5e9a16571c269734",
     "./core/shelf-photo-policy.js": "sha256-746ebc12c2fc15668d7e12c71d5417901ce99b3f79983306abdefc5a9e3ef34e",
     "./core/payout-ledger.min.js": "sha256-7f77f7ebf2a9afa062b0afc92f7ea0b4f0dcd93c74ebc878571b18fdaad7ae71",
