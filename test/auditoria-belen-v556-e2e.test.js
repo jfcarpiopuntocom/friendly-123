@@ -19,8 +19,23 @@ const api = (d, url, method = 'GET', body) => d.page.evaluate(async ([u, m, b]) 
 }, [url, method, body]);
 async function pair(roleA = 'dueno', roleB = 'admin', size) {
   const errors = [];
-  const A = await openDevice(web, base, { errors, ...size }), B = await openDevice(web, base, { errors, ...size });
-  await enterAs(A.page, roleA); await enterAs(B.page, roleB);
+  const A = await openDevice(web, base, { errors, ...size, prePin: true }), B = await openDevice(web, base, { errors, ...size, prePin: true });
+  // v937 post-PIN loader requires an authorized role, a hidden gate and oc-login.
+  for (const [device, rol] of [[A, roleA], [B, roleB]]) {
+    await device.page.evaluate(rol => {
+      OCAuth.rolActual = () => rol;
+      OCI18n.setLang('es');
+      document.getElementById('oc-gate').style.display = 'none';
+      document.body.style.overflow = '';
+      window.dispatchEvent(new CustomEvent('oc-login', { detail: { rol, demo: false } }));
+    }, rol);
+    await device.page.waitForFunction(() => window.__ocPostPinListo === true && typeof window.cargarHoy === 'function');
+    const welcome = device.page.locator('#am-welcome');
+    if (await welcome.isVisible()) {
+      await device.page.locator('#am-welcome-ok').click();
+      await welcome.waitFor({ state: 'hidden' });
+    }
+  }
   await A.page.waitForFunction(() => OCYjs.estado === 'activo'); await B.page.waitForFunction(() => OCYjs.estado === 'activo');
   await installPump([A, B]);
   return { A, B, errors, close: async () => { await A.ctx.close(); await B.ctx.close(); } };
