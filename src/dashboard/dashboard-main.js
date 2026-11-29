@@ -512,11 +512,11 @@
          acaba de mostrar. Se nombra la herramienta, nunca el razonamiento. */
       cierre: function (f) {
         var dormidos = f.filter(function (p) { return p.estado === "negro"; }).length;
-        if (dormidos) return "<strong>" + dormidos + " productos sin movimiento.</strong>" +
+        if (dormidos) return "<strong>" + dormidos + " productos sin movimiento.</strong> " +
           "En la app, Perchas &rarr; Reposición arma la lista de qué mover primero.";
         var rojos = f.filter(function (p) { return p.estado === "rojo"; }).length;
-        if (rojos) return "<strong>" + rojos + " en rojo.</strong>Inventario, filtro Urgente, te los deja juntos para reponer.";
-        return "<strong>Inventario sano.</strong>La matriz BCG de la app te dice cuáles empujar para que rindan más.";
+        if (rojos) return "<strong>" + rojos + " en rojo.</strong> Inventario, filtro Urgente, te los deja juntos para reponer.";
+        return "<strong>Inventario sano.</strong> La matriz BCG de la app te dice cuáles empujar para que rindan más.";
       },
     },
 
@@ -536,7 +536,9 @@
           formatter: function (c) {
             var v = c.getValue();
             if (v === "pending" || (v == null && datos.cobertura && datos.cobertura.ventas === false)) return "pending";
-            return v == null ? "nunca" : v + " días";
+            var es = localStorage.getItem("f123_lang") === "es";
+            if (v == null) return es ? "nunca" : "never";
+            return v + (es ? (v === 1 ? " día" : " días") : (v === 1 ? " day" : " days"));
           } },
         { title: "Compras 90d", field: "frecuencia", width: 125, hozAlign: "right", cssClass: "num" },
         { title: "Monto 90d", field: "monto", width: 125, hozAlign: "right", cssClass: "num",
@@ -564,7 +566,7 @@
       ],
       filas: function () { return clientesConCompras(); },
       cierre: function (f) {
-        return "<strong>" + plural(f.length, "cliente", "clientes") + ".</strong>" +
+        return "<strong>" + plural(f.length, "cliente", "clientes") + ".</strong> " +
           "En Clientes, la matriz de comportamiento te dice con quién puedes contar, y el fiado con plan de cuotas está ahí mismo.";
       },
     },
@@ -610,7 +612,7 @@
       },
       cierre: function (f) {
         var t = window.OCBusinessReadModel.sum(f.map(function(v){return v.total;}));
-        return "<strong>" + plural(f.length, "venta", "ventas") + " por " + money(t) + " en lo que ves.</strong>" +
+        return "<strong>" + plural(f.length, "venta", "ventas") + " por " + money(t) + " en lo que ves.</strong> " +
           "Toca el lápiz ✎ de una fila para corregir su precio o cantidad en la app y cuadrar la ganancia real. Filtra por fecha y exporta a PDF para tu contador.";
       },
     },
@@ -709,7 +711,7 @@
         /* Los dos botones cambian la lectura del MISMO dato, no piden nada al
            equipo. Por eso el cambio es instantaneo aunque no haya internet. */
         return "<strong>" + money(deb) + " para quienes cobran comisión · " +
-          money(casa) + " queda en la casa</strong>" +
+          money(casa) + " queda en la casa</strong> " +
           (pend.length ? "Sin liquidar: " + pend.map(function (v) { return esc(v.quien); }).join(", ") + ". " : "Todo liquidado. ") +
           (corr ? corr + " venta(s) con el porcentaje corregido a mano. " : "") +
           'Ver por: <button type="button" data-agr="percha"' +
@@ -763,10 +765,10 @@
         var pending = (datos.productos || []).filter(function(p){return !window.OCBusinessReadModel.stock(p).known;}).length;
         if (pending && !f.length) return '<strong>Stock data pending.</strong> Reorder quantities cannot yet be verified.';
         var note = pending ? '<p><strong>Some stock data is pending; those products are not counted as zero.</strong></p>' : '';
-        if (!f.length) return "<strong>Nada por reponer.</strong>Todo el stock está sobre su punto de reorden.";
+        if (!f.length) return "<strong>Nada por reponer.</strong> Todo el stock está sobre su punto de reorden.";
         var cero = f.filter(function (p) { return (Number(p.stockActual) || 0) === 0; }).length;
         return note + "<strong>" + plural(f.length, "producto por reponer", "productos por reponer") + "." +
-          (cero ? " " + cero + " en cero." : "") + "</strong>En la app, Inventario con el filtro Urgente los deja juntos para reponer.";
+          (cero ? " " + cero + " en cero." : "") + "</strong> En la app, Inventario con el filtro Urgente los deja juntos para reponer.";
       },
     },
 
@@ -787,7 +789,7 @@
       ],
       filas: function () { return datos.promotoras || []; },
       cierre: function (f) {
-        return "<strong>" + plural(f.length, "comisionista", "comisionistas") + ".</strong>" +
+        return "<strong>" + plural(f.length, "comisionista", "comisionistas") + ".</strong> " +
           "Se dan de alta en el formulario de comisionista y ahora se sincronizan a todos los aparatos del negocio.";
       },
     },
