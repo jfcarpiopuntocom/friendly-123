@@ -1304,6 +1304,8 @@
     .caja .stock{font-size:26px;line-height:1;margin-top:3px;}
     .caja .ajuste-rapido{margin-top:6px !important;gap:6px !important;}
     .caja .ajuste-rapido button{min-width:44px !important;min-height:44px !important;width:44px !important;height:44px !important;font-size:16px !important;touch-action:manipulation;}
+    #listaCarrito :is(button[data-carrito-menos],button[data-carrito-mas]){min-width:44px;min-height:44px;touch-action:manipulation;}
+    #listaCarrito > div > span:first-child{min-width:0;overflow-wrap:anywhere;}
     .panel-escaner{padding:16px 12px;}
     .panel-escaner input{padding:9px 10px;font-size:16px;}
     .panel-escaner button.ir{padding:9px 16px;min-height:40px;margin-top:8px;}
