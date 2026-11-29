@@ -3602,7 +3602,7 @@ var _avxEsDefer = !!(document.currentScript && document.currentScript.defer);
   function initSeguro() { try { init(); } catch (e) { console.error("Avanzado init falló (aislado):", e); } }
   // v594: ver _avxEsDefer arriba (defer corre en readyState "interactive", antes de DOMContentLoaded).
   if (document.readyState === "loading" || _avxEsDefer) document.addEventListener("DOMContentLoaded", initSeguro);
-  else initSeguro();
+  else Promise.resolve().then(initSeguro);
 
   // ===========================================================================
   // ROL CONTADOR (JFC 2026-07-15): PIN 357 directo en el candado principal.
