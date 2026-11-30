@@ -65,30 +65,27 @@
       row.profitCents=RM.sum([row.profitCents,profit===null?null:sign*profit]);
       if(amounts.costCents===null)row.salesWithoutCost++;
     };
-    // Keep first occurrence of same immutable opId; conflicting duplicate IDs
-    // mark the aggregate unknown rather than silently adding incompatible money.
-    const seen=new Map();
+    // Reuse the core's exact receipt evidence index before applying view filters.
+    // Conflicting copies never certify the first arrival as financial truth.
+    const {groups:receipts}=RM.indexReceipts(input.sales),conflicts=new Set(),seen=new Set();
+    for(const [id,g] of receipts)if(RM.receiptConflict(g))conflicts.add(id);
+    const invalidate=row=>{for(const k of ['units','netCents','costCents','commissionCents','profitCents'])row[k]=null;};
     for(const v of input.sales||[]){
-      if(!v||v.borrado||v.anulada)continue;
+      if(!v)continue;
+      const id=v.id==null?'':String(v.id),conflicting=conflicts.has(id);
+      if(!conflicting&&(v.borrado||v.anulada))continue;
       const d=RM.day(v.fechaLocal||v.fecha,zone);
       const returnDay=v.devuelta?RM.day(v.fechaDevolucion,zone):'';
       const signs=[within(d)?1:0,v.devuelta&&within(returnDay)?-1:0].filter(Boolean);
       if(!signs.length)continue;
-      const id=v.id==null?'':String(v.id);
-      if(id){
-        const canonical=JSON.stringify(v),prior=seen.get(id);
-        if(prior!==undefined){
-          if(prior!==canonical){total.costCents=null;total.profitCents=null;total.marginPct=null;}
-          continue;
-        }
-        seen.set(id,canonical);
-      }
+      if(id&&!conflicting){if(seen.has(id))continue;seen.add(id);}
       let key,name;
       if(by==='weekday')key=name=d?new Date(d+'T12:00:00Z').getUTCDay():null;
       else if(by==='hour')key=name=hour(v.fecha,zone);
       else [key,name]=(GROUPS[by]||GROUPS.product)(v,zone);
       key=key===null||key===undefined||key===''?'—':String(key);
       if(!groups.has(key))groups.set(key,blank(key,name==null||name===''?key:name));
+      if(conflicting){invalidate(total);invalidate(groups.get(key));continue;}
       const amounts=RM.saleAmounts(v);
       for(const sign of signs){add(groups.get(key),amounts,sign);add(total,amounts,sign);}
     }
