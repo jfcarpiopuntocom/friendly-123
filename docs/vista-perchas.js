@@ -1024,7 +1024,7 @@
           background:var(--rojo,#a3392a);color:#fff;font-size:14px;font-weight:700;cursor:pointer;width:100%;">
           Confirmar borrado
         </button>
-        <p id="vp-g-msg" style="font-size:13px;margin:6px 0 0;font-weight:700;"></p>
+        <p id="vp-g-msg" role="status" style="font-size:13px;margin:6px 0 0;font-weight:700;"></p>
       </details>
     </div>`;
 
@@ -1290,18 +1290,31 @@
     }
     // Guardar renombre
     if (e.target.id === 'vp-g-renombrar') {
-      const nuevo = (document.getElementById('vp-g-nombre').value || '').trim();
-      if (!nuevo) { alert('Escribe un nombre.'); return; }
-      const res = await fetch(`${API}/ubicaciones/${perchaGestionId}`, {
-        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nombre: nuevo }),
-      });
-      if (res.ok) {
-        cerrarGestion(); cargar();
+      const boton = e.target;
+      if (boton.disabled) return;
+      const nombre = $('vp-g-nombre');
+      const msg = $('vp-g-msg');
+      const nuevo = (nombre.value || '').trim();
+      msg.style.color = '#A3392A';
+      msg.textContent = '';
+      if (!nuevo) { msg.textContent = 'Escribe un nombre.'; nombre.focus(); return; }
+      const id = perchaGestionId;
+      boton.disabled = true;
+      try {
+        const res = await fetch(`${API}/ubicaciones/${id}`, {
+          method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nombre: nuevo }),
+        });
+        if (!res.ok) {
+          const d = await res.json().catch(() => ({}));
+          if (perchaGestionId === id) msg.textContent = d.error || 'No se pudo renombrar.';
+          return;
+        }
+        if (perchaGestionId === id) cerrarGestion();
+        cargar();
         if (window.cargarUbicaciones) window.cargarUbicaciones();
-      } else {
-        const d = await res.json().catch(() => ({}));
-        alert(d.error || 'No se pudo renombrar.');
-      }
+      } catch (_) {
+        if (perchaGestionId === id) msg.textContent = 'No se pudo renombrar. Intenta de nuevo.';
+      } finally { boton.disabled = false; }
       return;
     }
     // Confirmar borrado
@@ -1362,24 +1375,36 @@
   // Movido de Advanced a Perchas: es una operación de inventario entre
   // ubicaciones, no configuración técnica. El dueño aprueba/rechaza/confirma
   // rápido desde donde piensa en perchas. Reusa el mismo endpoint /api/transferencias.
+  const transferenciasEnCurso = new Set();
+  let transferenciasRevision = 0;
+  window.addEventListener('oc-logout', () => { ++transferenciasRevision; });
+  window.addEventListener('oc-login', () => { ++transferenciasRevision; });
   async function renderTransferencias() {
     const cont = $('vp-transfers');
     if (!cont) return;
+    const cuaderno = String(window.OCTienda?.cuadernoId?.() || '');
+    const revision = ++transferenciasRevision;
+    const vigente = () => revision === transferenciasRevision &&
+      cont === $('vp-transfers') && cuaderno === String(window.OCTienda?.cuadernoId?.() || '');
     let lista;
     try {
-      lista = await (await fetch(`${API}/transferencias`)).json();
+      const res = await fetch(`${API}/transferencias`);
+      if (!res.ok) throw new Error('Transfers could not be loaded');
+      lista = await res.json();
     } catch (err) {
+      if (!vigente()) return false;
       console.error('[VPerchas transferencias]', err);
       cont.innerHTML = `<h3 class="seccion" style="margin-top:0;">${esc(window.t('shelves.transfersHeading') || 'Transfers between locations')}</h3>
         <p style="font-size:14px;color:var(--rojo,#a3392a);">Could not load. Check your connection and try again.</p>`;
       return;
     }
+    if (!vigente()) return false;
     const titulo = `<h3 class="seccion" style="margin-top:0;">${esc(window.t('shelves.transfersHeading') || 'Transfers between locations')}</h3>`;
     if (!Array.isArray(lista) || !lista.length) {
       cont.innerHTML = titulo + `<p style="font-size:14px;color:var(--ink-soft);">No transfers yet.</p>`;
       return Array.isArray(lista);
     }
-    cont.innerHTML = titulo + lista.map((t) => {
+    cont.innerHTML = titulo + `<p id="vp-transf-msg" role="status" style="color:#A3392A"></p>` + lista.map((t) => {
       const colorEstado = t.estado === 'recibida' ? 'verde' : t.estado === 'rechazada' ? 'rojo' : t.estado === 'en_transito' ? 'azul' : 'amarillo';
       let acciones = '';
       if (t.estado === 'solicitada') {
@@ -1398,25 +1423,39 @@
       </div>`;
     }).join('');
 
-    cont.querySelectorAll('[data-transf-aprobar]').forEach((btn) => btn.addEventListener('click', async () => {
-      let res, r;
-      try { res = await fetch(`${API}/transferencias/${btn.dataset.transfAprobar}/aprobar`, { method: 'POST' }); r = await res.json(); }
-      catch (err) { console.error('[transf-aprobar]', err); alert('Could not reach the server. Try again.'); return; }
-      if (!res.ok) { alert(r.error); return; }
-      renderTransferencias();
-    }));
-    cont.querySelectorAll('[data-transf-rechazar]').forEach((btn) => btn.addEventListener('click', async () => {
-      try { await fetch(`${API}/transferencias/${btn.dataset.transfRechazar}/rechazar`, { method: 'POST' }); }
-      catch (err) { console.error('[transf-rechazar]', err); alert('Could not reach the server. Try again.'); return; }
-      renderTransferencias();
-    }));
-    cont.querySelectorAll('[data-transf-confirmar]').forEach((btn) => btn.addEventListener('click', async () => {
-      let res, r;
-      try { res = await fetch(`${API}/transferencias/${btn.dataset.transfConfirmar}/confirmar-recepcion`, { method: 'POST' }); r = await res.json(); }
-      catch (err) { console.error('[transf-confirmar]', err); alert('Could not reach the server. Try again.'); return; }
-      if (!res.ok) { alert(r.error); return; }
-      renderTransferencias();
-      cargar(); // re-render del grid de perchas (el stock cambió)
+    const botones = '[data-transf-aprobar],[data-transf-rechazar],[data-transf-confirmar]';
+    const idDe = btn => btn.dataset.transfAprobar || btn.dataset.transfRechazar || btn.dataset.transfConfirmar;
+    const claveDe = btn => cuaderno + ':' + idDe(btn);
+    const pintarBloqueo = () => cont.querySelectorAll(botones).forEach(btn => {
+      btn.disabled = transferenciasEnCurso.has(claveDe(btn));
+    });
+    pintarBloqueo();
+    cont.querySelectorAll(botones).forEach(btn => btn.addEventListener('click', async () => {
+      const clave = claveDe(btn);
+      if (transferenciasEnCurso.has(clave) || cuaderno !== String(window.OCTienda?.cuadernoId?.() || '')) return;
+      const accion = btn.dataset.transfAprobar ? 'aprobar' : btn.dataset.transfRechazar ? 'rechazar' : 'confirmar-recepcion';
+      const avisar = texto => {
+        const msg = cont.querySelector('#vp-transf-msg');
+        if (msg && cuaderno === String(window.OCTienda?.cuadernoId?.() || '')) msg.textContent = texto;
+      };
+      avisar('');
+      transferenciasEnCurso.add(clave);
+      pintarBloqueo();
+      try {
+        const res = await fetch(`${API}/transferencias/${idDe(btn)}/${accion}`, { method: 'POST' });
+        if (!res.ok) {
+          const r = await res.json().catch(() => ({}));
+          avisar(r.error || 'Could not save this transfer.');
+          return;
+        }
+        if (cuaderno !== String(window.OCTienda?.cuadernoId?.() || '')) return;
+        await renderTransferencias();
+        if (accion === 'confirmar-recepcion') cargar();
+      } catch (_) { avisar('Could not reach the server. Try again.'); }
+      finally {
+        transferenciasEnCurso.delete(clave);
+        if (cuaderno === String(window.OCTienda?.cuadernoId?.() || '')) pintarBloqueo();
+      }
     }));
     return true;
   }

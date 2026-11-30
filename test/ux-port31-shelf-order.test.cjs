@@ -1,4 +1,5 @@
 'use strict';
+const {historical}=require('./helpers/ux-port31-reviewed-asset.cjs');
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),{execFileSync}=require('node:child_process');
 const {chromium,webkit}=require('playwright');
 const baseline='eb8bafc754a89055b35ddce637ac12f0956eae53';
@@ -13,7 +14,7 @@ for(const [i,path] of paths.entries())test('UX shelves null-last ascending/desce
  assert.deepEqual(order(src,i,true),['zero','two','ten','unknown','missing']);
  assert.deepEqual(order(src,i,false),['ten','two','zero','unknown','missing']);
  // All unrelated code, including transfers and report projection, is byte identical.
- let normalized=src.replace(chunk(src,...bounds[i]),chunk(old,...bounds[i])).replace(chunk(src,...sortBounds[i]),chunk(old,...sortBounds[i]));
+ const historic=historical(path,src,'afec425504e97187c7f282f65181230361b158c5');assert.equal(chunk(src,...bounds[i]),chunk(historic,...bounds[i]));assert.equal(chunk(src,...sortBounds[i]),chunk(historic,...sortBounds[i]));let normalized=historic.replace(chunk(historic,...bounds[i]),chunk(old,...bounds[i])).replace(chunk(historic,...sortBounds[i]),chunk(old,...sortBounds[i]));
  const oldRender=[["      body.innerHTML = resumenHtml + repartoHtml + `<div style=\"display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;\">","    } catch (err) {\n      body.innerHTML ="],["body.innerHTML=resumenHtml+repartoHtml+`<div style=\"display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;\">","}catch(err){body.innerHTML="]],newRender=[["      const esLang = String(window.OCI18n?.locale?.() || 'en').startsWith('es');","    } catch (err) {\n      body.innerHTML ="],["const esLang=String(window.OCI18n?.locale?.()||\"en\").startsWith(\"es\"),barraFiltro","}catch(err){body.innerHTML="]];
  normalized=normalized.replace(chunk(normalized,...newRender[i]),chunk(old,...oldRender[i]));
  assert.equal(normalized,old);

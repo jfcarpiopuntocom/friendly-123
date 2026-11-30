@@ -3543,6 +3543,9 @@ function pedirCantidadStock(){
         <strong id="oc-cant-tit" style="display:block;font-size:18px;margin-bottom:12px;">${t("inv.qtyTitle")}</strong>
         <label style="display:block;font-size:15px;font-weight:700;margin-bottom:6px;" for="oc-cant-n">${t("inv.qtyLabel")}</label>
         <input id="oc-cant-n" type="number" inputmode="numeric" step="1" style="display:block;width:100%;padding:12px;border:2px solid #152840;border-radius:8px;font-size:18px;box-sizing:border-box;color:#152840;background:#FFFFFF;">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+          ${[1, 5, 10].map(n => `<button type="button" data-cant-atajo="${n}" style="min-height:44px;min-width:44px;border:2px solid #152840;border-radius:8px;background:#FFFFFF;color:#152840;font-weight:700;cursor:pointer;">+${n}</button>`).join("")}
+        </div>
         <div data-cant-err role="alert" style="display:none;margin-top:8px;color:#7C1024;font-weight:700;font-size:14px;"></div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;">
           <button data-cant-sumar style="flex:1;min-height:44px;padding:10px 14px;border:2px solid #152840;border-radius:8px;background:#FFFFFF;color:#152840;font-size:15px;font-weight:700;cursor:pointer;">${t("inv.qtyAdd")}</button>
@@ -3563,13 +3566,26 @@ function pedirCantidadStock(){
     setTimeout(() => { try { input.focus(); } catch (_) {} }, 0);
     const cerrar = (val) => {
       if (viewport) { viewport.removeEventListener("resize", ajustarViewport); viewport.removeEventListener("scroll", ajustarViewport); }
+      modal.onkeydown = null;
+      modal.onclick = null;
       modal.style.display = "none"; resolve(val);
     };
     const leer = (modo) => {
       const n = Number(input.value);
-      const valido = Number.isInteger(n) && (modo === "fijar" ? n >= 0 : n !== 0);
+      const valido = input.value.trim() !== "" && Number.isInteger(n) && (modo === "fijar" ? n >= 0 : n !== 0);
       if (!valido) { err.textContent = modo === "fijar" ? t("inv.qtyInvalidSet") : t("inv.qtyInvalidAdd"); err.style.display = "block"; return; }
       cerrar({ modo, n });
+    };
+    modal.querySelectorAll("[data-cant-atajo]").forEach(b => {
+      b.onclick = () => { input.value = b.dataset.cantAtajo; err.style.display = "none"; };
+    });
+    modal.onkeydown = ev => {
+      if (ev.isComposing || ev.defaultPrevented) return;
+      if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); cerrar(null); }
+      if (ev.key === "Enter" && !ev.repeat && ev.target === input) {
+        ev.preventDefault();
+        leer("sumar");
+      }
     };
     modal.querySelector("[data-cant-sumar]").onclick = () => leer("sumar");
     modal.querySelector("[data-cant-fijar]").onclick = () => leer("fijar");
@@ -4249,6 +4265,29 @@ function ocLimpiarOtroFormProducto(destino) {
   } catch (_) {}
 }
 
+function activarTecladoProducto(contenedor, prefijo, guardarSelector){
+  const ficha = contenedor.querySelector(".ficha-producto");
+  if (!ficha) return;
+  const codigo = prefijo === "np" && ficha.querySelector("#np-barcode");
+  const campo = codigo && !codigo.value.trim() ? codigo : ficha.querySelector("#" + prefijo + "-nombre");
+  const guardar = ficha.querySelector(guardarSelector);
+  const cerrar = ficha.closest("#modalFicha")?.querySelector("#cerrarModalFicha");
+  ficha.addEventListener("keydown", ev => {
+    if (ev.isComposing || ev.defaultPrevented) return;
+    if (ev.key === "Escape" && cerrar) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      cerrar.click();
+    } else if (ev.key === "Enter" && !ev.repeat && guardar && !guardar.disabled &&
+        ev.target.matches('input[type="text"],input[type="number"]')) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      guardar.click();
+    }
+  });
+  campo?.focus({ preventScroll: true });
+}
+
 function mostrarFormNuevoProducto(codigoEscaneado){
   ocLimpiarOtroFormProducto("fichaResultado");
   const contenedor = document.getElementById("fichaResultado");
@@ -4348,6 +4387,7 @@ function mostrarFormNuevoProducto(codigoEscaneado){
       if (_c) window.OCBorradores.enganchar(_c.closest(".ficha-producto"), "alta-producto", { msgId: "np-msg" });
     }
   } catch (_) {}
+  activarTecladoProducto(contenedor, "np", 'button[onclick^="crearProductoNuevo"]');
 }
 
 /* (JFC 2026-10-28) Anti doble toque: un solo alta a la vez y boton deshabilitado durante todo el flujo async
@@ -4545,6 +4585,7 @@ async function mostrarFormEditarProducto(id){
   });
   /* Comisionista (JFC 2026-08-27): poblar el dropdown y preseleccionar el del producto. */
   poblarSelectComisionistas("ed-comisionista", p.comisionistaId || null);
+  activarTecladoProducto(contenedor, "ed", 'button[onclick^="guardarEdicionProducto"]');
 }
 
 // Redimensiona la foto en el navegador (lado mayor 320px, JPEG 82%) a dataURL.
@@ -4780,6 +4821,7 @@ async function abrirAltaProducto(){
     }
   } catch (_) {}
   modal.classList.add("activo");
+  activarTecladoProducto(body, "np", 'button[onclick^="crearProductoNuevo"]');
 }
 
 document.getElementById("btnEscanear").addEventListener("click", ejecutarEscaneo);
@@ -4944,6 +4986,7 @@ async function abrirPanelVentaInfo(id, esTicket, clienteElegido = ""){
   const inp = 'style="width:100%;padding:8px;margin-top:4px;border:2px solid var(--azul-medio);border-radius:4px;"';
   const req = esTicket ? ' <span style="color:var(--rojo-ink,#a3392a);">*</span>' : '';
   const esBar = p.tipoProducto === "bar";
+  const esAtajos = window.OCI18n?.locale()?.startsWith("es");
   const vencido = !!(p.perecible && p.diasParaVencer < 0);
   const _servPorBotella = esBar ? Math.max(1, Math.round((Number(p.botellaMl) || 750) / (Number(p.servingMl) || 50))) : 0;
   /* TÍTULO DEL PANEL DE VENTA TRADUCIBLE EN VIVO (JFC 2026-09-22, cierra el
@@ -5057,8 +5100,14 @@ async function abrirPanelVentaInfo(id, esTicket, clienteElegido = ""){
           style="margin-left:6px;font-size:13px;font-weight:700;padding:4px 9px;border:2px solid var(--azul-medio,#2c4a68);border-radius:6px;background:transparent;color:var(--azul-medio,#2c4a68);cursor:pointer;">✎</button>
         <input id="vi-pagador" type="text" data-i18n-attr="placeholder:sale.phGroup" placeholder="${escHtml(t("sale.phGroup"))}" style="display:none;width:100%;padding:8px;margin-top:4px;border:2px solid var(--azul-medio);border-radius:4px;"></label>
       ${(!esBar && !esTicket) ? `
-      <label id="vi-cant-wrap" style="display:block;margin-top:10px;font-size:14px;"><span data-i18n="sale.lblQty">${escHtml(t("sale.lblQty"))}</span><br>
-        <input id="vi-cantidad" type="number" min="1" step="1" value="1" ${inp}></label>` : ""}
+      <div id="vi-cant-wrap" style="margin-top:10px;font-size:14px;">
+        <label for="vi-cantidad" data-i18n="sale.lblQty">${escHtml(t("sale.lblQty"))}</label>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <button type="button" data-vi-step="-1" aria-label="${esAtajos ? "Disminuir cantidad" : "Decrease quantity"}" style="min-width:44px;min-height:44px;color:#152840;background:#FFFFFF;border:2px solid #152840;border-radius:8px;">−</button>
+          <div style="flex:1;min-width:0;"><input id="vi-cantidad" type="number" inputmode="numeric" min="1" step="1" value="1" ${inp}></div>
+          <button type="button" data-vi-step="1" aria-label="${esAtajos ? "Aumentar cantidad" : "Increase quantity"}" style="min-width:44px;min-height:44px;color:#152840;background:#FFFFFF;border:2px solid #152840;border-radius:8px;">+</button>
+        </div>
+      </div>` : ""}
       <!-- Compacto (JFC 2026-09-08): Payment method + Cortesía + Fiado en UNA
            línea, sin estirar el modal hacia abajo. -->
       <div style="margin-top:10px;display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;">
@@ -5108,11 +5157,36 @@ async function abrirPanelVentaInfo(id, esTicket, clienteElegido = ""){
       <p id="vi-impuesto" style="display:none;font-size:15px;font-weight:700;margin:10px 0 0;color:#0F1923 !important;-webkit-text-fill-color:#0F1923 !important;"></p>
       <div id="vi-msg" role="status" aria-live="polite" style="font-size:14px;margin-top:10px;font-weight:700;"></div>
       <div class="acciones-rapidas" style="margin-top:12px;display:flex;gap:10px;flex-wrap:wrap;">
-        <button class="vender" onclick="confirmarVentaConInfo(${argHtml(p.id)}, ${esTicket ? "true" : "false"})" data-i18n="sale.btnConfirm" ${vencido ? "disabled" : ""}>${escHtml(t("sale.btnConfirm"))}</button>
+        <button type="button" id="vi-confirmar" class="vender" onclick="confirmarVentaConInfo(${argHtml(p.id)}, ${esTicket ? "true" : "false"})" ${vencido ? "disabled" : ""}><span data-i18n="sale.btnConfirm">${escHtml(t("sale.btnConfirm"))}</span><span id="vi-total"></span></button>
         <button onclick="cancelarPanelVentaInfo()" data-i18n="sale.btnCancel">${escHtml(t("sale.btnCancel"))}</button>
       </div>
     </div>`;
   overlay.style.display = "flex";
+  const cantidad = caja.querySelector("#vi-cantidad");
+  const confirmar = caja.querySelector("#vi-confirmar");
+  caja.querySelectorAll("[data-vi-step]").forEach(b => {
+    b.onclick = () => {
+      if (Number(b.dataset.viStep) > 0) cantidad.stepUp();
+      else cantidad.stepDown();
+      cantidad.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+  });
+  caja.onkeydown = ev => {
+    if (ev.isComposing || ev.defaultPrevented) return;
+    if (ev.key === "Escape") {
+      ev.preventDefault();
+      ev.stopPropagation();
+      cancelarPanelVentaInfo();
+    } else if (ev.key === "Enter" && !ev.repeat && !confirmar.disabled &&
+        ev.target.matches('input[type="text"],input[type="number"]') &&
+        !ev.target.id.startsWith("vi-newcli-")) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      confirmar.click();
+    }
+  };
+  caja.tabIndex = -1;
+  caja.focus({ preventScroll: true });
   const selCli = document.getElementById("vi-cliente");
   // JFC 2026-09-04: "+ New" abre un mini-form INLINE en la fila siguiente (sin
   // modal posterior). Al guardar, se crea el cliente, se agrega al select y
@@ -5195,12 +5269,12 @@ async function abrirPanelVentaInfo(id, esTicket, clienteElegido = ""){
       _pt.addEventListener("click", () => {
         const abrir = _pb.style.display === "none";
         _pb.style.display = abrir ? "block" : "none";
-        if (abrir) { if (!_pi.value) _pi.value = Number(precioEntradaElegido(p) ?? p.precio).toFixed(2); _pi.focus(); _pi.select(); }
+        if (abrir) { if (!_pi.value) { _pi.value = Number(precioEntradaElegido(p) ?? p.precio).toFixed(2); _pi.dispatchEvent(new Event("input", { bubbles: true })); } _pi.focus(); _pi.select(); }
       });
       const _casaBtn = document.getElementById("vi-precio-casa-btn");
-      if (_casaBtn) _casaBtn.addEventListener("click", () => { _pi.value = Number(p.precioCasa).toFixed(2); _pi.focus(); });
+      if (_casaBtn) _casaBtn.addEventListener("click", () => { _pi.value = Number(p.precioCasa).toFixed(2); _pi.dispatchEvent(new Event("input", { bubbles: true })); _pi.focus(); });
       const _listaBtn = document.getElementById("vi-precio-lista-btn");
-      if (_listaBtn) _listaBtn.addEventListener("click", () => { _pi.value = Number(p.precio).toFixed(2); _pi.focus(); });
+      if (_listaBtn) _listaBtn.addEventListener("click", () => { _pi.value = Number(p.precio).toFixed(2); _pi.dispatchEvent(new Event("input", { bubbles: true })); _pi.focus(); });
     }
   }
   // CORTESÍA / FIADO (JFC 2026-09-08). Cortesía = sin precio (el costo sí cuenta);
@@ -5268,20 +5342,35 @@ async function abrirPanelVentaInfo(id, esTicket, clienteElegido = ""){
     const el2 = document.getElementById("vi-impuesto");
     if (!el2) return;
     const c = _viCfgImp;
-    if (!c || !c.activo || !(c.tasa > 0) || p.exentoImpuesto) { el2.style.display = "none"; return; }
-    const g = (id) => document.getElementById(id);
-    const cant = Math.max(1, Number((g("vi-servings") || g("vi-cantidad") || g("vi-personas") || {}).value) || 1); // v430: ticket = personas
+    const g = (id) => caja.querySelector("#" + id);
+    const cant = Math.max(1, Number((g("vi-servings") || cantidad || g("vi-personas") || {}).value) || 1); // v430: ticket = personas
     const ov = g("vi-precio-override");
-    const precio = (ov && ov.value !== "" && isFinite(Number(ov.value))) ? Number(ov.value) : Number(precioEntradaElegido(p) ?? p.precio) || 0;
-    const baseC = (g("vi-cortesia") && g("vi-cortesia").checked) ? 0 : Math.round(precio * cant * 100);
-    if (baseC <= 0) { el2.style.display = "none"; return; }
-    const montoC = c.modo === "agregado" ? Math.round(baseC * c.tasa / 100) : baseC - Math.round(baseC / (1 + c.tasa / 100));
+    const cortesia = !!g("vi-cortesia")?.checked;
+    const manual = ov && ov.value !== "" ? Number(ov.value) : null;
+    const precio = manual ?? Number(precioEntradaElegido(p) ?? (cantidad ? p.precioRebajado : null) ?? p.precio);
+    const precioCentavos = precio >= 0 && Number.isFinite(precio) ? Math.round(precio + "e2") : NaN;
+    const baseC = cortesia ? 0 : cantidad ? precioCentavos * cant : Math.round(precio * cant * 100);
+    const gravado = c && c.activo && c.tasa > 0 && !p.exentoImpuesto;
+    const montoC = !gravado ? 0 : c.modo === "agregado" ? Math.round(baseC * c.tasa / 100) : baseC - Math.round(baseC / (1 + c.tasa / 100));
+    const total = g("vi-total");
+    const totalCentavos = baseC + (gravado && c.modo === "agregado" ? montoC : 0);
+    if (total && cantidad) {
+      const entradasValidas = cantidad.value !== "" && cantidad.checkValidity() &&
+        (cortesia || !ov || ov.checkValidity());
+      total.textContent = !caja.querySelector("#vi-confirmar")?.disabled && entradasValidas && Number.isSafeInteger(totalCentavos) && (c || cortesia || p.exentoImpuesto)
+        ? " · " + fmtMoney(totalCentavos / 100) : "";
+    }
+    if (!gravado || !(baseC > 0)) { el2.style.display = "none"; return; }
     el2.textContent = c.modo === "agregado"
       ? t("sale.taxAdded").replace("{name}", c.nombre).replace("{rate}", c.tasa).replace("{tax}", fmtMoney(montoC / 100)).replace("{total}", fmtMoney((baseC + montoC) / 100))
       : t("sale.taxIncluded").replace("{name}", c.nombre).replace("{rate}", c.tasa).replace("{tax}", fmtMoney(montoC / 100));
     el2.style.display = "block";
   };
-  fetch(`${API}/config/impuesto`).then((r) => r.json()).then((c) => { _viCfgImp = c; pintarImpuestoVenta(); }).catch(() => {});
+  fetch(`${API}/config/impuesto`).then(r => r.ok ? r.json() : null).then(c => {
+    if (!c || !caja.contains(confirmar)) return;
+    _viCfgImp = c;
+    pintarImpuestoVenta();
+  }).catch(() => {});
   ["vi-cantidad", "vi-servings", "vi-precio-override", "vi-personas", "vi-modalidad"].forEach((id) => { const e3 = document.getElementById(id); if (e3) { e3.addEventListener("input", pintarImpuestoVenta); e3.addEventListener("change", pintarImpuestoVenta); } });
   const modalidad = document.getElementById("vi-modalidad");
   if (modalidad) modalidad.addEventListener("change", () => {
@@ -5292,6 +5381,7 @@ async function abrirPanelVentaInfo(id, esTicket, clienteElegido = ""){
   });
   { const cc = document.getElementById("vi-cortesia"); if (cc) cc.addEventListener("change", pintarImpuestoVenta); }
   _viPintarImpuesto = pintarImpuestoVenta;
+  pintarImpuestoVenta();
   if (esBar) {
     const sInp = document.getElementById("vi-servings");
     const bEl = document.getElementById("vi-botellas");
@@ -5320,7 +5410,7 @@ function cancelarPanelVentaInfo(){
   const overlay = document.getElementById("oc-ventainfo-overlay");
   if (overlay) overlay.style.display = "none";
   const caja = document.getElementById("oc-ventainfo-caja");
-  if (caja) caja.innerHTML = "";
+  if (caja) { caja.onkeydown = null; caja.innerHTML = ""; }
   _ventaInfoProductoCache = null;
   window._viRefrescarTextos = null; _viBarActualizar = null;
 }
@@ -6596,8 +6686,8 @@ async function registrarGasto(){
   const msg = document.getElementById("gastoMsg");
   const concepto = (conceptoEl.value || "").trim();
   const monto = Number(montoEl.value);
-  if (!concepto) { msg.style.color = "var(--rojo-ink,#a3392a)"; msg.textContent = "Enter a description for the expense."; return; }
-  if (!Number.isFinite(monto) || monto <= 0) { msg.style.color = "var(--rojo-ink,#a3392a)"; msg.textContent = "Enter a valid amount."; return; }
+  if (!concepto) { msg.style.color = "var(--rojo-ink,#a3392a)"; msg.textContent = "Enter a description for the expense."; conceptoEl.focus(); return; }
+  if (!Number.isFinite(monto) || monto <= 0) { msg.style.color = "var(--rojo-ink,#a3392a)"; msg.textContent = "Enter a valid amount."; montoEl.focus(); return; }
   const catEl = document.getElementById("gastoCategoria");
   const categoria = catEl ? catEl.value : "other";
   const facturaEl = document.getElementById("gastoFactura");
@@ -6620,9 +6710,25 @@ async function registrarGasto(){
   conceptoEl.value = ""; montoEl.value = ""; if (facturaEl) facturaEl.value = "";
   const fotoEl = document.getElementById("gastoFoto"); if (fotoEl) fotoEl.value = "";
   msg.style.color = "var(--sim-verde-dk,#1a6e3c)"; msg.textContent = "Expense recorded.";
+  if (document.getElementById("vista-gastos")?.contains(document.activeElement)) conceptoEl.focus();
+  clearTimeout(registrarGasto.aviso);
+  registrarGasto.aviso = setTimeout(() => {
+    if (msg.textContent === "Expense recorded.") msg.textContent = "";
+  }, 4000);
   cargarGastos();
   } finally { registrarGasto.enCurso = false; }
 }
+document.getElementById("gastoConcepto")?.addEventListener("keydown", event => {
+  if (event.key !== "Enter" || event.repeat || event.isComposing) return;
+  event.preventDefault();
+  document.getElementById("gastoMonto")?.focus();
+});
+document.getElementById("gastoMonto")?.addEventListener("keydown", event => {
+  if (event.key !== "Enter" || event.repeat || event.isComposing) return;
+  event.preventDefault();
+  registrarGasto();
+});
+
 function fechaGastoVisible(fecha){
  const zone=localStorage.getItem('f123_timezone') || Intl.DateTimeFormat().resolvedOptions().timeZone;
  const day=window.OCBusinessReadModel.day(fecha,zone);

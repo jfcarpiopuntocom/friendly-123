@@ -159,14 +159,14 @@
     }
     /* En modo local sin sala, el dato no envejece: sale del mismo dispositivo.
        Decir "sin novedades hace 40 min" ahi seria mentir. */
-    if (!ws && modoLocal) { pulso("from this device", "vivo"); return; }
+    if (_sesionLocal && _fuenteDatosDashboard === "local") { pulso("from this device", "vivo"); return; }
     /* v509 (JFC 2026-10-14: "dice al dia hace 100 segundos... debemos sync en MILISEGUNDOS").
        Los cambios ya llegan al instante: el aparato que vende avisa y el tablero pide la foto
        a los 120 ms. El contador medía otra cosa: cuánto hace que ALGÚN aparato respondió a la
        foto que se pide cada 20 s, y parecía atraso. Ahora dice lo medido, con la hora:
        en vivo si un aparato respondió en los últimos 25 s; si no, que ninguno está respondiendo. */
     var seg = (Date.now() - ultimoDato) / 1000;
-    var hora = new Date(ultimoDato).toLocaleTimeString("es-EC", { hour: "numeric", minute: "2-digit" });
+    var hora = new Date(ultimoDato).toLocaleTimeString(document.documentElement.lang === "es" ? "es-EC" : "en-US", { hour: "numeric", minute: "2-digit" });
     // v514: la foto de respaldo pasa de 20 s a 60 s; "en vivo" = un aparato respondio en < 75 s.
     if (seg < 75) pulso("en vivo · al instante", "vivo");
     else if (ws && ws.readyState === 1) pulso("conectado · ningún aparato con la app abierta desde las " + hora, "viejo");
@@ -611,6 +611,7 @@
         });
       },
       cierre: function (f) {
+        if (!f.length) return document.documentElement.lang === "es" ? "Sin ventas en este periodo." : "No sales in this period.";
         var t = window.OCBusinessReadModel.sum(f.map(function(v){return v.total;}));
         return "<strong>" + plural(f.length, "venta", "ventas") + " por " + money(t) + " en lo que ves.</strong> " +
           "Toca el lápiz ✎ de una fila para corregir su precio o cantidad en la app y cuadrar la ganancia real. Filtra por fecha y exporta a PDF para tu contador.";
@@ -1497,6 +1498,7 @@
   function mostrar() {
     if (!autorizado) return;
     revisionVistaExportacion++;
+    $("dashboard-pos-link").hidden = !_sesionLocal;
     document.body.setAttribute("data-dashboard-auth", "yes");
     $("puerta").style.display = "none";
     $("cabecera").style.display = "block";
@@ -1622,7 +1624,7 @@
   function pintarHub() {
     var t = totalesHub(), al = alertasHub(t), set = function (id, txt) { var e = $(id); if (e) e.textContent = txt; };
     set("t-hoy-n", money(t.entra)); set("t-hoy-p", t.nVentas === null ? "Ventas pendientes" : plural(t.nVentas, "venta", "ventas"));
-    set("t-hoy-p2", t.ultima ? textoVenta(t.ultima) : "");
+    set("t-hoy-p2", t.ultima ? textoVenta(t.ultima) : t.nVentas === 0 ? (document.documentElement.lang === "es" ? "Todavía no hay ventas hoy" : "No sales yet today") : "");
     set("t-comisiones-n", t.pend === null ? (localStorage.getItem("f123_lang") === "es" ? "pendiente" : "pending") : money(t.pend));
     var tc = document.querySelector('[data-tile="comisiones"]'); if (tc) tc.setAttribute("data-color", t.pend === null || t.pend > 0.004 ? "naranja" : "verde");
     set("t-inventario-n", plural(t.nProds, "producto", "productos"));
@@ -3745,8 +3747,12 @@
   try { bindSoporte(); } catch (_) {}
   /* Si ya se entró antes de bindear, cargar igual. */
   try { if (autorizado) cargarAcceso(); } catch (_) {}
-  $("refrescar-tablero").addEventListener("click", function () {
+  $("refrescar-tablero").addEventListener("click", async function () {
     if (!autorizado) return;
+    if (_sesionLocal && _fuenteDatosDashboard === "local") {
+      await refrescarLocal(true);
+      return;
+    }
     repintarVivo();
     if (ws && ws.readyState === 1 && fotoToken) pedirFoto();
     else pulso("local snapshot · no remote device connected", "viejo");
