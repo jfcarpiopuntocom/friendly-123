@@ -6812,6 +6812,13 @@
           !(Number.isInteger(body.stockFisico) && body.stockFisico >= 0);
       } catch (_) { return false; }
     })();
+    const altaPerchaConcurrente = (() => {
+      try {
+        const path = new URL(typeof url === "string" ? url : url.url, window.location.origin).pathname;
+        return path === "/api/ubicaciones" && ((opts && opts.method) || (url && url.method) || "GET").toUpperCase() === "POST";
+      } catch (_) { return false; }
+    })();
+    const admiteRebase = ventaConcurrente || ajusteDeltaConcurrente || altaPerchaConcurrente;
     const ejecutar=async()=>{
       // C118: every commercial write shares the same live notebook. When a
       // remote PN CAS is in flight, wait for its ACK/rollback BEFORE reading or
@@ -6915,18 +6922,19 @@
         try { _rechazoReintentable = (await primero.clone().json()).code !== "SALE_STORAGE_QUOTA"; }
         catch (_) { _rechazoReintentable = true; }
       }
-      if ((ventaConcurrente || ajusteDeltaConcurrente) && primero.status === 503) {
+      if (admiteRebase && primero.status === 503) {
         try {
           const codigo = (await primero.clone().json()).code;
           _rechazoReintentable = ventaConcurrente
             ? codigo === "SALE_DURABILITY_UNCONFIRMED"
+            : altaPerchaConcurrente ? codigo === "SHELF_DURABILITY_UNCONFIRMED"
             : codigo === "STOCK_DURABILITY_UNCONFIRMED";
         } catch (_) { _rechazoReintentable = false; }
       }
       // Only an explicit non-quota stock CAS refusal may be replayed. 507 from
       // genuine storage quota is NEVER retried here. The handler has rolled back.
       if (ajusteDeltaConcurrente && primero.status !== 503) _rechazoReintentable = false;
-      if (!(ventaConcurrente || ajusteDeltaConcurrente) || !_rechazoReintentable || _estadoLecturaBloqueada ||
+      if (!admiteRebase || !_rechazoReintentable || _estadoLecturaBloqueada ||
           _ventaConfirmando || _retencionConfirmando || _payoutConfirmando) return primero;
       // A local mirror may still be settling after the first durable ACK.
       // Wait for it only on this failed path, before replacing any in-memory copy.
@@ -7211,18 +7219,43 @@
         return J(soloActivas ? ubicaciones.filter((u) => !u.borrado && u.activa !== false && !_demoOculto("ubicaciones", u)) : ubicaciones.filter((u) => !u.borrado && !_demoOculto("ubicaciones", u)));
       }
       if (path === "/api/ubicaciones" && opts && opts.method === "POST") {
+        debePersistir = false; // A shelf ACK must follow the revision-checked commit.
         if (!body.nombre || !body.nombre.trim()) return J({ error: "The location name is required." }, 400);
         const nueva = { id: uuid("u"), nombre: body.nombre.trim(), tipo: body.tipo || "propio", activa: true, comisionSocio: Number(body.comisionSocio) || 0, metaMensual: Number(body.metaMensual) || 0, escalasComision: Array.isArray(body.escalasComision) ? body.escalasComision : [], sucursalId: body.sucursalId || null, esFeria: !!body.esFeria, lecturaPreferida: body.lecturaPreferida === "casa" ? "casa" : "asociado", minimoGarantizado: Math.max(0, Number(body.minimoGarantizado) || 0), contribFija: Math.max(0, Number(body.contribFija) || 0), baseComision: _baseComisionValida(body.baseComision) || null };
-        nueva.rev = _revNueva();
-        nueva.estadoRev = nueva.rev;
-        ubicaciones.push(nueva);
-        // BUG FIX (2026-07-03): las perchas creadas en runtime no existian en
-        // gastosMensuales, por lo que la suma "todas" las excluia hasta que se
-        // guardara algun gasto para ellas. Se inicializa en 0 al crearlas.
-        gastosMensuales[nueva.id] = 0;
-        mov("ubicacion-alta", { ubicacion: nueva.nombre });
-        avisarCatalogoCambiado(); // la percha nueva viaja al resto del negocio
-        return J(nueva);
+        const movLen = movimientos.length, selloAnterior = selloUltimo;
+        let guardada = false, liberar;
+        _ventaConfirmando = true;
+        _ventaPendiente = new Promise(resolve => { liberar = resolve; });
+        try {
+          nueva.rev = _revNueva();
+          nueva.estadoRev = nueva.rev;
+          ubicaciones.push(nueva);
+          gastosMensuales[nueva.id] = 0; // Aggregate expense views include new shelves.
+          mov("ubicacion-alta", { ubicacion: nueva.nombre }, false);
+          try { guardada = await guardarEstadoLocal(true, true); } catch (_) {}
+          if (!guardada) {
+            const causa = _causaGuardadoEstricto(window.OCEstadoIDB, _estadoAB());
+            const cuota = _esErrorDeCuota(causa);
+            const code = cuota ? "SHELF_STORAGE_QUOTA" : causa ? "SHELF_STORAGE_UNAVAILABLE" : "SHELF_DURABILITY_UNCONFIRMED";
+            return J({ error: cuota ? "The location was not saved. Free up storage and try again." :
+              "The location could not be saved. Refresh Locations before trying again.", code }, cuota ? 507 : 503);
+          }
+          return J(nueva);
+        } finally {
+          if (!guardada) {
+            const i = ubicaciones.indexOf(nueva);
+            if (i >= 0) ubicaciones.splice(i, 1);
+            delete gastosMensuales[nueva.id];
+            movimientos.length = movLen;
+            selloUltimo = selloAnterior;
+          }
+          _ventaConfirmando = false;
+          _ventaPendiente = null;
+          try {
+            _drenarCatalogosPendientes();
+            if (guardada) _avisarCatalogoConfirmado();
+          } finally { liberar(); }
+        }
       }
       if ((m = path.match(/^\/api\/ubicaciones\/([^/]+)$/)) && opts && opts.method === "PUT") {
         const u = ubicaciones.find((x) => x.id === m[1]); if (!u) return J({ error: "Location not found." }, 404);

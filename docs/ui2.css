@@ -24,6 +24,14 @@ html.ui2 .oc-lang-pill{border-color:#E8ECF2!important;background:#F8F9FB!importa
 html.ui2 .oc-lang-btn{border-radius:999px!important;box-shadow:none!important}
 html.ui2 .oc-lang-btn.activo{background:#0F1923!important;color:#FFFFFF!important;-webkit-text-fill-color:#FFFFFF!important}
 
+html.ui2 .oc-lang-btn,html.ui2 .oc-rate-btn,html.ui2 button.cerrar{min-width:44px!important;min-height:44px!important}
+html.ui2 .vp-carpeta button[data-vp-abrir]{right:62px!important;min-width:44px!important;min-height:44px!important}
+html.ui2 .vp-carpeta:not(:has([data-vp-foto])) button[data-vp-abrir]{right:10px!important}
+html.ui2 .vp-carpeta [data-vp-foto]{width:44px!important;height:44px!important;padding:8px!important}
+html.ui2 .vp-carpeta [data-vp-rename],html.ui2 #vp-btn-agregar{min-width:44px!important;min-height:44px!important}
+html.ui2 #vp-carpeta-cerrar,html.ui2 #vp-g-cerrar,html.ui2 #vp-a-cerrar,html.ui2 #vp-orden button{min-height:44px!important}
+
+
 /* Campos y botones secundarios */
 html.ui2 select,html.ui2 #selectUbicacion,html.ui2 #inputBuscarInventario{border-width:1px!important;border-color:#5294AC!important;border-radius:10px!important;background:#FFFFFF!important;box-shadow:inset 0 1px 2px rgba(15,25,35,.06)!important}
 html.ui2 #oc-logout,html.ui2 #btnAltaProducto{border-width:1px!important;border-radius:10px!important;box-shadow:0 1px 2px rgba(15,25,35,.10)!important;background:#FFFFFF!important}
@@ -47,10 +55,10 @@ html.ui2 body{font-variant-numeric:tabular-nums}
    existencias y vencimiento (mismos elementos y mismo orden del DOM, solo en linea).
    Los 4 botones rapidos (- + estrella lapiz) se conservan debajo. Borde de semaforo intacto.
    Foto con float (funciona en navegadores viejos, sin :has). */
-html.ui2 .grid-cajas{grid-template-columns:repeat(auto-fill,minmax(300px,1fr))!important;gap:8px!important}
+html.ui2 .grid-cajas{grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr))!important;gap:8px!important}
 /* PIN gate keeps its original flex/grid layout and fits the iPhone viewport. */
 html.ui2 #oc-gate .caja{box-sizing:border-box;min-width:0}
-html.ui2 #gridInventario .caja{border-radius:14px!important;padding:10px 12px!important;min-height:0!important;height:auto!important;box-shadow:0 1px 2px rgba(15,25,35,.07),0 8px 20px -16px rgba(15,25,35,.30)!important}
+html.ui2 #gridInventario .caja{display:flow-root;border-radius:14px!important;padding:10px 12px!important;min-height:0!important;height:auto!important;box-shadow:0 1px 2px rgba(15,25,35,.07),0 8px 20px -16px rgba(15,25,35,.30)!important}
 html.ui2 #gridInventario .caja>div:not(.ajuste-rapido){display:block!important;min-height:0!important;height:auto!important}
 html.ui2 #gridInventario .caja .fotowrap{float:right!important;width:56px!important;height:56px!important;margin:0 0 4px 10px!important;border-radius:10px!important;overflow:hidden;position:relative}
 html.ui2 #gridInventario .caja .fotowrap img{width:56px!important;height:56px!important;object-fit:cover;object-position:center}
@@ -63,7 +71,7 @@ html.ui2 #gridInventario .caja .ajuste-rapido{clear:none!important;margin-top:6p
 
 /* Sold (vender): cada producto como FRANJA horizontal con mini foto a la derecha (pedido JFC 22 nov,
    como la D). Es el MISMO boton que se toca para vender, mismo orden; borde de semaforo intacto. */
-html.ui2 #gridVender{grid-template-columns:repeat(auto-fill,minmax(300px,1fr))!important;gap:8px!important}
+html.ui2 #gridVender{grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr))!important;gap:8px!important}
 html.ui2 #gridVender>button{display:grid!important;grid-template-columns:minmax(0,1fr) 56px;grid-template-rows:auto auto;column-gap:10px;align-items:center;text-align:left!important;padding:8px 10px 8px 12px!important;min-height:72px!important;height:auto!important;border-radius:14px!important;box-shadow:0 1px 2px rgba(15,25,35,.07),0 8px 20px -16px rgba(15,25,35,.30)!important}
 html.ui2 #gridVender>button>img{grid-column:2;grid-row:1/span 2;width:56px!important;height:56px!important;object-fit:cover;object-position:center;border-radius:10px;margin:0!important}
 html.ui2 #gridVender>button>div{grid-column:1;margin:0!important}
@@ -74,4 +82,4 @@ html.ui2 .tecla{background:#FFFFFF!important;border:1px solid #E8ECF2!important;
 html.ui2 .tecla.hundida{background:#0F1923!important;border-color:#0F1923!important;color:#FFFFFF!important;-webkit-text-fill-color:#FFFFFF!important;box-shadow:none!important}
 
 html.ui2 :focus-visible{outline:3px solid #5294AC!important;outline-offset:2px}
-@media (prefers-reduced-motion:reduce){html.ui2 *{transition:none!important}}
+@media (prefers-reduced-motion:reduce){html.ui2 *{transition:none!important;animation-duration:0.01ms!important;animation-iteration-count:1!important;scroll-behavior:auto!important}}

@@ -1,10 +1,10 @@
 {
-  "version": "v0.9.38",
+  "version": "v0.9.39",
   "fecha": "2026-11-29",
-  "changelog": "v0.9.38: candidato P0 de lectura acotada de abonos en Expenses; pendiente reproducción de navegación PWA.",
+  "changelog": "v0.9.39: mejoras de mostrador, inventario, cartera y dashboard.",
   "requerida": false,
-  "shell": "f123-shell-v938",
+  "shell": "f123-shell-v939",
   "apagar": [],
-  "releaseName": "v0.9.38",
-  "cacheGeneration": "golden476"
+  "releaseName": "v0.9.39",
+  "cacheGeneration": "golden477"
 }

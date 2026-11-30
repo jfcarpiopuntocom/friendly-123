@@ -159,14 +159,14 @@
     }
     /* En modo local sin sala, el dato no envejece: sale del mismo dispositivo.
        Decir "sin novedades hace 40 min" ahi seria mentir. */
-    if (!ws && modoLocal) { pulso("from this device", "vivo"); return; }
+    if (_sesionLocal && _fuenteDatosDashboard === "local") { pulso("from this device", "vivo"); return; }
     /* v509 (JFC 2026-10-14: "dice al dia hace 100 segundos... debemos sync en MILISEGUNDOS").
        Los cambios ya llegan al instante: el aparato que vende avisa y el tablero pide la foto
        a los 120 ms. El contador medía otra cosa: cuánto hace que ALGÚN aparato respondió a la
        foto que se pide cada 20 s, y parecía atraso. Ahora dice lo medido, con la hora:
        en vivo si un aparato respondió en los últimos 25 s; si no, que ninguno está respondiendo. */
     var seg = (Date.now() - ultimoDato) / 1000;
-    var hora = new Date(ultimoDato).toLocaleTimeString("es-EC", { hour: "numeric", minute: "2-digit" });
+    var hora = new Date(ultimoDato).toLocaleTimeString(document.documentElement.lang === "es" ? "es-EC" : "en-US", { hour: "numeric", minute: "2-digit" });
     // v514: la foto de respaldo pasa de 20 s a 60 s; "en vivo" = un aparato respondio en < 75 s.
     if (seg < 75) pulso("en vivo · al instante", "vivo");
     else if (ws && ws.readyState === 1) pulso("conectado · ningún aparato con la app abierta desde las " + hora, "viejo");
@@ -512,11 +512,11 @@
          acaba de mostrar. Se nombra la herramienta, nunca el razonamiento. */
       cierre: function (f) {
         var dormidos = f.filter(function (p) { return p.estado === "negro"; }).length;
-        if (dormidos) return "<strong>" + dormidos + " productos sin movimiento.</strong>" +
+        if (dormidos) return "<strong>" + dormidos + " productos sin movimiento.</strong> " +
           "En la app, Perchas &rarr; Reposición arma la lista de qué mover primero.";
         var rojos = f.filter(function (p) { return p.estado === "rojo"; }).length;
-        if (rojos) return "<strong>" + rojos + " en rojo.</strong>Inventario, filtro Urgente, te los deja juntos para reponer.";
-        return "<strong>Inventario sano.</strong>La matriz BCG de la app te dice cuáles empujar para que rindan más.";
+        if (rojos) return "<strong>" + rojos + " en rojo.</strong> Inventario, filtro Urgente, te los deja juntos para reponer.";
+        return "<strong>Inventario sano.</strong> La matriz BCG de la app te dice cuáles empujar para que rindan más.";
       },
     },
 
@@ -536,7 +536,9 @@
           formatter: function (c) {
             var v = c.getValue();
             if (v === "pending" || (v == null && datos.cobertura && datos.cobertura.ventas === false)) return "pending";
-            return v == null ? "nunca" : v + " días";
+            var es = localStorage.getItem("f123_lang") === "es";
+            if (v == null) return es ? "nunca" : "never";
+            return v + (es ? (v === 1 ? " día" : " días") : (v === 1 ? " day" : " days"));
           } },
         { title: "Compras 90d", field: "frecuencia", width: 125, hozAlign: "right", cssClass: "num" },
         { title: "Monto 90d", field: "monto", width: 125, hozAlign: "right", cssClass: "num",
@@ -564,7 +566,7 @@
       ],
       filas: function () { return clientesConCompras(); },
       cierre: function (f) {
-        return "<strong>" + plural(f.length, "cliente", "clientes") + ".</strong>" +
+        return "<strong>" + plural(f.length, "cliente", "clientes") + ".</strong> " +
           "En Clientes, la matriz de comportamiento te dice con quién puedes contar, y el fiado con plan de cuotas está ahí mismo.";
       },
     },
@@ -609,8 +611,9 @@
         });
       },
       cierre: function (f) {
+        if (!f.length) return document.documentElement.lang === "es" ? "Sin ventas en este periodo." : "No sales in this period.";
         var t = window.OCBusinessReadModel.sum(f.map(function(v){return v.total;}));
-        return "<strong>" + plural(f.length, "venta", "ventas") + " por " + money(t) + " en lo que ves.</strong>" +
+        return "<strong>" + plural(f.length, "venta", "ventas") + " por " + money(t) + " en lo que ves.</strong> " +
           "Toca el lápiz ✎ de una fila para corregir su precio o cantidad en la app y cuadrar la ganancia real. Filtra por fecha y exporta a PDF para tu contador.";
       },
     },
@@ -709,7 +712,7 @@
         /* Los dos botones cambian la lectura del MISMO dato, no piden nada al
            equipo. Por eso el cambio es instantaneo aunque no haya internet. */
         return "<strong>" + money(deb) + " para quienes cobran comisión · " +
-          money(casa) + " queda en la casa</strong>" +
+          money(casa) + " queda en la casa</strong> " +
           (pend.length ? "Sin liquidar: " + pend.map(function (v) { return esc(v.quien); }).join(", ") + ". " : "Todo liquidado. ") +
           (corr ? corr + " venta(s) con el porcentaje corregido a mano. " : "") +
           'Ver por: <button type="button" data-agr="percha"' +
@@ -763,10 +766,10 @@
         var pending = (datos.productos || []).filter(function(p){return !window.OCBusinessReadModel.stock(p).known;}).length;
         if (pending && !f.length) return '<strong>Stock data pending.</strong> Reorder quantities cannot yet be verified.';
         var note = pending ? '<p><strong>Some stock data is pending; those products are not counted as zero.</strong></p>' : '';
-        if (!f.length) return "<strong>Nada por reponer.</strong>Todo el stock está sobre su punto de reorden.";
+        if (!f.length) return "<strong>Nada por reponer.</strong> Todo el stock está sobre su punto de reorden.";
         var cero = f.filter(function (p) { return (Number(p.stockActual) || 0) === 0; }).length;
         return note + "<strong>" + plural(f.length, "producto por reponer", "productos por reponer") + "." +
-          (cero ? " " + cero + " en cero." : "") + "</strong>En la app, Inventario con el filtro Urgente los deja juntos para reponer.";
+          (cero ? " " + cero + " en cero." : "") + "</strong> En la app, Inventario con el filtro Urgente los deja juntos para reponer.";
       },
     },
 
@@ -787,7 +790,7 @@
       ],
       filas: function () { return datos.promotoras || []; },
       cierre: function (f) {
-        return "<strong>" + plural(f.length, "comisionista", "comisionistas") + ".</strong>" +
+        return "<strong>" + plural(f.length, "comisionista", "comisionistas") + ".</strong> " +
           "Se dan de alta en el formulario de comisionista y ahora se sincronizan a todos los aparatos del negocio.";
       },
     },
@@ -1495,6 +1498,7 @@
   function mostrar() {
     if (!autorizado) return;
     revisionVistaExportacion++;
+    $("dashboard-pos-link").hidden = !_sesionLocal;
     document.body.setAttribute("data-dashboard-auth", "yes");
     $("puerta").style.display = "none";
     $("cabecera").style.display = "block";
@@ -1620,7 +1624,7 @@
   function pintarHub() {
     var t = totalesHub(), al = alertasHub(t), set = function (id, txt) { var e = $(id); if (e) e.textContent = txt; };
     set("t-hoy-n", money(t.entra)); set("t-hoy-p", t.nVentas === null ? "Ventas pendientes" : plural(t.nVentas, "venta", "ventas"));
-    set("t-hoy-p2", t.ultima ? textoVenta(t.ultima) : "");
+    set("t-hoy-p2", t.ultima ? textoVenta(t.ultima) : t.nVentas === 0 ? (document.documentElement.lang === "es" ? "Todavía no hay ventas hoy" : "No sales yet today") : "");
     set("t-comisiones-n", t.pend === null ? (localStorage.getItem("f123_lang") === "es" ? "pendiente" : "pending") : money(t.pend));
     var tc = document.querySelector('[data-tile="comisiones"]'); if (tc) tc.setAttribute("data-color", t.pend === null || t.pend > 0.004 ? "naranja" : "verde");
     set("t-inventario-n", plural(t.nProds, "producto", "productos"));
@@ -1951,7 +1955,7 @@
       '<button type="button" data-x="xlsx">Excel</button>' +
       '<button type="button" data-x="pdf">PDF</button>' +
       '<button type="button" data-x="json">JSON</button>' +
-      '<button type="button" data-x="copy">Copy</button>';
+      '<button type="button" data-x="copy" aria-live="polite">Copy</button>';
     /* M10: tres reportes de UNA pagina, listos para el contador o el banco.
        Un CSV de 4.000 filas no le sirve a nadie; un resumen firmado con fecha
        si. Se arman con jsPDF directo, no con el export de la tabla, porque no
@@ -1973,7 +1977,8 @@
           "No cargó la herramienta de exportación. Recarga la página con internet y vuelve a intentarlo.";
         return;
       }
-      ejecutarExportacion(b, b.dataset.x, function () { exportar(b.dataset.x); });
+      if (b.dataset.x === "copy") { copiarTabla(b); return; }
+       ejecutarExportacion(b, b.dataset.x, function () { exportar(b.dataset.x); });
     });
     $("buscar").addEventListener("input", function () { filtrar(this.value); });
     montarPeriodoRapido();
@@ -2042,13 +2047,13 @@
     if(!busqueda||$("periodo-rapido"))return;
     var selector=document.createElement("select");
     selector.id="periodo-rapido";selector.setAttribute("aria-label","Pick dates");
-    [["","—"],["today","Today"],["yesterday","Yesterday"],["7d","7 days"],
+    [["","All dates"],["today","Today"],["yesterday","Yesterday"],["7d","7 days"],
      ["thisMonth","This month"],["lastMonth","Last month"],["custom","Pick dates"]]
       .forEach(function(entry){var option=document.createElement("option");option.value=entry[0];option.textContent=entry[1];selector.appendChild(option);});
     var desde=document.createElement("input"),hasta=document.createElement("input");
     desde.type=hasta.type="date";desde.id="periodo-desde";hasta.id="periodo-hasta";
-    desde.setAttribute("aria-label","Pick dates");
-    hasta.setAttribute("aria-label","Pick dates");
+    desde.setAttribute("aria-label","From date");
+    hasta.setAttribute("aria-label","To date");
     desde.hidden=hasta.hidden=true;
     selector.addEventListener("change",function(){
       desde.hidden=hasta.hidden=selector.value!=="custom";
@@ -2120,6 +2125,11 @@
     var v = VISTAS[vista];
     var agrupador=$("agrupar-por");
     if(agrupador)agrupador.hidden=vista!=="ganancia";
+    var selPer=$("periodo-rapido"), dPer=$("periodo-desde"), hPer=$("periodo-hasta");
+    var usaPeriodo = (vista === "ventas" || vista === "ganancia");
+    if (selPer) selPer.hidden = !usaPeriodo;
+    if (dPer) dPer.hidden = !usaPeriodo || !selPer || selPer.value !== "custom";
+    if (hPer) hPer.hidden = !usaPeriodo || !selPer || selPer.value !== "custom";
     var filas = v.filas();
     var dependencias={productos:['productos'],clientes:['clientes'],ventas:['ventas'],ganancia:['ventas'],reposicion:['productos'],eventos:['ventas'],liquidaciones:['liquidaciones'],perchas:['perchas'],movimientos:['movimientos'],promotoras:['promotoras'],gastos:['gastos'],transferencias:['transferencias'],hechosFinancieros:['hechosFinancieros']};
     var incompleta=(dependencias[vista]||[]).some(function(k){return datos.cobertura&&datos.cobertura[k]===false;});
@@ -2144,6 +2154,7 @@
       renderVertical: "virtual",     /* miles de filas sin matar un teléfono viejo */
       placeholder: "Nada que mostrar todavía.",
       movableColumns: true,
+      clipboard: "copy",
       /* El nombre largo se corta por ancho; el tooltip lo devuelve entero sin
          obligar a ensanchar la columna ni a hacer scroll lateral. */
       /* El tooltip devuelve lo que se VE, no el dato crudo: sobre la columna
@@ -2245,6 +2256,23 @@
     doc.save(filename);
   }
 
+  var avisoCopiar = 0;
+  function copiarTabla(boton) {
+    var origen = tabla, copiado = false;
+    var confirmar = function () { copiado = true; };
+    origen.on("clipboardCopied", confirmar);
+    try { origen.copyToClipboard("all"); }
+    catch (_) {}
+    finally { origen.off("clipboardCopied", confirmar); }
+    var es = localStorage.getItem("f123_lang") === "es";
+    boton.textContent = copiado ? (es ? "Copiado ✓" : "Copied ✓") :
+      (es ? "No se pudo copiar" : "Could not copy");
+    clearTimeout(avisoCopiar);
+    avisoCopiar = setTimeout(function () {
+      boton.textContent = localStorage.getItem("f123_lang") === "es" ? "Copiar" : "Copy";
+    }, 1800);
+  }
+
   function exportar(tipo) {
     /* \w no incluye acentos ni ñ: "Panadería Ñusta" salia como "Panadera usta".
        Se quitan solo los caracteres que los sistemas de archivos prohiben. */
@@ -2261,7 +2289,6 @@
       if (tipo === "csv") tabla.download("csv", f + ".csv", { bom: true });
       else if (tipo === "xlsx") tabla.download("xlsx", f + ".xlsx", { sheetName: titulo });
       else if (tipo === "json") tabla.download("json", f + ".json");
-      else if (tipo === "copy") { tabla.copyToClipboard("all"); }
       else if (tipo === "pdf") pdfDeTabla(f + ".pdf", nombre);
     } catch (e) {
       $("cierre").innerHTML = "<strong>No se pudo exportar.</strong>Puede que no haya cargado la herramienta de exportación. Recarga la página e inténtalo de nuevo.";
@@ -3456,11 +3483,21 @@
     editorDialog = document.createElement('dialog'); editorDialog.id = 'dashboard-editor';
     editorDialog.setAttribute('aria-labelledby', 'dashboard-editor-title');
     var bar = document.createElement('header'), title = document.createElement('h2'), close = document.createElement('button');
-    title.id = 'dashboard-editor-title'; title.textContent = es ? 'Editar en el dashboard' : 'Edit in dashboard';
+    var tipoEd = (url.hash.match(/^#editar=([^:]+):/) || [])[1];
+    var titulosEd = {
+      venta: es ? 'Editar venta' : 'Edit sale',
+      producto: es ? 'Editar producto' : 'Edit product',
+      comisionpercha: es ? 'Ajustar trato de percha' : 'Adjust shelf deal',
+      comisionproducto: es ? 'Ajustar comisión de producto' : 'Adjust product commission',
+      comisiones: es ? 'Registrar pago' : 'Record payment'
+    };
+    title.id = 'dashboard-editor-title'; title.textContent = titulosEd[tipoEd] || (es ? 'Editar en el dashboard' : 'Edit in dashboard');
     close.id = 'dashboard-editor-close'; close.type = 'button'; close.textContent = es ? 'Volver al dashboard' : 'Back to dashboard';
+    close.style.marginInlineStart = 'auto';
     close.addEventListener('click', cerrarEditorDashboard); bar.append(title, close);
     var frame = document.createElement('iframe'); frame.title = es ? 'Editor de Friendly' : 'Friendly editor';
     var loading = document.createElement('span'); loading.setAttribute('role', 'status');
+    loading.style.flexBasis = '100%';
     loading.textContent = es ? 'Cargando editor…' : 'Loading editor…'; bar.appendChild(loading);
     frame.setAttribute('aria-busy', 'true');
     frame.addEventListener('load', function () { loading.hidden = true; frame.removeAttribute('aria-busy'); });
@@ -3710,8 +3747,12 @@
   try { bindSoporte(); } catch (_) {}
   /* Si ya se entró antes de bindear, cargar igual. */
   try { if (autorizado) cargarAcceso(); } catch (_) {}
-  $("refrescar-tablero").addEventListener("click", function () {
+  $("refrescar-tablero").addEventListener("click", async function () {
     if (!autorizado) return;
+    if (_sesionLocal && _fuenteDatosDashboard === "local") {
+      await refrescarLocal(true);
+      return;
+    }
     repintarVivo();
     if (ws && ws.readyState === 1 && fotoToken) pedirFoto();
     else pulso("local snapshot · no remote device connected", "viejo");
@@ -3903,7 +3944,7 @@
     ["What did it earn me?", "¿Cuánto me dejó?"], ["Group by", "Agrupar por"],
     ["Margin %", "Margen %"], ["Sales without cost", "Ventas sin costo"],
     // D2 strings are precisely the ES/EN pairs approved by JFC on 17-Nov.
-    ["Today","Hoy"],["Yesterday","Ayer"],["7 days","7 días"],["This month","Este mes"],["Last month","Mes anterior"],["Pick dates","Elegir fechas"],
+    ["Today","Hoy"],["Yesterday","Ayer"],["7 days","7 días"],["This month","Este mes"],["Last month","Mes anterior"],["Pick dates","Elegir fechas"],["All dates","Todas las fechas"],["From date","Desde"],["To date","Hasta"],
     // Puerta y politica de datos
     ["Dashboard", "Tablero de control"],
     ["Dashboard · friendly-123", "Tablero de control · friendly-123"],

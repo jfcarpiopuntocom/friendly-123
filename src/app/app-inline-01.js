@@ -126,6 +126,11 @@ function agregarAlCarrito(p) {
 }
 
 function pintarCarrito() {
+  const count = document.getElementById("basketUnitCount");
+  if (count) {
+    const units = _carritoVenta.reduce((total, line) => total + line.cantidad, 0);
+    count.textContent = units ? ` (${units})` : "";
+  }
   const panel = document.getElementById("panelCarrito");
   const lista = document.getElementById("listaCarrito");
   const subtotalEl = document.getElementById("subtotalCarrito");
@@ -318,7 +323,7 @@ async function cargarGridVender(){
          la PANTALLA DE DATOS DE VENTA (captura cliente/pago; obligatoria en tickets).
          El modal hace el refresh (gridVender/cierre) al confirmar. */
       const _pv = (window._productosVenderCache || []).find(x => x.id === b.dataset.venderTile);
-      abrirPanelVentaInfo(b.dataset.venderTile, !!(_pv && _pv.tipoProducto === "ticket"));
+      abrirPanelVentaInfo(b.dataset.venderTile, !!(_pv && _pv.tipoProducto === "ticket"), document.getElementById("ventaCliente")?.value);
     });
   }
   montarBuscadorVender(productos);
@@ -368,18 +373,41 @@ function montarBuscadorVender(productos){
     if (q && idx) {
       try { idsCoinciden = new Set(idx.search(q).map(r => r.id)); } catch (_) { idsCoinciden = null; }
     }
-    const qLower = q.toLowerCase();
+    const qNorm = typeof normalizarTexto === "function" ? normalizarTexto(q) : q.toLowerCase();
+    let visibles = 0;
+    const grid = document.getElementById("gridVender");
     document.querySelectorAll("#gridVender [data-vender-tile]").forEach(btn => {
       const p = productosPorId.get(btn.dataset.venderTile);
       if (!p) return;
+      const hay = (s) => (typeof normalizarTexto === "function" ? normalizarTexto(s || "") : String(s || "").toLowerCase()).includes(qNorm);
       const matchTexto = !q
         ? true
-        : idsCoinciden
-          ? idsCoinciden.has(p.id)
-          : (p.nombre.toLowerCase().includes(qLower) || (p.categoria || "").toLowerCase().includes(qLower));
+        : (idsCoinciden && idsCoinciden.size > 0)
+          ? (idsCoinciden.has(p.id) || hay(p.nombre) || hay(p.sku) || hay(p.barcode))
+          : (hay(p.nombre) || hay(p.categoria) || hay(p.sku) || hay(p.barcode));
       const matchCategoria = !_venderCategoriaActiva || (window.OCCategorias ? window.OCCategorias.normalizar(p.categoria) : p.categoria) === _venderCategoriaActiva;
-      btn.style.display = (matchTexto && matchCategoria) ? "" : "none";
+      const show = matchTexto && matchCategoria;
+      btn.style.display = show ? "" : "none";
+      if (show) visibles += 1;
     });
+    if (grid) {
+      let vacio = document.getElementById("venderVacioMsg");
+      if (visibles === 0 && (q || _venderCategoriaActiva)) {
+        if (!vacio) {
+          vacio = document.createElement("p");
+          vacio.id = "venderVacioMsg";
+          vacio.setAttribute("role", "status");
+          vacio.style.cssText = "grid-column:1/-1;margin:8px 0;padding:12px 14px;background:#FFFFFF;border:2px solid var(--linea,#CBD5E1);border-radius:10px;font-size:14px;color:#0F1923;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;";
+          grid.appendChild(vacio);
+        }
+        const es = window.OCI18n && window.OCI18n.locale && window.OCI18n.locale().startsWith("es");
+        vacio.innerHTML = `<span>${es ? "Sin productos para este filtro." : "No products match this filter."}</span><button type="button" id="venderLimpiarFiltros" style="min-height:44px;padding:6px 14px;border-radius:8px;border:2px solid var(--azul-medio,#2c4a68);background:#FFFFFF;color:#0F1923;font-weight:700;cursor:pointer;">${es ? "Limpiar filtros" : "Clear filters"}</button>`;
+        const btnL = document.getElementById("venderLimpiarFiltros");
+        if (btnL) btnL.onclick = () => { input.value = ""; _venderCategoriaActiva = ""; montarBuscadorVender(window._productosVenderCache || []); input.focus(); };
+      } else if (vacio) {
+        vacio.remove();
+      }
+    }
   }
   // A refresh replaces the search index too. The single input listener must
   // call the current filter, rather than retain the first catalog's index.
@@ -398,6 +426,9 @@ function montarBuscadorVender(productos){
   if (!input.dataset.listenerListo) {
     input.dataset.listenerListo = "1";
     input.addEventListener("input", () => input._ocAplicarFiltroVender());
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && input.value) { e.preventDefault(); input.value = ""; input._ocAplicarFiltroVender(); }
+    });
   }
   aplicarFiltro();
 }
@@ -2515,8 +2546,9 @@ if (elLogoHeader) elLogoHeader.addEventListener("click", () => {
 // --- Navegación ---
 document.querySelectorAll("nav button").forEach(btn => {
   btn.addEventListener("click", () => {
-    document.querySelectorAll("nav button").forEach(b => b.classList.remove("activo"));
+    document.querySelectorAll("nav button").forEach(b => { b.classList.remove("activo"); b.removeAttribute("aria-current"); });
     btn.classList.add("activo");
+    btn.setAttribute("aria-current", "page");
     document.querySelectorAll(".vista").forEach(v => v.classList.remove("activa"));
     document.getElementById(`vista-${btn.dataset.vista}`).classList.add("activa");
     refrescarVistaActiva();
@@ -2795,11 +2827,29 @@ async function cargarHoy(){
     const estrellas = (Array.isArray(prods) ? prods : []).filter(p => p.estrella && p.stockActual > 0 && !(p.perecible && p.diasParaVencer < 0));
     const cont = document.getElementById("estrellaHoy");
     if (cont) {
+      const sold = document.querySelector('nav button[data-vista="escanear"]');
+      const canOpenSold = sold && !sold.disabled && sold.getClientRects().length;
+      const action = window.OCI18n?.locale?.().startsWith("es") ? "Vender ›" : "Sell ›";
       cont.innerHTML = estrellas.length ? `
         <h3 class="seccion">${t("hoy.boostHeading")}</h3>
-        <ul class="lista-alertas">${estrellas.map(p =>
-          `<li class="amarillo" style="background:#FFFFFF;color:#0F1923;border:2px solid var(--sim-amarillo);"><span style="margin-right:8px;">⭐</span>${escHtml(p.nombre)} · ${p.stockActual} ${t("hoy.inStock")} · ${fmtMoney(p.precio)}</li>`
-        ).join("")}</ul>` : "";
+        <ul class="lista-alertas">${estrellas.map(p => {
+          const label = `<span><span aria-hidden="true" style="margin-right:8px;">⭐</span>${escHtml(p.nombre)} · ${p.stockActual} ${t("hoy.inStock")} · ${fmtMoney(p.precio)}</span>`;
+          const content = canOpenSold ? `<button type="button" data-boost-nombre="${escHtml(p.nombre)}" style="width:100%;min-height:44px;display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left;padding:0;border:0;background:transparent;color:inherit;font:inherit;cursor:pointer;">${label}<strong>${action}</strong></button>` : label;
+          return `<li class="amarillo" style="background:#FFFFFF;color:#0F1923;border:2px solid var(--sim-amarillo);">${content}</li>`;
+        }).join("")}</ul>` : "";
+      if (!cont.dataset.boostWired) {
+        cont.dataset.boostWired = "1";
+        cont.addEventListener("click", e => {
+          const button = e.target.closest("button[data-boost-nombre]");
+          const nav = document.querySelector('nav button[data-vista="escanear"]');
+          const search = document.getElementById("venderBuscarInput");
+          if (!button || !nav || nav.disabled || !nav.getClientRects().length || !search) return;
+          _venderCategoriaActiva = "";
+          search.value = button.dataset.boostNombre;
+          nav.click();
+          search.dispatchEvent(new Event("input", { bubbles: true }));
+        });
+      }
     }
   } catch (_) { /* sin estrellas: el bloque queda vacío */ }
 
@@ -3493,6 +3543,9 @@ function pedirCantidadStock(){
         <strong id="oc-cant-tit" style="display:block;font-size:18px;margin-bottom:12px;">${t("inv.qtyTitle")}</strong>
         <label style="display:block;font-size:15px;font-weight:700;margin-bottom:6px;" for="oc-cant-n">${t("inv.qtyLabel")}</label>
         <input id="oc-cant-n" type="number" inputmode="numeric" step="1" style="display:block;width:100%;padding:12px;border:2px solid #152840;border-radius:8px;font-size:18px;box-sizing:border-box;color:#152840;background:#FFFFFF;">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+          ${[1, 5, 10].map(n => `<button type="button" data-cant-atajo="${n}" style="min-height:44px;min-width:44px;border:2px solid #152840;border-radius:8px;background:#FFFFFF;color:#152840;font-weight:700;cursor:pointer;">+${n}</button>`).join("")}
+        </div>
         <div data-cant-err role="alert" style="display:none;margin-top:8px;color:#7C1024;font-weight:700;font-size:14px;"></div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;">
           <button data-cant-sumar style="flex:1;min-height:44px;padding:10px 14px;border:2px solid #152840;border-radius:8px;background:#FFFFFF;color:#152840;font-size:15px;font-weight:700;cursor:pointer;">${t("inv.qtyAdd")}</button>
@@ -3513,13 +3566,26 @@ function pedirCantidadStock(){
     setTimeout(() => { try { input.focus(); } catch (_) {} }, 0);
     const cerrar = (val) => {
       if (viewport) { viewport.removeEventListener("resize", ajustarViewport); viewport.removeEventListener("scroll", ajustarViewport); }
+      modal.onkeydown = null;
+      modal.onclick = null;
       modal.style.display = "none"; resolve(val);
     };
     const leer = (modo) => {
       const n = Number(input.value);
-      const valido = Number.isInteger(n) && (modo === "fijar" ? n >= 0 : n !== 0);
+      const valido = input.value.trim() !== "" && Number.isInteger(n) && (modo === "fijar" ? n >= 0 : n !== 0);
       if (!valido) { err.textContent = modo === "fijar" ? t("inv.qtyInvalidSet") : t("inv.qtyInvalidAdd"); err.style.display = "block"; return; }
       cerrar({ modo, n });
+    };
+    modal.querySelectorAll("[data-cant-atajo]").forEach(b => {
+      b.onclick = () => { input.value = b.dataset.cantAtajo; err.style.display = "none"; };
+    });
+    modal.onkeydown = ev => {
+      if (ev.isComposing || ev.defaultPrevented) return;
+      if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); cerrar(null); }
+      if (ev.key === "Enter" && !ev.repeat && ev.target === input) {
+        ev.preventDefault();
+        leer("sumar");
+      }
     };
     modal.querySelector("[data-cant-sumar]").onclick = () => leer("sumar");
     modal.querySelector("[data-cant-fijar]").onclick = () => leer("fijar");
@@ -3532,6 +3598,7 @@ function pedirMotivoAjuste(delta){
     const esMas = delta > 0;
     const opciones = esMas ? MOTIVOS_AJUSTE.mas : MOTIVOS_AJUSTE.menos;
     let modal = document.getElementById("oc-motivo-modal");
+    if (modal && modal.style.display === "flex") { resolve(null); return; }
     if (!modal){
       modal = document.createElement("div");
       modal.id = "oc-motivo-modal";
@@ -3555,14 +3622,20 @@ function pedirMotivoAjuste(delta){
         </div>
       </div>`;
     modal.style.display = "flex";
-    const cerrar = (val) => { modal.style.display = "none"; resolve(val); };
+    const onMotKey = (ev) => { if (ev.key === "Escape" && !ev.isComposing) { ev.preventDefault(); cerrar(null); } };
+    document.addEventListener("keydown", onMotKey, true);
+    const cerrar = (val) => { document.removeEventListener("keydown", onMotKey, true); modal.onclick = null; modal.style.display = "none"; resolve(val); };
     modal.querySelectorAll("[data-mot]").forEach(b => b.addEventListener("click", () => cerrar(b.dataset.mot)));
     modal.querySelector("[data-mot-cancel]").addEventListener("click", () => cerrar(null));
-    modal.addEventListener("click", (e) => { if (e.target === modal) cerrar(null); });
+    modal.onclick = (e) => { if (e.target === modal) cerrar(null); };
     const otroWrap = modal.querySelector("[data-mot-otrowrap]");
+    const otroTxt = modal.querySelector("[data-mot-otrotxt]");
+    if (otroTxt) otroTxt.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter" && !ev.isComposing) { ev.preventDefault(); modal.querySelector("[data-mot-otrook]").click(); }
+    });
     modal.querySelector("[data-mot-otro]").addEventListener("click", () => {
       otroWrap.style.display = "block";
-      const t = modal.querySelector("[data-mot-otrotxt]"); if (t) setTimeout(() => t.focus(), 60);
+      if (otroTxt) otroTxt.focus();
     });
     modal.querySelector("[data-mot-otrook]").addEventListener("click", () => {
       const t = modal.querySelector("[data-mot-otrotxt]");
@@ -4067,7 +4140,9 @@ async function abrirEdicionDesdeInventario(id){
 // --- VISTA ESCANEAR ---
 async function ejecutarEscaneo(){
   fichaTargetActual = "fichaResultado"; // el buscador siempre pinta en su propio panel
-  const codigo = document.getElementById("inputEscaner").value.trim();
+  const campo = document.getElementById("inputEscaner");
+  const codigo = campo.value.trim();
+  const focoAlEscanear = document.activeElement;
   const contenedor = document.getElementById("fichaResultado");
   if (!codigo){
     contenedor.innerHTML = "";
@@ -4100,6 +4175,9 @@ async function ejecutarEscaneo(){
   const p = await res.json();
   pintarFicha(p);
   sonarBeepExito();
+  if (document.activeElement === focoAlEscanear && campo.value.trim() === codigo && !modalEscaneoAbierto()) {
+    campo.select();
+  }
 }
 
 // --- Beep de confirmación (tronco de UX de escaneo) ---
@@ -4126,6 +4204,13 @@ function sonarBeepExito(){
 // "apuntar y escanear" sin tener que tocar la pantalla entre cada lectura.
 // Se cancela si el usuario está escribiendo en otro input (ej. el formulario
 // de "nuevo producto" que vive en esta misma vista) para no robarle el foco.
+function modalEscaneoAbierto() {
+  if (document.querySelector("dialog[open], #modalFicha.activo")) return true;
+  return ["oc-ventainfo-overlay", "oc-nuevo-cli-modal", "oc-showcli-modal", "oc-cantidad-modal", "oc-motivo-modal"].some(id => {
+    const modal = document.getElementById(id);
+    return modal && modal.style.display && modal.style.display !== "none";
+  });
+}
 let refocoTimer = null;
 document.getElementById("inputEscaner").addEventListener("blur", () => {
   clearTimeout(refocoTimer);
@@ -4133,7 +4218,7 @@ document.getElementById("inputEscaner").addEventListener("blur", () => {
     const vistaActiva = document.getElementById("vista-escanear");
     const activo = document.activeElement;
     const otroInputEnfocado = activo && activo !== document.body && activo.id !== "inputEscaner" && (activo.tagName === "INPUT" || activo.tagName === "SELECT" || activo.tagName === "TEXTAREA");
-    if (vistaActiva && vistaActiva.classList.contains("activa") && !otroInputEnfocado) {
+    if (vistaActiva && vistaActiva.classList.contains("activa") && !otroInputEnfocado && !modalEscaneoAbierto()) {
       document.getElementById("inputEscaner").focus();
     }
   }, 2000);
@@ -4178,6 +4263,29 @@ function ocLimpiarOtroFormProducto(destino) {
       if (b && b.querySelector("#np-nombre")) b.innerHTML = "";
     }
   } catch (_) {}
+}
+
+function activarTecladoProducto(contenedor, prefijo, guardarSelector){
+  const ficha = contenedor.querySelector(".ficha-producto");
+  if (!ficha) return;
+  const codigo = prefijo === "np" && ficha.querySelector("#np-barcode");
+  const campo = codigo && !codigo.value.trim() ? codigo : ficha.querySelector("#" + prefijo + "-nombre");
+  const guardar = ficha.querySelector(guardarSelector);
+  const cerrar = ficha.closest("#modalFicha")?.querySelector("#cerrarModalFicha");
+  ficha.addEventListener("keydown", ev => {
+    if (ev.isComposing || ev.defaultPrevented) return;
+    if (ev.key === "Escape" && cerrar) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      cerrar.click();
+    } else if (ev.key === "Enter" && !ev.repeat && guardar && !guardar.disabled &&
+        ev.target.matches('input[type="text"],input[type="number"]')) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      guardar.click();
+    }
+  });
+  campo?.focus({ preventScroll: true });
 }
 
 function mostrarFormNuevoProducto(codigoEscaneado){
@@ -4279,6 +4387,7 @@ function mostrarFormNuevoProducto(codigoEscaneado){
       if (_c) window.OCBorradores.enganchar(_c.closest(".ficha-producto"), "alta-producto", { msgId: "np-msg" });
     }
   } catch (_) {}
+  activarTecladoProducto(contenedor, "np", 'button[onclick^="crearProductoNuevo"]');
 }
 
 /* (JFC 2026-10-28) Anti doble toque: un solo alta a la vez y boton deshabilitado durante todo el flujo async
@@ -4476,6 +4585,7 @@ async function mostrarFormEditarProducto(id){
   });
   /* Comisionista (JFC 2026-08-27): poblar el dropdown y preseleccionar el del producto. */
   poblarSelectComisionistas("ed-comisionista", p.comisionistaId || null);
+  activarTecladoProducto(contenedor, "ed", 'button[onclick^="guardarEdicionProducto"]');
 }
 
 // Redimensiona la foto en el navegador (lado mayor 320px, JPEG 82%) a dataURL.
@@ -4711,6 +4821,7 @@ async function abrirAltaProducto(){
     }
   } catch (_) {}
   modal.classList.add("activo");
+  activarTecladoProducto(body, "np", 'button[onclick^="crearProductoNuevo"]');
 }
 
 document.getElementById("btnEscanear").addEventListener("click", ejecutarEscaneo);
@@ -4858,7 +4969,7 @@ async function venderUno(id){
    mano (REGLA 1b), traducido a inglés (friendly es la app en inglés), reusando
    los helpers propios de friendly (pintarFicha/mostrarToastAnular/cargarGridVender). */
 let _ventaInfoProductoCache = null;
-async function abrirPanelVentaInfo(id, esTicket){
+async function abrirPanelVentaInfo(id, esTicket, clienteElegido = ""){
   let p, clientes = [];
   try { p = await (await fetch(`${API}/productos/${id}`)).json(); }
   catch (err) { console.error("[abrirPanelVentaInfo]", err); await ocAlert("Could not reach the server."); return; }
@@ -4875,6 +4986,7 @@ async function abrirPanelVentaInfo(id, esTicket){
   const inp = 'style="width:100%;padding:8px;margin-top:4px;border:2px solid var(--azul-medio);border-radius:4px;"';
   const req = esTicket ? ' <span style="color:var(--rojo-ink,#a3392a);">*</span>' : '';
   const esBar = p.tipoProducto === "bar";
+  const esAtajos = window.OCI18n?.locale()?.startsWith("es");
   const vencido = !!(p.perecible && p.diasParaVencer < 0);
   const _servPorBotella = esBar ? Math.max(1, Math.round((Number(p.botellaMl) || 750) / (Number(p.servingMl) || 50))) : 0;
   /* TÍTULO DEL PANEL DE VENTA TRADUCIBLE EN VIVO (JFC 2026-09-22, cierra el
@@ -4988,8 +5100,14 @@ async function abrirPanelVentaInfo(id, esTicket){
           style="margin-left:6px;font-size:13px;font-weight:700;padding:4px 9px;border:2px solid var(--azul-medio,#2c4a68);border-radius:6px;background:transparent;color:var(--azul-medio,#2c4a68);cursor:pointer;">✎</button>
         <input id="vi-pagador" type="text" data-i18n-attr="placeholder:sale.phGroup" placeholder="${escHtml(t("sale.phGroup"))}" style="display:none;width:100%;padding:8px;margin-top:4px;border:2px solid var(--azul-medio);border-radius:4px;"></label>
       ${(!esBar && !esTicket) ? `
-      <label id="vi-cant-wrap" style="display:block;margin-top:10px;font-size:14px;"><span data-i18n="sale.lblQty">${escHtml(t("sale.lblQty"))}</span><br>
-        <input id="vi-cantidad" type="number" min="1" step="1" value="1" ${inp}></label>` : ""}
+      <div id="vi-cant-wrap" style="margin-top:10px;font-size:14px;">
+        <label for="vi-cantidad" data-i18n="sale.lblQty">${escHtml(t("sale.lblQty"))}</label>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <button type="button" data-vi-step="-1" aria-label="${esAtajos ? "Disminuir cantidad" : "Decrease quantity"}" style="min-width:44px;min-height:44px;color:#152840;background:#FFFFFF;border:2px solid #152840;border-radius:8px;">−</button>
+          <div style="flex:1;min-width:0;"><input id="vi-cantidad" type="number" inputmode="numeric" min="1" step="1" value="1" ${inp}></div>
+          <button type="button" data-vi-step="1" aria-label="${esAtajos ? "Aumentar cantidad" : "Increase quantity"}" style="min-width:44px;min-height:44px;color:#152840;background:#FFFFFF;border:2px solid #152840;border-radius:8px;">+</button>
+        </div>
+      </div>` : ""}
       <!-- Compacto (JFC 2026-09-08): Payment method + Cortesía + Fiado en UNA
            línea, sin estirar el modal hacia abajo. -->
       <div style="margin-top:10px;display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;">
@@ -5039,11 +5157,36 @@ async function abrirPanelVentaInfo(id, esTicket){
       <p id="vi-impuesto" style="display:none;font-size:15px;font-weight:700;margin:10px 0 0;color:#0F1923 !important;-webkit-text-fill-color:#0F1923 !important;"></p>
       <div id="vi-msg" role="status" aria-live="polite" style="font-size:14px;margin-top:10px;font-weight:700;"></div>
       <div class="acciones-rapidas" style="margin-top:12px;display:flex;gap:10px;flex-wrap:wrap;">
-        <button class="vender" onclick="confirmarVentaConInfo(${argHtml(p.id)}, ${esTicket ? "true" : "false"})" data-i18n="sale.btnConfirm" ${vencido ? "disabled" : ""}>${escHtml(t("sale.btnConfirm"))}</button>
+        <button type="button" id="vi-confirmar" class="vender" onclick="confirmarVentaConInfo(${argHtml(p.id)}, ${esTicket ? "true" : "false"})" ${vencido ? "disabled" : ""}><span data-i18n="sale.btnConfirm">${escHtml(t("sale.btnConfirm"))}</span><span id="vi-total"></span></button>
         <button onclick="cancelarPanelVentaInfo()" data-i18n="sale.btnCancel">${escHtml(t("sale.btnCancel"))}</button>
       </div>
     </div>`;
   overlay.style.display = "flex";
+  const cantidad = caja.querySelector("#vi-cantidad");
+  const confirmar = caja.querySelector("#vi-confirmar");
+  caja.querySelectorAll("[data-vi-step]").forEach(b => {
+    b.onclick = () => {
+      if (Number(b.dataset.viStep) > 0) cantidad.stepUp();
+      else cantidad.stepDown();
+      cantidad.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+  });
+  caja.onkeydown = ev => {
+    if (ev.isComposing || ev.defaultPrevented) return;
+    if (ev.key === "Escape") {
+      ev.preventDefault();
+      ev.stopPropagation();
+      cancelarPanelVentaInfo();
+    } else if (ev.key === "Enter" && !ev.repeat && !confirmar.disabled &&
+        ev.target.matches('input[type="text"],input[type="number"]') &&
+        !ev.target.id.startsWith("vi-newcli-")) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      confirmar.click();
+    }
+  };
+  caja.tabIndex = -1;
+  caja.focus({ preventScroll: true });
   const selCli = document.getElementById("vi-cliente");
   // JFC 2026-09-04: "+ New" abre un mini-form INLINE en la fila siguiente (sin
   // modal posterior). Al guardar, se crea el cliente, se agrega al select y
@@ -5126,12 +5269,12 @@ async function abrirPanelVentaInfo(id, esTicket){
       _pt.addEventListener("click", () => {
         const abrir = _pb.style.display === "none";
         _pb.style.display = abrir ? "block" : "none";
-        if (abrir) { if (!_pi.value) _pi.value = Number(precioEntradaElegido(p) ?? p.precio).toFixed(2); _pi.focus(); _pi.select(); }
+        if (abrir) { if (!_pi.value) { _pi.value = Number(precioEntradaElegido(p) ?? p.precio).toFixed(2); _pi.dispatchEvent(new Event("input", { bubbles: true })); } _pi.focus(); _pi.select(); }
       });
       const _casaBtn = document.getElementById("vi-precio-casa-btn");
-      if (_casaBtn) _casaBtn.addEventListener("click", () => { _pi.value = Number(p.precioCasa).toFixed(2); _pi.focus(); });
+      if (_casaBtn) _casaBtn.addEventListener("click", () => { _pi.value = Number(p.precioCasa).toFixed(2); _pi.dispatchEvent(new Event("input", { bubbles: true })); _pi.focus(); });
       const _listaBtn = document.getElementById("vi-precio-lista-btn");
-      if (_listaBtn) _listaBtn.addEventListener("click", () => { _pi.value = Number(p.precio).toFixed(2); _pi.focus(); });
+      if (_listaBtn) _listaBtn.addEventListener("click", () => { _pi.value = Number(p.precio).toFixed(2); _pi.dispatchEvent(new Event("input", { bubbles: true })); _pi.focus(); });
     }
   }
   // CORTESÍA / FIADO (JFC 2026-09-08). Cortesía = sin precio (el costo sí cuenta);
@@ -5186,7 +5329,12 @@ async function abrirPanelVentaInfo(id, esTicket){
     } catch (_) {}
   };
   selCli.addEventListener("change", avisarCredito);
-  avisarCredito();
+  if (clienteElegido && Array.from(selCli.options).some(o => o.value === clienteElegido)) {
+    selCli.value = clienteElegido;
+    selCli.dispatchEvent(new Event("change", { bubbles: true }));
+  } else {
+    avisarCredito();
+  }
   /* v361: impuesto de ESTA venta, con la configuración del cuaderno. Solo
      informa; el cálculo que se guarda lo hace el backend al confirmar. */
   let _viCfgImp = null;
@@ -5194,20 +5342,35 @@ async function abrirPanelVentaInfo(id, esTicket){
     const el2 = document.getElementById("vi-impuesto");
     if (!el2) return;
     const c = _viCfgImp;
-    if (!c || !c.activo || !(c.tasa > 0) || p.exentoImpuesto) { el2.style.display = "none"; return; }
-    const g = (id) => document.getElementById(id);
-    const cant = Math.max(1, Number((g("vi-servings") || g("vi-cantidad") || g("vi-personas") || {}).value) || 1); // v430: ticket = personas
+    const g = (id) => caja.querySelector("#" + id);
+    const cant = Math.max(1, Number((g("vi-servings") || cantidad || g("vi-personas") || {}).value) || 1); // v430: ticket = personas
     const ov = g("vi-precio-override");
-    const precio = (ov && ov.value !== "" && isFinite(Number(ov.value))) ? Number(ov.value) : Number(precioEntradaElegido(p) ?? p.precio) || 0;
-    const baseC = (g("vi-cortesia") && g("vi-cortesia").checked) ? 0 : Math.round(precio * cant * 100);
-    if (baseC <= 0) { el2.style.display = "none"; return; }
-    const montoC = c.modo === "agregado" ? Math.round(baseC * c.tasa / 100) : baseC - Math.round(baseC / (1 + c.tasa / 100));
+    const cortesia = !!g("vi-cortesia")?.checked;
+    const manual = ov && ov.value !== "" ? Number(ov.value) : null;
+    const precio = manual ?? Number(precioEntradaElegido(p) ?? (cantidad ? p.precioRebajado : null) ?? p.precio);
+    const precioCentavos = precio >= 0 && Number.isFinite(precio) ? Math.round(precio + "e2") : NaN;
+    const baseC = cortesia ? 0 : cantidad ? precioCentavos * cant : Math.round(precio * cant * 100);
+    const gravado = c && c.activo && c.tasa > 0 && !p.exentoImpuesto;
+    const montoC = !gravado ? 0 : c.modo === "agregado" ? Math.round(baseC * c.tasa / 100) : baseC - Math.round(baseC / (1 + c.tasa / 100));
+    const total = g("vi-total");
+    const totalCentavos = baseC + (gravado && c.modo === "agregado" ? montoC : 0);
+    if (total && cantidad) {
+      const entradasValidas = cantidad.value !== "" && cantidad.checkValidity() &&
+        (cortesia || !ov || ov.checkValidity());
+      total.textContent = !caja.querySelector("#vi-confirmar")?.disabled && entradasValidas && Number.isSafeInteger(totalCentavos) && (c || cortesia || p.exentoImpuesto)
+        ? " · " + fmtMoney(totalCentavos / 100) : "";
+    }
+    if (!gravado || !(baseC > 0)) { el2.style.display = "none"; return; }
     el2.textContent = c.modo === "agregado"
       ? t("sale.taxAdded").replace("{name}", c.nombre).replace("{rate}", c.tasa).replace("{tax}", fmtMoney(montoC / 100)).replace("{total}", fmtMoney((baseC + montoC) / 100))
       : t("sale.taxIncluded").replace("{name}", c.nombre).replace("{rate}", c.tasa).replace("{tax}", fmtMoney(montoC / 100));
     el2.style.display = "block";
   };
-  fetch(`${API}/config/impuesto`).then((r) => r.json()).then((c) => { _viCfgImp = c; pintarImpuestoVenta(); }).catch(() => {});
+  fetch(`${API}/config/impuesto`).then(r => r.ok ? r.json() : null).then(c => {
+    if (!c || !caja.contains(confirmar)) return;
+    _viCfgImp = c;
+    pintarImpuestoVenta();
+  }).catch(() => {});
   ["vi-cantidad", "vi-servings", "vi-precio-override", "vi-personas", "vi-modalidad"].forEach((id) => { const e3 = document.getElementById(id); if (e3) { e3.addEventListener("input", pintarImpuestoVenta); e3.addEventListener("change", pintarImpuestoVenta); } });
   const modalidad = document.getElementById("vi-modalidad");
   if (modalidad) modalidad.addEventListener("change", () => {
@@ -5216,8 +5379,9 @@ async function abrirPanelVentaInfo(id, esTicket){
     if (lealtad) lealtad.dataset.precio = precio ?? p.precio;
     if (selCli) selCli.dispatchEvent(new Event("change", { bubbles: true }));
   });
-  { const cc = document.getElementById("vi-cortesia"); if (cc) cc.addEventListener("change", pintarImpuestoVenta); }
+  { const cc = document.getElementById("vi-cortesia"); if (cc) cc.addEventListener("change", pintarImpuestoVenta); if (chkFia) chkFia.addEventListener("change", pintarImpuestoVenta); }
   _viPintarImpuesto = pintarImpuestoVenta;
+  pintarImpuestoVenta();
   if (esBar) {
     const sInp = document.getElementById("vi-servings");
     const bEl = document.getElementById("vi-botellas");
@@ -5246,7 +5410,7 @@ function cancelarPanelVentaInfo(){
   const overlay = document.getElementById("oc-ventainfo-overlay");
   if (overlay) overlay.style.display = "none";
   const caja = document.getElementById("oc-ventainfo-caja");
-  if (caja) caja.innerHTML = "";
+  if (caja) { caja.onkeydown = null; caja.innerHTML = ""; }
   _ventaInfoProductoCache = null;
   window._viRefrescarTextos = null; _viBarActualizar = null;
 }
@@ -6522,8 +6686,8 @@ async function registrarGasto(){
   const msg = document.getElementById("gastoMsg");
   const concepto = (conceptoEl.value || "").trim();
   const monto = Number(montoEl.value);
-  if (!concepto) { msg.style.color = "var(--rojo-ink,#a3392a)"; msg.textContent = "Enter a description for the expense."; return; }
-  if (!Number.isFinite(monto) || monto <= 0) { msg.style.color = "var(--rojo-ink,#a3392a)"; msg.textContent = "Enter a valid amount."; return; }
+  if (!concepto) { msg.style.color = "var(--rojo-ink,#a3392a)"; msg.textContent = "Enter a description for the expense."; conceptoEl.focus(); return; }
+  if (!Number.isFinite(monto) || monto <= 0) { msg.style.color = "var(--rojo-ink,#a3392a)"; msg.textContent = "Enter a valid amount."; montoEl.focus(); return; }
   const catEl = document.getElementById("gastoCategoria");
   const categoria = catEl ? catEl.value : "other";
   const facturaEl = document.getElementById("gastoFactura");
@@ -6546,9 +6710,25 @@ async function registrarGasto(){
   conceptoEl.value = ""; montoEl.value = ""; if (facturaEl) facturaEl.value = "";
   const fotoEl = document.getElementById("gastoFoto"); if (fotoEl) fotoEl.value = "";
   msg.style.color = "var(--sim-verde-dk,#1a6e3c)"; msg.textContent = "Expense recorded.";
+  if (document.getElementById("vista-gastos")?.contains(document.activeElement)) conceptoEl.focus();
+  clearTimeout(registrarGasto.aviso);
+  registrarGasto.aviso = setTimeout(() => {
+    if (msg.textContent === "Expense recorded.") msg.textContent = "";
+  }, 4000);
   cargarGastos();
   } finally { registrarGasto.enCurso = false; }
 }
+document.getElementById("gastoConcepto")?.addEventListener("keydown", event => {
+  if (event.key !== "Enter" || event.repeat || event.isComposing) return;
+  event.preventDefault();
+  document.getElementById("gastoMonto")?.focus();
+});
+document.getElementById("gastoMonto")?.addEventListener("keydown", event => {
+  if (event.key !== "Enter" || event.repeat || event.isComposing) return;
+  event.preventDefault();
+  registrarGasto();
+});
+
 function fechaGastoVisible(fecha){
  const zone=localStorage.getItem('f123_timezone') || Intl.DateTimeFormat().resolvedOptions().timeZone;
  const day=window.OCBusinessReadModel.day(fecha,zone);

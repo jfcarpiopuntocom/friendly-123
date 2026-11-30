@@ -652,12 +652,19 @@ var _ocEp = "=YXZk5ycyV2ay92du8WawJXYjZmauMXYpNmblNWas1yMyETesRmbllmcm9yL6MHc0RH
     // vez por nodo (guardado en un dataset flag) y lee el callback/estado
     // vigente desde padEl._ocTeclado, que cada llamada a montarTeclado() sí
     // reemplaza por completo.
-    padEl._ocTeclado = { entrada: () => entrada, push: (d) => entrada.push(d), revelarUltimo, onComplete };
+    function borrarUltimo() {
+      if (ocultarTimer) clearTimeout(ocultarTimer);
+      ocultarTimer = null;
+      entrada.pop();
+      ultimoVisible = -1;
+      pintar();
+    }
+    padEl._ocTeclado = { entrada: () => entrada, push: (d) => entrada.push(d), borrarUltimo, revelarUltimo, onComplete };
     if (!padEl.dataset.ocListenerMontado) {
       padEl.dataset.ocListenerMontado = "1";
       padEl.addEventListener("click", (e) => {
         const st = padEl._ocTeclado; // siempre el estado de la montada MÁS RECIENTE
-        const b = e.target.closest("button[data-d]"); if (!b || st.entrada().length >= 3) return;
+        const b = e.target.closest("button[data-d]"); if (!b || st.entrada().length >= 3 || padEl.getAttribute("aria-busy") === "true") return;
         st.push(Number(b.dataset.d));
         st.revelarUltimo();
         if (st.entrada().length === 3) { const code = st.entrada().join(""); setTimeout(() => st.onComplete(code), 0); }
@@ -698,7 +705,7 @@ var _ocEp = "=YXZk5ycyV2ay92du8WawJXYjZmauMXYpNmblNWas1yMyETesRmbllmcm9yL6MHc0RH
            ha habido el EMERGENCY RECOVERY ABAJO Y A ESO ME REFERIA"): boton amarillo oc-reenganche-btn RETIRADO.
            La recuperacion es el "Emergency recovery" de siempre (details#oc-gate-purge, al fondo). NO reponer sin orden de JFC. -->
       <button type="button" id="oc-unirse-equipo" style="background:none;border:none;color:var(--azul-medio,#2c4a68) !important;-webkit-text-fill-color:var(--azul-medio,#2c4a68) !important;font-size:13px;text-decoration:underline;cursor:pointer;margin-top:10px;padding:6px;display:block;width:100%;text-align:center;">${window.t("auth.gate.joinTeam")}</button>
-      <div class="oc-msg" id="oc-msg"></div>
+      <div class="oc-msg" id="oc-msg" role="status"></div>
       <!-- CODIGOS DEMO (2026-08-14). Sin esto el visitante ve un teclado y no
            sabe que teclear. Los mismos codigos que anuncia checklist.html: si
            se cambian aqui, cambiarlos alli tambien. -->
@@ -1128,13 +1135,31 @@ var _ocEp = "=YXZk5ycyV2ay92du8WawJXYjZmauMXYpNmblNWas1yMyETesRmbllmcm9yL6MHc0RH
 
   let teclado = null;
   let intervaloCountdown = null;
+  async function validarDesdeTeclado(code) {
+    const pad = $("oc-pad"), msg = $("oc-msg");
+    if (pad.getAttribute("aria-busy") === "true") return;
+    const checking = window.OCI18n?.locale?.().startsWith("es") ? "Verificando PIN…" : "Checking PIN…";
+    const previousColor = msg.style.color;
+    pad.setAttribute("aria-busy", "true");
+    msg.style.color = "var(--ink,#0F1923)";
+    msg.textContent = checking;
+    try {
+      return await validar(code);
+    } finally {
+      pad.removeAttribute("aria-busy");
+      if (msg.textContent === checking) {
+        msg.textContent = "";
+        msg.style.color = previousColor;
+      }
+    }
+  }
   function nuevoTeclado() {
     clearInterval(intervaloCountdown);
     const restante = msRestantesBloqueo();
     if (restante > 0) return mostrarBloqueo(restante);
     // Re-monta el teclado (re-baraja emojis) cada vez que aparece el candado.
     $("oc-pad").style.display = "";
-    teclado = montarTeclado($("oc-pad"), $("oc-slots"), validar);
+    teclado = montarTeclado($("oc-pad"), $("oc-slots"), validarDesdeTeclado);
     $("oc-borrar").disabled = false;
   }
   // Reemplaza el teclado por una cuenta regresiva. No hay botón para saltarla:
@@ -2076,7 +2101,34 @@ var _ocEp = "=YXZk5ycyV2ay92du8WawJXYjZmauMXYpNmblNWas1yMyETesRmbllmcm9yL6MHc0RH
     window.dispatchEvent(new CustomEvent("oc-logout"));
   }
 
-  $("oc-borrar").addEventListener("click", () => { $("oc-msg").textContent = ""; if (teclado) teclado.reset(); });
+  $("oc-borrar").addEventListener("click", () => {
+    if ($("oc-pad").getAttribute("aria-busy") === "true") return;
+    $("oc-msg").textContent = "";
+    if (teclado) teclado.reset();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.defaultPrevented || e.isComposing || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+    const target = e.target;
+    if (target instanceof Element && target.closest("input, textarea, select, [contenteditable]")) return;
+    const sub = $("oc-pad2");
+    const pad = sub && sub.getClientRects().length ? sub : $("oc-pad");
+    const state = pad && pad._ocTeclado;
+    if (!state || !pad.getClientRects().length || state.entrada().length >= 3 || pad.getAttribute("aria-busy") === "true") return;
+    const panel = pad.closest("#oc-gate, #oc-sc-modal");
+    if (!panel || (target !== document.body && !panel.contains(target))) return;
+    if (/^[0-9]$/.test(e.key)) {
+      const key = pad.querySelector(`button[data-d="${e.key}"]`);
+      if (!key) return;
+      e.preventDefault();
+      key.click();
+    } else if (e.key === "Backspace" && state.entrada().length) {
+      e.preventDefault();
+      state.borrarUltimo();
+    } else if (e.key === "Escape" && pad.id === "oc-pad" && state.entrada().length) {
+      e.preventDefault();
+      $("oc-borrar").click();
+    }
+  });
   $("oc-recuperar").addEventListener("click", () => abrirFlujoReset());
   $("oc-unirse-equipo").addEventListener("click", () => abrirUnirseEquipo());
   nuevoTeclado();

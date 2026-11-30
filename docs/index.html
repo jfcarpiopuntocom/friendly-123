@@ -253,42 +253,42 @@
 </header>
 
 <nav>
-  <button data-vista="hoy" class="activo">
+  <button type="button" data-vista="hoy" class="activo" aria-current="page">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"></circle><line x1="12" y1="2" x2="12" y2="5"></line><line x1="12" y1="19" x2="12" y2="22"></line><line x1="2" y1="12" x2="5" y2="12"></line><line x1="19" y1="12" x2="22" y2="12"></line><line x1="4.6" y1="4.6" x2="6.6" y2="6.6"></line><line x1="17.4" y1="17.4" x2="19.4" y2="19.4"></line><line x1="4.6" y1="19.4" x2="6.6" y2="17.4"></line><line x1="17.4" y1="6.6" x2="19.4" y2="4.6"></line></svg>
     <span data-i18n="nav.today">Today</span>
   </button>
-  <button data-vista="inventario">
+  <button type="button" data-vista="inventario">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="10" width="8" height="8"></rect><rect x="13" y="10" width="8" height="8"></rect><rect x="8" y="3" width="8" height="6"></rect></svg>
     <span data-i18n="nav.inventory">Inventory</span>
   </button>
-  <button data-vista="escanear">
+  <button type="button" data-vista="escanear">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="1" x2="12" y2="23"></line><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path></svg>
     <span data-i18n="nav.sell">Sold</span>
   </button>
   <!-- Panel de fotos de perchas con semaforo de meta (vista-perchas.js) -->
-  <button data-vista="perchas">
+  <button type="button" data-vista="perchas">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
     <span data-i18n="nav.shelves">Shelves</span>
   </button>
-  <button data-vista="clientes">
+  <button type="button" data-vista="clientes">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.4"></circle><path d="M2.8 20c0-3.4 2.8-5.6 6.2-5.6s6.2 2.2 6.2 5.6"></path><circle cx="17" cy="9" r="2.6"></circle><path d="M15.4 14.9c2.9 0 5.8 1.8 5.8 5.1"></path></svg>
     <span data-i18n="nav.customers">Customers</span>
   </button>
-  <button data-vista="comisiones">
+  <button type="button" data-vista="comisiones">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"></path><path d="m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"></path><path d="M7 21h10"></path><path d="M12 3v18"></path><path d="M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"></path></svg>
     <span data-i18n="nav.commissions">Commissions</span>
   </button>
   <!-- GASTOS (2026-08-27): registrar gastos individuales y ver gastos vs ingresos. -->
-  <button data-vista="gastos">
+  <button type="button" data-vista="gastos">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"></path><path d="M16 12h.01M3 9h18"></path></svg>
     <span data-i18n="nav.expenses">Expenses</span>
   </button>
   <!-- ETIQUETAS (JFC 2026-08-28): bajado en prioridad, tras Expenses y antes de Advanced. -->
-  <button data-vista="etiquetas">
+  <button type="button" data-vista="etiquetas">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11.2V5a1 1 0 0 1 1-1h6.2L21 14.8 13.8 22 3 11.2z"></path><circle cx="7.6" cy="7.6" r="1.3" fill="currentColor" stroke="none"></circle></svg>
     <span data-i18n="nav.labels">Labels</span>
   </button>
-  <button data-vista="avanzado">
+  <button type="button" data-vista="avanzado">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"></path></svg>
     <span data-i18n="nav.advanced">Advanced</span>
   </button>
@@ -364,7 +364,7 @@
     <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;">
       <h3 class="seccion" style="margin-top:0;flex:1;" data-i18n="inv.heading">My products</h3>
       <!-- Alta libre (+): SOLO dueno. Se revela en cargarInventario() segun rol. -->
-      <button id="btnAltaProducto" class="ir" style="display:none;padding:10px 16px;flex-shrink:0;" onclick="abrirAltaProducto()" data-i18n="inv.add">+ Add</button>
+      <button type="button" id="btnAltaProducto" class="ir" style="display:none;padding:10px 16px;flex-shrink:0;" onclick="abrirAltaProducto()" data-i18n="inv.add">+ Add</button>
     </div>
     <details style="margin:-4px 0 12px;font-size:14px;">
       <summary style="cursor:pointer;font-size:13px;font-family:var(--font-mono);color:var(--azul-medio,#2c4a68);font-weight:700;list-style:none;" data-i18n="how.toggle">How does it work? &#9656;</summary>
@@ -386,7 +386,7 @@
       <button data-estado="negro" data-i18n="filter.dormant">Dormant</button>
     </div>
     <div class="barra-busca-orden barra-media">
-    <input id="inputBuscarInventario" type="search" data-i18n-attr="placeholder:inv.searchPlaceholder" placeholder="Search by name, SKU or category…" style="width:100%;padding:10px 12px;margin-bottom:10px;border:2px solid var(--azul-medio,#2c4a68);border-radius:8px;font-size:15px;">
+    <input id="inputBuscarInventario" type="search" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="search" data-i18n-attr="placeholder:inv.searchPlaceholder" placeholder="Search by name, SKU or category…" style="width:100%;padding:10px 12px;margin-bottom:10px;border:2px solid var(--azul-medio,#2c4a68);border-radius:8px;font-size:16px;">
     <!-- Ordenar por columna (2026-07-29): mismo dato, otra vista — no reemplaza
          la busqueda de arriba, la complementa. Todos los roles la ven: el
          inventario es operativo, no dato personal de cliente. -->
@@ -446,11 +446,11 @@
                100. Se guarda un unico numero —lo que se lleva el asociado— y
                aparte como lo dice este negocio. -->
           <label style="font-size:13px;"><span data-i18n="common.takesPct">Associate takes %</span><br>
-            <input id="perchaComision" type="number" min="0" max="100" step="0.5" placeholder="e.g. 25" data-i18n-attr="placeholder:common.phCommission25" style="padding:8px;border:2px solid var(--azul-medio);border-radius:5px;width:110px;"></label>
+            <input id="perchaComision" type="number" inputmode="decimal" min="0" max="100" step="0.5" placeholder="e.g. 25" data-i18n-attr="placeholder:common.phCommission25" style="padding:8px;border:2px solid var(--azul-medio);border-radius:5px;width:110px;"></label>
           <label style="font-size:13px;"><span data-i18n="common.houseKeepsPct">House keeps %</span><br>
-            <input id="perchaCasa" type="number" min="0" max="100" step="0.5" placeholder="e.g. 75" style="padding:8px;border:2px solid var(--azul-medio);border-radius:5px;width:110px;"></label>
+            <input id="perchaCasa" type="number" inputmode="decimal" min="0" max="100" step="0.5" placeholder="e.g. 75" style="padding:8px;border:2px solid var(--azul-medio);border-radius:5px;width:110px;"></label>
           <label style="font-size:13px;"><span data-i18n="shelves.monthlyTarget">Monthly target $</span><br>
-            <input id="perchaMeta" type="number" min="0" placeholder="e.g. 300" data-i18n-attr="placeholder:common.phTarget300" style="padding:8px;border:2px solid var(--azul-medio);border-radius:5px;width:110px;"></label>
+            <input id="perchaMeta" type="number" inputmode="decimal" min="0" placeholder="e.g. 300" data-i18n-attr="placeholder:common.phTarget300" style="padding:8px;border:2px solid var(--azul-medio);border-radius:5px;width:110px;"></label>
           <!-- TRATOS MIXTOS (JFC 2026-08-19). El motor de reparto en
                mock-backend.js YA soportaba minimoGarantizado y contribFija
                (ver repartir(): el minimo levanta la comision cuando el % da
@@ -462,9 +462,9 @@
                Vacio = 0 = se comporta exactamente como antes: cero migracion,
                ningun trato existente cambia de valor. -->
           <label style="font-size:13px;"><span data-i18n="shelves.guaranteedMin">Guaranteed minimum $</span><br>
-            <input id="perchaMinimo" type="number" min="0" step="any" placeholder="optional" data-i18n-attr="placeholder:common.phOptional" style="padding:8px;border:2px solid var(--azul-medio);border-radius:5px;width:110px;"></label>
+            <input id="perchaMinimo" type="number" inputmode="decimal" min="0" step="any" placeholder="optional" data-i18n-attr="placeholder:common.phOptional" style="padding:8px;border:2px solid var(--azul-medio);border-radius:5px;width:110px;"></label>
           <label style="font-size:13px;"><span data-i18n="shelves.fixedContrib">Fixed contribution $</span><br>
-            <input id="perchaContrib" type="number" min="0" step="any" placeholder="optional" data-i18n-attr="placeholder:common.phOptional" style="padding:8px;border:2px solid var(--azul-medio);border-radius:5px;width:110px;"></label>
+            <input id="perchaContrib" type="number" inputmode="decimal" min="0" step="any" placeholder="optional" data-i18n-attr="placeholder:common.phOptional" style="padding:8px;border:2px solid var(--azul-medio);border-radius:5px;width:110px;"></label>
           <button id="perchaCrear" class="ir" style="padding:10px 16px;" data-i18n="shelves.addShelfBtn">+ Add shelf</button>
         </div>
         <p id="perchaMsg" role="status" aria-live="polite" style="font-size:14px;margin-top:8px;"></p>
@@ -505,13 +505,13 @@
          El id vista-escanear se conserva: lo referencian el autofoco del
          lector y el nav; solo cambia lo que el usuario ve. -->
     <h3 class="seccion" style="margin-top:0;" data-i18n="sold.heading">Sold</h3>
-    <p class="solo-pc" style="font-size:16px;color:var(--ink-soft);margin-top:0;" data-i18n="sold.intro">Open a product, review the sale details and confirm. Scroll down to pick a customer or record the day's close.</p>
+    <p class="solo-pc" style="font-size:16px;color:var(--ink-soft);margin-top:0;" data-i18n="sold.intro">Pick a customer (if any) above the product grid, open a product, review the sale details and confirm. Scroll down for the day's close.</p>
     <!-- ¿Cómo usar Vender? Guía colapsable para el operador. -->
     <details style="margin:-4px 0 12px;font-size:14px;">
       <summary style="cursor:pointer;font-size:13px;font-family:var(--font-mono);color:var(--azul-medio,#2c4a68);font-weight:700;list-style:none;" data-i18n="sold.howToggle">How does it work? ▸</summary>
       <div style="margin-top:8px;padding:10px 14px;background:var(--blanco-calido,#fbf5e8);border-radius:8px;border:1px solid var(--azul-suave,#dde5ec);">
         <p style="margin:0 0 6px;font-size:14px;color:var(--ink);" data-i18n="sold.step0">1. Search by name or filter by category, at the top.</p>
-        <p style="margin:0 0 6px;font-size:14px;color:var(--ink);" data-i18n="sold.step1">2. Pick the customer (if any) in the selector below.</p>
+        <p style="margin:0 0 6px;font-size:14px;color:var(--ink);" data-i18n="sold.step1">2. Pick the customer (if any) in the selector above the product grid.</p>
         <p style="margin:0 0 6px;font-size:14px;color:var(--ink);" data-i18n="sold.step2">3. Open the product, review quantity, price, customer and payment, then confirm.</p>
         <p style="margin:0 0 6px;font-size:14px;color:var(--ink);" data-i18n="sold.step3">4. A blue notice appears below: tap it within 5s if it was a mistake.</p>
         <p style="margin:0;font-size:14px;color:var(--ink);" data-i18n-html="sold.step4html">5. If you don't ring up live, use <strong>Day close</strong> at the end.</p>
@@ -523,14 +523,14 @@
          cliente ya elegido arriba. Ninguna reemplaza a la otra. -->
     <div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
       <button id="btnModoQuick" data-modo-venta="quick" style="font-size:14px;font-weight:700;padding:7px 14px;border-radius:20px;border:2px solid var(--azul-medio,#2c4a68);cursor:pointer;">⚡ Quick tap</button>
-      <button id="btnModoCarrito" data-modo-venta="carrito" style="font-size:14px;font-weight:700;padding:7px 14px;border-radius:20px;border:2px solid var(--azul-medio,#2c4a68);cursor:pointer;">🧺 Fill a basket</button>
+      <button id="btnModoCarrito" data-modo-venta="carrito" style="font-size:14px;font-weight:700;padding:7px 14px;border-radius:20px;border:2px solid var(--azul-medio,#2c4a68);cursor:pointer;">🧺 Fill a basket<span id="basketUnitCount"></span></button>
     </div>
     <!-- Buscador/filtro rapido ANTES del grid tactil (JFC 2026-07-30). Solo
          filtra los botones ya renderizados por cargarGridVender() - no
          toca esa logica ni el listener delegado de venta. -->
     <div id="venderBuscador" class="barra-media" style="margin-bottom:12px;">
-      <input id="venderBuscarInput" type="text" data-i18n-attr="placeholder:sold.searchPlaceholder" placeholder="Search by name or category..."
-        style="width:100%;box-sizing:border-box;padding:10px 12px;border:2px solid var(--azul-medio,#2c4a68);border-radius:6px;font-size:15px;margin-bottom:8px;">
+      <input id="venderBuscarInput" type="search" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="search" data-i18n-attr="placeholder:sold.searchPlaceholder" placeholder="Search by name or category..."
+        style="width:100%;box-sizing:border-box;padding:10px 12px;border:2px solid var(--azul-medio,#2c4a68);border-radius:6px;font-size:16px;margin-bottom:8px;">
       <div id="venderCategoriaChips" class="fila-deslizable" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
     </div>
     <!-- CLIENTE ARRIBA (2026-08-27, bloque 1e): el selector de cliente se elige
@@ -565,15 +565,15 @@
         <strong id="subtotalCarrito" style="font-size:20px;color:#0F1923;">$0.00</strong>
       </div>
       <div style="display:flex;gap:10px;margin-top:12px;">
-        <button id="btnVaciarCarrito" style="flex:0 0 auto;font-size:14px;padding:9px 14px;border-radius:8px;border:2px solid #C0392B;background:transparent;color:#C0392B !important;-webkit-text-fill-color:#C0392B !important;cursor:pointer;">Empty basket</button>
-        <button id="btnSellarVenta" style="flex:1;font-size:16px;font-weight:700;padding:9px 14px;border-radius:8px;border:2px solid #006B3C;background:#006B3C;color:#fff !important;-webkit-text-fill-color:#fff !important;cursor:pointer;">✓ Check out</button>
+        <button type="button" id="btnVaciarCarrito" style="flex:0 0 auto;font-size:14px;padding:9px 14px;border-radius:8px;border:2px solid #C0392B;background:transparent;color:#C0392B !important;-webkit-text-fill-color:#C0392B !important;cursor:pointer;">Empty basket</button>
+        <button type="button" id="btnSellarVenta" style="flex:1;font-size:16px;font-weight:700;padding:9px 14px;border-radius:8px;border:2px solid #006B3C;background:#006B3C;color:#fff !important;-webkit-text-fill-color:#fff !important;cursor:pointer;">✓ Check out</button>
       </div>
       <p id="carritoMsg" style="font-size:14px;font-weight:700;margin:8px 0 0;"></p>
     </div>
     <div class="panel-escaner tag-card">
       <h4 style="margin:0 0 6px;font-size:17px;" data-i18n="sold.scanHeading">Scan or search by code</h4>
       <p data-i18n="sold.scanIntro">Type or paste the barcode / SKU. (On a tablet with a camera, the reader connects right here.)</p>
-      <input id="inputEscaner" type="text" placeholder="e.g. 7501234567001 or MAR-RED-20" data-i18n-attr="placeholder:sold.scanPlaceholder" autocomplete="off">
+      <input id="inputEscaner" type="text" placeholder="e.g. 7501234567001 or MAR-RED-20" data-i18n-attr="placeholder:sold.scanPlaceholder" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="search">
       <br>
       <button class="ir" id="btnEscanear" data-i18n="sold.searchBtn">Search</button>
       <!-- EVENTO ACTIVO (JFC 2026-08-25): mismo patron que el selector de cliente.
@@ -723,7 +723,7 @@
     <summary class="ir" style="display:inline-flex;align-items:center;min-height:44px;padding:8px 16px;cursor:pointer;list-style:none;" data-i18n="cust.addBtn">+ Add customer</summary>
     <div class="tag-card" style="padding:14px;display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:8px;">
       <input id="cliNombre" type="text" placeholder="Customer name" data-i18n-attr="placeholder:cust.namePlaceholder" style="flex:2;min-width:160px;padding:10px;border:2px solid var(--azul-medio);border-radius:6px;">
-      <input id="cliTelefono" type="tel" placeholder="WhatsApp (optional)" data-i18n-attr="placeholder:cust.phonePlaceholder" style="flex:1;min-width:150px;padding:10px;border:2px solid var(--azul-medio);border-radius:6px;">
+      <input id="cliTelefono" type="tel" inputmode="tel" placeholder="WhatsApp (optional)" data-i18n-attr="placeholder:cust.phonePlaceholder" style="flex:1;min-width:150px;padding:10px;border:2px solid var(--azul-medio);border-radius:6px;">
       <label style="font-size:14px;display:flex;align-items:center;gap:6px;"><input id="cliCuenca" type="checkbox"><span data-i18n="cust.cuenca">Lives in Cuenca</span></label>
       <select id="cliGenero" aria-label="Gender" data-i18n-attr="aria-label:cust.gender" style="padding:10px;border:2px solid var(--azul-medio);border-radius:6px;"><option value="unknown" data-i18n="cust.genderUnknown">Gender: unknown</option><option value="male" data-i18n="cust.genderMale">Male</option><option value="female" data-i18n="cust.genderFemale">Female</option></select>
       <select id="cliEdad" aria-label="Age range" data-i18n-attr="aria-label:cust.ageRange" style="padding:10px;border:2px solid var(--azul-medio);border-radius:6px;"></select>
@@ -800,7 +800,7 @@
     <div class="panel-escaner tag-card" style="text-align:left;">
       <p style="margin:0 0 8px;font-size:14px;font-weight:700;" data-i18n="exp.record">Record an expense</p>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-        <input id="gastoConcepto" type="text" placeholder="What was it? (e.g. rent, supplies, transport)" style="flex:2;min-width:160px;padding:9px;border:2px solid var(--azul-medio);border-radius:4px;font-size:15px;">
+        <input id="gastoConcepto" type="text" autocapitalize="sentences" enterkeyhint="next" placeholder="What was it? (e.g. rent, supplies, transport)" style="flex:2;min-width:160px;padding:9px;border:2px solid var(--azul-medio);border-radius:4px;font-size:16px;">
         <select id="gastoCategoria" title="Category" style="flex:1;min-width:130px;padding:9px;border:2px solid var(--azul-medio);border-radius:4px;font-size:15px;">
           <option value="rent" data-i18n="exp.cat.rent">Rent</option>
           <option value="utilities" data-i18n="exp.cat.utilities">Utilities</option>
@@ -813,7 +813,7 @@
           <option value="maintenance" data-i18n="exp.cat.maintenance">Maintenance / repairs</option>
           <option value="other" selected data-i18n="exp.cat.other">Other</option>
         </select>
-        <input id="gastoMonto" type="number" min="0" step="any" placeholder="Amount" style="flex:1;min-width:100px;padding:9px;border:2px solid var(--azul-medio);border-radius:4px;font-size:15px;">
+        <input id="gastoMonto" type="number" inputmode="decimal" enterkeyhint="done" min="0" step="any" placeholder="Amount" style="flex:1;min-width:100px;padding:9px;border:2px solid var(--azul-medio);border-radius:4px;font-size:16px;">
         <input id="gastoFecha" type="date" style="flex:1;min-width:130px;padding:8px;border:2px solid var(--azul-medio);border-radius:4px;font-size:15px;">
         <!-- JFC 2026-09-08: nº de factura/invoice del proveedor externo, para control tributario básico. Opcional. -->
         <label><span data-i18n="exp.paymentMethod">Payment method</span>
@@ -884,7 +884,7 @@
         <label style="font-size:14px;font-weight:700;"><span data-i18n="adv.pickLocation">Pick a location to edit its expenses:</span><br>
           <select id="gastosUbicSelector" style="margin-top:6px;padding:8px;border:2px solid var(--rust);border-radius:5px;"></select></label>
       </div>
-      <input id="inputGastosMensuales" type="number" min="0" step="any" placeholder="e.g. 350.00" data-i18n-attr="placeholder:adv.expensesPlaceholder" style="text-align:left; max-width:220px;">
+      <input id="inputGastosMensuales" type="number" inputmode="decimal" enterkeyhint="done" min="0" step="any" placeholder="e.g. 350.00" data-i18n-attr="placeholder:adv.expensesPlaceholder" style="text-align:left; max-width:220px;">
       <br>
       <button class="ir" id="btnGuardarGastos" data-i18n="adv.save">Save</button>
       <p id="msgGastos" style="font-size:14px; margin-top:10px;"></p>
@@ -919,7 +919,7 @@
 <!-- MODAL ETIQUETA -->
 <div class="modal-fondo" id="modalEtiqueta">
   <div class="etiqueta-imprimible tag-card" id="contenidoEtiqueta">
-    <button class="cerrar" id="cerrarModal">✕</button>
+    <button type="button" class="cerrar" id="cerrarModal" aria-label="Close" title="Close" data-i18n-attr="aria-label:common.close,title:common.close">✕</button>
   </div>
   <!-- Botones de acción fuera de la etiqueta imprimible: no aparecen en el preview ni en papel -->
   <div id="oc-etiqueta-acciones" class="no-print" style="margin-top:12px;text-align:center;"></div>
@@ -929,7 +929,7 @@
      Inventario abre AQUÍ su editor, sin saltar a Vender. -->
 <div class="modal-fondo" id="modalFicha">
   <div class="tag-card" style="max-width:560px;width:94%;max-height:86vh;overflow-y:auto;position:relative;padding:18px;background:var(--blanco-calido,#F8F9FB);border-radius:12px;">
-    <button class="cerrar" id="cerrarModalFicha" style="position:absolute;top:8px;right:10px;">✕</button>
+    <button type="button" class="cerrar" id="cerrarModalFicha" aria-label="Close" title="Close" data-i18n-attr="aria-label:common.close,title:common.close" style="position:absolute;top:8px;right:10px;">✕</button>
     <div id="fichaModalBody" style="margin-top:14px;"></div>
   </div>
 </div>

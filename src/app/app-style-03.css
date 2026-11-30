@@ -33,4 +33,4 @@
   #eod-modal .btn-p{background:var(--rust-boton,#C0472B);color:#fff;}
   #eod-modal .btn-p:hover{background:#C05000;}
   #eod-modal .btn-o{background:#fff;border-color:#e5e7eb;color:#0F1923;}
-  #eod-msg{font-size:13px;color:#6b7280;margin-top:10px;min-height:16px;}
+  #eod-msg{font-size:13px;color:#1E293B;font-weight:600;margin-top:10px;min-height:16px;}
