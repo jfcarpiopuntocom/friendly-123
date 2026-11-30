@@ -349,3 +349,75 @@ for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]]){
   });
  }
 }
+
+
+for (const [name, engine] of [['Chromium', chromium], ['WebKit', webkit]]) {
+  test('L21 product creation survives reopening from scanned code and inventory (' + name + ')', async () => {
+    const web = await engine.launch({ headless: true, timeout: 12000 });
+    try {
+      const ctx = await context(web);
+      const { page } = await seed(ctx);
+      page.setDefaultTimeout(4500);
+      await ownerLogin(page, 'L21 initial owner (' + name + ')');
+      const ready = async (tab) => {
+        await tab.waitForFunction(() => window.__ocPostPinListo === true && typeof window.abrirAltaProducto === 'function', {}, { timeout: 5000 });
+        const welcome = tab.locator('#am-welcome.abierto');
+        if (await welcome.isVisible()) {
+          await tab.locator('#am-welcome-ok').click();
+          await welcome.waitFor({ state: 'hidden' });
+        }
+      };
+      await ready(page);
+
+      const scanned = 'L21-SCAN-001', manual = 'L21-MANUAL-002';
+      await page.locator('button[data-vista="escanear"]').click();
+      await page.locator('#inputEscaner').fill(scanned);
+      await page.locator('#btnEscanear').click();
+      const inline = page.locator('#fichaResultado');
+      await inline.locator('button[onclick^="mostrarFormNuevoProducto"]').click();
+      await inline.getByText('Code: ' + scanned, { exact: true }).waitFor();
+      assert.equal(await inline.locator('#np-barcode').count(), 0);
+      await inline.locator('#np-tipo-producto').selectOption('ticket');
+      await inline.locator('#np-fecha-evento').fill('2099-05-14');
+      await inline.locator('#np-nombre').fill('Synthetic L21 scanned ticket');
+      await inline.locator('#np-precio').fill('12.50');
+      await inline.locator('#np-costo').fill('3.25');
+      await inline.locator('#np-stock').fill('4');
+      await inline.locator('button[onclick^="crearProductoNuevo"]').click();
+      await inline.locator('#np-nombre').waitFor({ state: 'detached' });
+
+      await page.locator('button[data-vista="inventario"]').click();
+      await page.locator('#btnAltaProducto').click();
+      const modal = page.locator('#fichaModalBody');
+      assert.equal(await modal.locator('#np-barcode').inputValue(), '');
+      await modal.locator('#np-barcode').fill(manual);
+      await modal.locator('#np-nombre').fill('Synthetic L21 manual product');
+      await modal.locator('#np-precio').fill('9.75');
+      await modal.locator('#np-costo').fill('2.50');
+      await modal.locator('#np-stock').fill('7');
+      await modal.locator('#np-perecible').check();
+      await modal.locator('#np-fecha').fill('2099-06-01');
+      await modal.locator('#np-exento').check();
+      await modal.locator('button[onclick^="crearProductoNuevo"]').click();
+      await modal.locator('#np-nombre').waitFor({ state: 'detached' });
+
+      await page.close();
+      const reopened = await ctx.newPage();
+      reopened.setDefaultTimeout(4500);
+      await reopened.goto(ORIGIN + '/index.html', { waitUntil: 'load' });
+      await ownerLogin(reopened, 'L21 reopened owner (' + name + ')');
+      await ready(reopened);
+      const backup = await api(reopened, '/api/respaldo/exportar');
+      const products = backup.productos.filter(p => p.barcode === scanned || p.barcode === manual);
+      assert.equal(products.length, 2);
+      const ticket = products.find(p => p.barcode === scanned);
+      const regular = products.find(p => p.barcode === manual);
+      assert.deepEqual([ticket.nombre, ticket.precio, ticket.costo, ticket.stockActual, ticket.tipoProducto, ticket.fechaEvento],
+        ['Synthetic L21 scanned ticket', 12.5, 3.25, 4, 'ticket', '2099-05-14']);
+      assert.deepEqual([regular.nombre, regular.precio, regular.costo, regular.stockActual, regular.fechaCaducidad, regular.exentoImpuesto],
+        ['Synthetic L21 manual product', 9.75, 2.5, 7, '2099-06-01', true]);
+    } finally {
+      await web.close();
+    }
+  });
+}
