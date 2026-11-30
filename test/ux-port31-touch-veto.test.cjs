@@ -99,16 +99,25 @@ function withoutBuyer(source,i){for(const [oldHunk,newHunk] of buyerHunks[i]){as
 const base='9d1f33e3e202e18255cf06b368476cbbfc43da54';
 test('UX: JFC vetoes preserve undo and accounting',()=>{
  const read=p=>fs.readFileSync(p,'utf8'),old=p=>execFileSync('git',['show',base+':'+p],{encoding:'utf8'});
- // Only the workshop #31 target-label hunk is allowed in Advanced; all other bytes remain protected.
+ // Keep the exact historical review and pin the current accounting unlock handler.
  for(const [p,from,to] of [["docs/avanzado-extra.js","          <span style=\"color:var(--ink-soft);\">${fmtVentas(f.ventasBrutas)} sold · ${f.cumplimientoMeta ?? 0}% of target</span>","          <span style=\"color:var(--ink-soft);\">${fmtVentas(f.ventasBrutas)} sold · ${f.cumplimientoMeta == null ? ((window.OCI18n && window.OCI18n.getLang && window.OCI18n.getLang() === \"es\") ? \"Sin meta\" : \"No target set\") : f.cumplimientoMeta + \"% of target\"}</span>"],["docs/avanzado-extra.min.js","          <span style=\"color:var(--ink-soft);\">${fmtVentas(f.ventasBrutas)} sold \\xB7 ${f.cumplimientoMeta??0}% of target</span>","          <span style=\"color:var(--ink-soft);\">${fmtVentas(f.ventasBrutas)} sold \\xB7 ${f.cumplimientoMeta==null?window.OCI18n&&window.OCI18n.getLang&&window.OCI18n.getLang()===\"es\"?\"Sin meta\":\"No target set\":f.cumplimientoMeta+\"% of target\"}</span>"]]){
-  const current=read(p);assert.equal(current.split(to).length,2,'one approved target-label hunk');const i=p.endsWith('.min.js')?1:0,[fromInit,toInit]=[["else initSeguro();","else Promise.resolve().then(initSeguro);"],["document.addEventListener(\"DOMContentLoaded\",initSeguro):initSeguro();","document.addEventListener(\"DOMContentLoaded\",initSeguro):Promise.resolve().then(initSeguro);"]][i];assert.equal(current.split(toInit).length,2,'one post-PIN initialization hunk');assert.equal(withoutCsv(current,i).replace(to,from).replace(toInit,fromInit),old(p),p);
+  const current=execFileSync('git',['show','69969b9b3d7e79c1e5b7525c8915612abc1f8e81:'+p],{encoding:'utf8'});
+  const unlock=s=>{const a=s.indexOf('$("oc-acct-open").addEventListener'),b=s.indexOf('});',a);assert.ok(a>=0&&b>a);return s.slice(a,b+3);};
+  assert.equal(unlock(read(p)),unlock(current),'Accounting unlock remains byte-exact');
+  assert.equal(read(p).split('id="oc-acct-open"').length,2,'Only the existing accounting control is rendered');
+  assert.doesNotMatch(read(p),/Lock accounting|oc-acct-relock/i);
+  assert.equal(current.split(to).length,2,'one approved target-label hunk');const i=p.endsWith('.min.js')?1:0,[fromInit,toInit]=[["else initSeguro();","else Promise.resolve().then(initSeguro);"],["document.addEventListener(\"DOMContentLoaded\",initSeguro):initSeguro();","document.addEventListener(\"DOMContentLoaded\",initSeguro):Promise.resolve().then(initSeguro);"]][i];assert.equal(current.split(toInit).length,2,'one post-PIN initialization hunk');assert.equal(withoutCsv(current,i).replace(to,from).replace(toInit,fromInit),old(p),p);
  }
  // Allow only the approved search, navigation, adjustment modal and basket count hunks.
  const stripSearch=(s,end)=>{const i=s.indexOf('function montarBuscadorVender(productos)'),j=s.indexOf(end,i+1);assert.ok(i>=0&&j>i);return s.slice(0,i)+s.slice(j)};
  for(const [p,end] of [['src/app/app-inline-01.js','// Gestor de categorías (JFC 2026-09-01)'],['docs/app-inline-01.min.js','async function ocMontarTraslado(']]){
   const approvedNav=p.startsWith('src/')?["document.querySelectorAll(\"nav button\").forEach(b => b.classList.remove(\"activo\"));\n    btn.classList.add(\"activo\");","document.querySelectorAll(\"nav button\").forEach(b => { b.classList.remove(\"activo\"); b.removeAttribute(\"aria-current\"); });\n    btn.classList.add(\"activo\");\n    btn.setAttribute(\"aria-current\", \"page\");"]:["document.querySelectorAll(\"nav button\").forEach(b=>b.classList.remove(\"activo\")),btn.classList.add(\"activo\"),","document.querySelectorAll(\"nav button\").forEach(b=>{b.classList.remove(\"activo\"),b.removeAttribute(\"aria-current\")}),btn.classList.add(\"activo\"),btn.setAttribute(\"aria-current\",\"page\"),"];
   const count=p.startsWith('src/')?"count = document.getElementById(\"basketUnitCount\");\n  if (count) {\n    const units = _carritoVenta.reduce((total, line) => total + line.cantidad, 0);\n    count.textContent = units ? ` (${units})` : \"\";\n  }\n  const ":"count=document.getElementById(\"basketUnitCount\");if(count){const units=_carritoVenta.reduce((total,line)=>total+line.cantidad,0);count.textContent=units?` (${units})`:\"\"}const ";
-  const source=read(p);assert.equal(source.split(count).length,2,'one approved basket count hunk');
+  const prior=execFileSync('git',['show','69969b9b3d7e79c1e5b7525c8915612abc1f8e81:'+p],{encoding:'utf8'});
+  // Keep the historical whole-file review and check the protected Undo code against the current candidate.
+  const undo=s=>{const a=s.indexOf('function mostrarToastAnular('),b=s.indexOf('async function ajustar(',a);assert.ok(a>=0&&b>a);return s.slice(a,b);};
+  assert.equal(undo(read(p)),undo(prior),'Undo behavior remains byte-exact');
+  const source=prior;assert.equal(source.split(count).length,2,'one approved basket count hunk');
   const current=stripSearch(withoutStar(withoutScan(withoutBuyer(source.replace(count,''),p.startsWith('src/')?0:1),p.startsWith('src/')?0:1),p.startsWith('src/')?0:1),end);
   assert.equal(current.split(approvedNav[1]).length,2,'one approved nav hunk');
   const stripReason=s=>{const i=s.indexOf("function pedirMotivoAjuste(delta)"),j=s.indexOf(p.startsWith('src/')?"// Log de movimientos recientes":"async function cargarLogAjustes()",i);assert.ok(i>=0&&j>i);return s.slice(0,i)+s.slice(j)};

@@ -409,7 +409,7 @@
       let dotBg, dotBorder, dotGlow, txtColor, etiqueta;
       if (e === "pendiente") {
         dotBg = "#FFFFFF"; dotBorder = "#14181C"; dotGlow = "none";
-        txtColor = "#FFFFFF"; etiqueta = _miniT("sync.mini.pending", "Sync pending");
+        txtColor = problema ? "#FFFFFF" : "#152840"; etiqueta = _miniT("sync.mini.pending", "Sync pending");
       } else if (e === "conectado") {
         dotBg = "#ffffff"; dotBorder = "#7f93a4"; dotGlow = "0 0 5px 1px rgba(255,255,255,.95), 0 0 0 2px rgba(127,147,164,.30)";
         txtColor = "#0F1923"; etiqueta = _miniT("sync.mini.synced", "Synchronized");
@@ -432,8 +432,8 @@
       mini.setAttribute("aria-label", etiqueta);
       mini.style.color = txtColor;
       mini.classList.remove("sync-on", "sync-off", "sync-mid");
-      mini.classList.add(e === "conectado" ? "sync-on" : ((e === "conectando" || e === "reconectando") && !problema) ? "sync-mid" : "sync-off");
-      try { mini.title = _miniT("sync.mini.legend", "Sync status — black: offline · white: up to date"); } catch (_) {}
+      mini.classList.add(e === "conectado" ? "sync-on" : ((e === "pendiente" || e === "conectando" || e === "reconectando") && !problema) ? "sync-mid" : "sync-off");
+      try { mini.title = etiqueta + " · " + _miniT("sync.mini.legend", "Sync status — black: offline · white: up to date"); } catch (_) {}
     } catch (_) {}
   }
   pintarMini();

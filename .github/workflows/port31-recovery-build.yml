@@ -1,0 +1,46 @@
+name: Temporary port31 recovered source build (isolated, no deploy)
+on:
+  push:
+    branches: [release/recovery-port31-v939-20261129]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.62.1-noble
+    defaults:
+      run:
+        shell: bash -e {0}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Canonical assets and immutable manifest
+        run: |
+          set -euo pipefail
+          test "$(git branch --show-current)" = "release/recovery-port31-v939-20261129"
+          node scripts/build-app-entry.cjs
+          node scripts/build-dashboard-entry.cjs
+          node scripts/gen-manifest.js
+          node scripts/build-app-entry.cjs --check
+          node scripts/build-dashboard-entry.cjs --check
+          node .claude/check-inline.cjs docs/index.html
+          bash check-sw.sh
+          git diff --check
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -u -- docs/
+          git diff --cached --quiet || git commit -m "build: seal recovered v939 with canonical assets"
+          node scripts/release-control.cjs validate origin/master
+          git push origin HEAD:refs/heads/release/recovery-port31-v939-20261129
+      - name: Focused recovered graft tests
+        run: |
+          node --require ./test/helpers/sin-red-produccion.cjs --test --test-concurrency=2 --test-timeout=120000 test/ux-port31-*.test.cjs
