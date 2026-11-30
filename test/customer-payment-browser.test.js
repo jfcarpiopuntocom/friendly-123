@@ -34,6 +34,7 @@ for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]])for(const l
      }
      return result;
     };
+    AMG.PlanPagos={...AMG.PlanPagos,estadoDelPlan:async()=>({hayPlan:true,diferencia:0,montoCuota:5})};
     abonarCliente(c.id,'Synthetic <em>payment</em> & fixture');return c.id;
    },lang);
    const title=page.locator('#pp-modal-abono h3');
@@ -46,6 +47,16 @@ for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]])for(const l
    const partial=chips.filter({hasText:'Partial purchase'});
    const first=chips.filter({hasText:'First purchase'});
    await partial.waitFor({state:'visible'});
+   const amounts=page.locator('#pp-ab-atajos button');
+   await amounts.last().waitFor({state:'visible'});
+   const labels=await amounts.allTextContents();
+   assert.match(labels[0],lang==='es'?/Pagar todo.*15[.,]00/:/Pay full.*15[.,]00/);
+   assert.match(labels[1],lang==='es'?/1 cuota.*5[.,]00/:/1 installment.*5[.,]00/);
+   assert.ok((await amounts.last().boundingBox()).height>=44);
+   await amounts.first().click();assert.equal(await amount.inputValue(),'15.00');
+   await amounts.last().click();assert.equal(await amount.inputValue(),'5.00');
+   assert.equal(await page.evaluate(()=>window.__paymentBody),undefined);
+   await amount.fill('');
    assert.deepEqual(await chips.evaluateAll(items=>items.map(el=>el.dataset.k)),['cargo:partial','cargo:one','cargo:two']);
    await partial.click();
    assert.equal(await amount.inputValue(),'4.25');

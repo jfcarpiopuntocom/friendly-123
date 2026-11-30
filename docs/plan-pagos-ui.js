@@ -52,8 +52,9 @@
     "#pp-ab-consumos .pp-chip.pp-chip-on{background:#19354B !important;color:#FFFFFF !important;-webkit-text-fill-color:#FFFFFF !important;}" +
     ".pp-prox{display:block;font-size:14px;color:#2C3E50 !important;-webkit-text-fill-color:#2C3E50 !important;margin-top:6px;}" +
     "#pp-filtro{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px;}" +
-    "#pp-filtro button,#pp-filtro-reset{min-height:44px;padding:10px 16px;border:2px solid #E2E8ED;border-radius:10px;background:#FFFFFF;" +
+    "#pp-filtro button,#pp-filtro-reset,#pp-ab-atajos button{min-height:44px;padding:10px 16px;border:2px solid #E2E8ED;border-radius:10px;background:#FFFFFF;" +
       "font-size:14px;font-weight:700;color:#2C3E50 !important;-webkit-text-fill-color:#2C3E50 !important;cursor:pointer;}" +
+    "#pp-ab-atajos:not(:empty){display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px;}" +
     "#pp-filtro button.on{background:#0F1923;border-color:#0F1923;color:#FFFFFF !important;-webkit-text-fill-color:#FFFFFF !important;}" +
     ".pp-modal{position:fixed;inset:0;z-index:9998;background:rgba(15,25,35,.82);display:flex;align-items:center;" +
       "justify-content:center;padding:20px;overflow-y:auto;}" +
@@ -200,7 +201,13 @@
     $("pp-desde").value = new Date(hoy.getTime() - hoy.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 
     function cerrar() { try { m.remove(); } catch (_) {} document.removeEventListener("keydown", onKey, true); }
-    function onKey(ev) { if (ev.key === "Escape" || ev.key === "Esc") { ev.stopPropagation(); cerrar(); } }
+    function onKey(ev) {
+      if (ev.key === "Escape" || ev.key === "Esc") { ev.stopPropagation(); cerrar(); }
+      if (ev.key !== "Enter" || ev.isComposing ||
+          (ev.target !== $("pp-monto") && ev.target !== $("pp-motivo"))) return;
+      ev.preventDefault();
+      if (!ev.repeat) $("pp-ok").click();
+    }
     document.addEventListener("keydown", onKey, true);
     m.addEventListener("click", function (ev) { if (ev.target === m) cerrar(); });
     $("pp-cancel").addEventListener("click", cerrar);
@@ -222,15 +229,17 @@
       if (this.checked) resumir();
     });
 
-    var planYaRegistrado = false; /* true cuando el cargo ya se asento pero el plan fallo */
     $("pp-ok").addEventListener("click", function (ev) {
       var btn = ev.currentTarget;
-      if (btn.disabled || planYaRegistrado) return;
-      btn.disabled = true;
-      setTimeout(function () { btn.disabled = planYaRegistrado; }, 1000);
+      if (btn.disabled) return;
       var msg = $("pp-msg");
       var monto = Number($("pp-monto").value);
-      if (!(monto > 0)) { msg.style.color = "#B0183E"; msg.textContent = "The amount must be greater than zero."; return; }
+      if (!(monto > 0)) {
+        msg.style.color = "#B0183E";
+        msg.textContent = "The amount must be greater than zero.";
+        $("pp-monto").focus();
+        return;
+      }
       var conPlan = $("pp-conplan").checked;
       var motivo = $("pp-motivo").value || "";
 
@@ -244,23 +253,30 @@
         if (!(nCuotas >= 1)) {
           msg.style.color = "#B0183E";
           msg.textContent = "Enter how many payments, at least one.";
+          $("pp-cuotas").focus();
           return;
         }
         fechaPlan = new Date(($("pp-desde").value || "") + "T00:00:00");
         if (isNaN(fechaPlan.getTime())) {
           msg.style.color = "#B0183E";
           msg.textContent = "Pick the date of the first payment.";
+          $("pp-desde").focus();
           return;
         }
       }
 
       /* El cargo va PRIMERO y el plan despues, a proposito: si el plan falla,
          la deuda igual quedo registrada. Al reves se perderia el dinero. */
+      btn.disabled = true;
+      var cargoConfirmado = false;
       fetch(API + "/clientes/" + clienteId + "/fiar", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ monto: monto, motivo: motivo })
-      }).then(function (r) { return r.json(); }).then(function (r) {
-        if (r && r.error) throw new Error(r.error);
+      }).then(async function (res) {
+        var r = await res.json();
+        if (!res.ok || (r && r.error)) throw new Error(r && r.error || "Credit response unavailable");
+        cargoConfirmado = true;
+      }).then(function () {
         if (!conPlan) return null;
         return global.AMG.PlanPagos.crearPlan(clienteId, {
           montoTotal: monto,
@@ -275,17 +291,16 @@
         if (global.pintarSaldoCartera) global.pintarSaldoCartera(clienteId);
         refrescarHoy();
       }).catch(function (e) {
-        /* If we got here after the charge already went through, retrying would
-           record the credit twice. Close the modal and tell the whole truth. */
-        /* v736 (JFC 2026-11-11): ya NO es un alert nativo bloqueante. El MISMO texto va en la
-           linea #pp-msg del propio modal. El modal queda abierto y "Record" bloqueado
-           (planYaRegistrado) para que nadie fie dos veces; "Cancel" lo cierra. */
-        planYaRegistrado = true;
+        // A failed response may follow a committed credit. Keep Record locked and let Cancel close.
         if (global.pintarSaldoCartera) global.pintarSaldoCartera(clienteId);
         refrescarHoy();
         msg.style.color = "#B0183E";
-        msg.textContent = "The credit was recorded, but the payment plan could not be saved. " +
-          "You can set it up later. (" + ((e && e.message) || "error") + ")";
+        var es = global.OCI18n && String(global.OCI18n.locale()).startsWith("es");
+        msg.textContent = cargoConfirmado
+          ? "The credit was recorded, but the payment plan could not be saved. " +
+            "You can set it up later. (" + ((e && e.message) || "error") + ")"
+          : (es ? "No se pudo confirmar el fiado. Revisa el saldo del cliente antes de volver a intentarlo." :
+                  "Credit could not be confirmed. Check the customer's balance before trying again.");
       });
     });
 
@@ -553,6 +568,7 @@
       '<div class="pp-caja">' +
         '<h3>' + tituloAbono + '</h3>' +
         '<p class="pp-resumen" id="pp-ab-ctx">Loading...</p>' +
+        '<div id="pp-ab-atajos"></div>' +
         '<div class="pp-fg"><label for="pp-ab-monto">Payment amount</label>' +
           '<input id="pp-ab-monto" type="number" inputmode="decimal" min="0.01" step="any">' +
           '<p id="pp-ab-partial-hint" role="status" style="font-size:13px;margin:6px 0 0;">You can pay part of the amount owed, e.g. $10 of $35.</p>' +
@@ -600,7 +616,7 @@
     // cannot issue a new payment after another tab finishes payment + allocation.
     var observacionAsignacion = {};
     q("pp-ab-ok").disabled = true;
-    Promise.all([leerReferenciaDurable(clienteId, "payment"),
+    var referenciasListas = Promise.all([leerReferenciaDurable(clienteId, "payment"),
       leerReferenciaDurable(clienteId, "allocation", observacionAsignacion)]).then(function (refs) {
       if (!referenciaLocalValida) throw new Error("La referencia anterior requiere revisión.");
       anterior = refs[0]; pendienteAsignacion = refs[1];
@@ -625,10 +641,12 @@
           "An earlier payment will use its original reference.";
       }
       q("pp-ab-ok").disabled = false;
+      return true;
     }).catch(function (error) {
       q("pp-ab-msg").style.color = "#B0183E";
       q("pp-ab-msg").textContent = (error && error.message) || "Storage reference unavailable.";
       q("pp-ab-ok").disabled = true;
+      return false;
     });
     function cerrar() { try { m.remove(); } catch (_) {} document.removeEventListener("keydown", onKey, true); }
     function onKey(ev) { if (ev.key === "Escape" || ev.key === "Esc") { ev.stopPropagation(); cerrar(); } }
@@ -729,7 +747,10 @@
     /* Contexto ANTES de escribir el monto: cuanto debe y, si hay plan, cuanto
        falta para ponerse al dia. Sugerir ese numero ahorra la cuenta mental. */
     fetch(API + "/clientes/" + clienteId + "/cartera")
-      .then(function (r) { return r.json(); })
+      .then(function (r) {
+        if (!r.ok) throw new Error("Balance unavailable");
+        return r.json();
+      })
       .then(function (info) {
         consumosCargados = info && info.consumosPendientes || [];
         pintarConsumos(consumosCargados);
@@ -746,7 +767,8 @@
           return;
         }
         var debe = info && info.saldo < 0 ? -info.saldo : 0;
-        return global.AMG.PlanPagos.estadoDelPlan(clienteId).then(function (e) {
+        return Promise.all([global.AMG.PlanPagos.estadoDelPlan(clienteId), referenciasListas]).then(function (resultados) {
+          var e = resultados[0];
           var t = debe > 0 ? "Owes " + fmt(debe) + "." : "No outstanding balance.";
           if (e.hayPlan && e.diferencia < 0) {
             var falta = -e.diferencia;
@@ -756,6 +778,24 @@
             t += " They are " + (e.diferencia > 0 ? "ahead of" : "on track with") + " their plan.";
           }
           q("pp-ab-ctx").textContent = t;
+          if (!resultados[1] || anterior || pendienteAsignacion || (info && info.consumosEnRevision) ||
+              !Number.isFinite(debe) || debe <= 0) return;
+          var sugeridos = [[es ? "Pagar todo" : "Pay full", debe]];
+          var cuota = Number(e.montoCuota);
+          if (e.hayPlan && cuota > 0 && cuota < debe)
+            sugeridos.push([es ? "1 cuota" : "1 installment", cuota]);
+          sugeridos.forEach(function (atajo) {
+            var boton = document.createElement("button");
+            boton.type = "button";
+            boton.textContent = atajo[0] + " (" + fmt(atajo[1]) + ")";
+            boton.addEventListener("click", function () {
+              var entrada = q("pp-ab-monto");
+              if (anterior || pendienteAsignacion || entrada.disabled || q("pp-ab-ok").disabled) return;
+              entrada.value = atajo[1].toFixed(2);
+              entrada.dispatchEvent(new Event("input", { bubbles: true }));
+            });
+            q("pp-ab-atajos").appendChild(boton);
+          });
         });
       }).catch(function () { q("pp-ab-ctx").textContent = ""; });
 
