@@ -122,6 +122,25 @@
  }
  // Read-only result for ALL consumers. No payments are subtracted from earnings.
  // Every unknown component propagates; conflicting IDs are quarantined as a set.
+ // Shared receipt identity index. Keep anonymous records and all conflicting copies.
+ const stable=v=>v&&typeof v==='object'?Array.isArray(v)?'['+v.map(stable).join(',')+']':'{'+Object.keys(v).sort().map(k=>JSON.stringify(k)+':'+stable(v[k])).join(',')+'}':JSON.stringify(v);
+ function indexReceipts(records){
+  const groups=new Map(),anonymous=[];
+  for(const v of records||[]){
+   if(!v)continue;
+   const k=receiptKey(v);if(k===null){anonymous.push(v);continue;}
+   const g=groups.get(k);
+   if(!g){groups.set(k,{first:v,repeats:null});continue;}
+   if(!g.repeats)g.repeats=[g.first];
+   g.repeats.push(v);
+  }
+  return {groups,anonymous};
+ }
+ function receiptConflict(g){
+  if(!g||!g.repeats)return false;
+  const key=stable(g.first);
+  return g.repeats.some(v=>stable(v)!==key);
+ }
  function businessResult(input){
   input=input||{};const zone=input.zone||'America/Guayaquil',scope=input.scope||{},coverage=input.coverage||{};
   const month=String(input.month||''),period=input.period||{};
@@ -157,23 +176,10 @@
    const receivable=v.direccionComision==='asociadoPaga',field=receivable?'commissionReceivableCents':'commissionPayableCents',amount=receivable?house:artist;
    out[field]=accumulate(out[field],amount===null?null:sign*amount);
   }
-  const stable=v=>v&&typeof v==='object'?Array.isArray(v)?'['+v.map(stable).join(',')+']':'{'+Object.keys(v).sort().map(k=>JSON.stringify(k)+':'+stable(v[k])).join(',')+'}':JSON.stringify(v);
   function unique(records,kind,relevant){
-   // C198: ordinary journals have unique op/receipt IDs. The former path
-   // allocated one array AND stable-serialized every record on every render,
-   // including 100,000 distinct historical sales with no possible conflict.
-   // Only materialize a group and compare its canonical bytes for ACTUAL repeats.
-   const groups=new Map(),result=[];
-   for(const v of records||[]){
-    if(!v)continue;
-    const k=receiptKey(v);if(k===null){result.push(v);continue;}
-    const g=groups.get(k);
-    if(!g){groups.set(k,{first:v,repeats:null});continue;}
-    if(!g.repeats)g.repeats=[g.first];
-    g.repeats.push(v);
-   }
+   const {groups,anonymous:result}=indexReceipts(records);
    groups.forEach(g=>{
-    if(g.repeats&&g.repeats.some(v=>stable(v)!==stable(g.first))){
+    if(receiptConflict(g)){
      if(g.repeats.some(relevant)){warnings.add('conflicting-'+kind);if(kind==='sale')saleConflict=true;else if(kind==='expense')expenseConflict=true;else adjustmentConflict=true;}
      return;
     }
@@ -267,5 +273,5 @@
   if(coverage.coherent===false){out.contributionCents=null;out.houseAfterExpensesCents=null;warnings.add('unverified-financial-cut');}
   out.sourceIds.sales.sort();out.sourceIds.expenses.sort();out.sourceIds.adjustments.sort();out.warnings=[...warnings].sort();return out;
  }
- return {stock,inventory,expiry,day,number:finite,quantity,sum,daily,margin,monthly,saleAmounts,recalculateTax,eventKey,businessResult};
+ return {stock,inventory,expiry,day,number:finite,quantity,sum,daily,margin,monthly,saleAmounts,recalculateTax,eventKey,businessResult,indexReceipts,receiptConflict};
 });

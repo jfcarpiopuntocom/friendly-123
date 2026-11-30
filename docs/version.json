@@ -1,10 +1,10 @@
 {
-  "version": "v0.9.42",
+  "version": "v0.9.43",
   "fecha": "2026-11-30",
-  "changelog": "v0.9.42: resultado mensual exacto al compensar ventas y devoluciones.",
+  "changelog": "v0.9.43: ganancias del Dashboard distinguen copias y recibos en conflicto.",
   "requerida": false,
-  "shell": "f123-shell-v942",
+  "shell": "f123-shell-v943",
   "apagar": [],
-  "releaseName": "v0.9.42",
-  "cacheGeneration": "golden480"
+  "releaseName": "v0.9.43",
+  "cacheGeneration": "golden481"
 }
