@@ -57,12 +57,12 @@
     const total=blank(null,null);
     const add=(row,amounts,sign)=>{
       row.units=RM.sum([row.units,amounts.units===null?null:sign*amounts.units]);
-      row.netCents=RM.sum([row.netCents,amounts.revenueCents===null?null:sign*amounts.revenueCents]);
-      row.costCents=RM.sum([row.costCents,amounts.costCents===null?null:sign*amounts.costCents]);
-      row.commissionCents=RM.sum([row.commissionCents,amounts.artistCents===null?null:sign*amounts.artistCents]);
+      row.netCents=RM.accumulate(row.netCents,amounts.revenueCents===null?null:sign*amounts.revenueCents);
+      row.costCents=RM.accumulate(row.costCents,amounts.costCents===null?null:sign*amounts.costCents);
+      row.commissionCents=RM.accumulate(row.commissionCents,amounts.artistCents===null?null:sign*amounts.artistCents);
       const profit=amounts.houseCents===null||amounts.costCents===null
         ? null:RM.sum([amounts.houseCents,-amounts.costCents]);
-      row.profitCents=RM.sum([row.profitCents,profit===null?null:sign*profit]);
+      row.profitCents=RM.accumulate(row.profitCents,profit===null?null:sign*profit);
       if(amounts.costCents===null)row.salesWithoutCost++;
     };
     // Reuse the core's exact receipt evidence index before applying view filters.
@@ -74,7 +74,7 @@
       if(!v)continue;
       const id=v.id==null?'':String(v.id),conflicting=conflicts.has(id);
       if(!conflicting&&(v.borrado||v.anulada))continue;
-      const d=RM.day(v.fechaLocal||v.fecha,zone);
+      const d=RM.saleDay(v,zone);
       const returnDay=v.devuelta?RM.day(v.fechaDevolucion,zone):'';
       const signs=[within(d)?1:0,v.devuelta&&within(returnDay)?-1:0].filter(Boolean);
       if(!signs.length)continue;
@@ -90,8 +90,11 @@
       for(const sign of signs){add(groups.get(key),amounts,sign);add(total,amounts,sign);}
     }
     const rows=[total,...groups.values()];
-    for(const row of rows)row.marginPct=row.profitCents===null||row.netCents===null||
+    for(const row of rows){
+      for(const k of ['netCents','costCents','commissionCents','profitCents'])row[k]=RM.seal(row[k]);
+      row.marginPct=row.profitCents===null||row.netCents===null||
       row.netCents===0?null:Math.round(row.profitCents*1000/row.netCents)/10;
+    }
     return rows;
   }
   return { build, earnings };

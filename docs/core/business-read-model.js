@@ -141,6 +141,17 @@
   const key=stable(g.first);
   return g.repeats.some(v=>stable(v)!==key);
  }
+ // Keep the normal safe-integer path; retain exact overflow until the cut ends.
+ function accumulate(a,b){
+  if(a===null||!Number.isSafeInteger(b))return null;
+  if(typeof a==='bigint')return a+BigInt(b);
+  const n=a+b;
+  return Number.isSafeInteger(n)?n:BigInt(a)+BigInt(b);
+ }
+ function seal(a){
+  if(typeof a!=='bigint')return a;
+  const n=Number(a);return Number.isSafeInteger(n)?n:null;
+ }
  function businessResult(input){
   input=input||{};const zone=input.zone||'America/Guayaquil',scope=input.scope||{},coverage=input.coverage||{};
   const month=String(input.month||''),period=input.period||{};
@@ -156,17 +167,6 @@
    expensesCents:0,directExpensesCents:0,generalExpensesCents:0,contributionCents:null,houseAfterExpensesCents:null,
    cashCents:null,houseAdjustmentsCents:0,sourceIds:{sales:[],expenses:[],adjustments:[]},warnings:[],coverage:{sales:coverage.sales!==false,expenses:coverage.expenses!==false,adjustments:coverage.adjustments!==false},
    period:{from,to,zone},inventoryExpenseUnclassified:false};
-  // Keep the normal safe-integer path; retain exact overflow until the cut ends.
-  function accumulate(a,b){
-   if(a===null||!Number.isSafeInteger(b))return null;
-   if(typeof a==='bigint')return a+BigInt(b);
-   const n=a+b;
-   return Number.isSafeInteger(n)?n:BigInt(a)+BigInt(b);
-  }
-  function seal(a){
-   if(typeof a!=='bigint')return a;
-   const n=Number(a);return Number.isSafeInteger(n)?n:null;
-  }
   const warnings=new Set();let saleConflict=false,expenseConflict=false,adjustmentConflict=false,unknownReturn=false,directionUnknown=false;
   // Accrued contractual allocations, before payments. Refunds and corrections
   // share the same dated signed projection as profit; receipts never add earnings.
@@ -273,5 +273,5 @@
   if(coverage.coherent===false){out.contributionCents=null;out.houseAfterExpensesCents=null;warnings.add('unverified-financial-cut');}
   out.sourceIds.sales.sort();out.sourceIds.expenses.sort();out.sourceIds.adjustments.sort();out.warnings=[...warnings].sort();return out;
  }
- return {stock,inventory,expiry,day,number:finite,quantity,sum,daily,margin,monthly,saleAmounts,recalculateTax,eventKey,businessResult,indexReceipts,receiptConflict};
+ return {stock,inventory,expiry,day,number:finite,quantity,sum,daily,margin,monthly,saleAmounts,recalculateTax,eventKey,businessResult,indexReceipts,receiptConflict,accumulate,seal,saleDay};
 });
