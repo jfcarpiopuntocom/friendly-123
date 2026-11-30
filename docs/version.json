@@ -1,10 +1,10 @@
 {
-  "version": "v0.9.37",
-  "fecha": "2026-11-27",
-  "changelog": "v0.9.37: carga diferida post-PIN (-66% bytes JS en pantalla PIN) y hardening multi-pestaña en modal de abonos.",
+  "version": "v0.9.39",
+  "fecha": "2026-11-29",
+  "changelog": "v0.9.39: candidato P0 de lectura acotada de abonos en Expenses; pendiente reproducción de navegación PWA.",
   "requerida": false,
-  "shell": "f123-shell-v937",
+  "shell": "f123-shell-v939",
   "apagar": [],
-  "releaseName": "v0.9.37",
-  "cacheGeneration": "golden475"
+  "releaseName": "v0.9.39",
+  "cacheGeneration": "golden477"
 }
