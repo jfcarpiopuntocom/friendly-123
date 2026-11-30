@@ -4385,19 +4385,7 @@ function activarTecladoProducto(contenedor, prefijo, guardarSelector){
   campo?.focus({ preventScroll: true });
 }
 
-function mostrarFormNuevoProducto(codigoEscaneado){
-  ocLimpiarOtroFormProducto("fichaResultado");
-  const contenedor = document.getElementById("fichaResultado");
-  contenedor.innerHTML = `
-    <div class="ficha-producto tag-card" style="text-align:left;">
-      <div class="titulo">${t("form.newProduct")}</div>
-      ${codigoEscaneado
-        ? `<div class="linea"><strong>Code:</strong> ${codigoEscaneado}</div>`
-        : `<label style="display:block;margin-top:10px;font-size:14px;">${t("form.barcodeLabel")}<br>
-            <input id="np-barcode" type="text" placeholder="${t('form.barcodePlaceholder')}" style="width:100%;padding:8px;margin-top:4px;border:2px solid var(--azul-medio);border-radius:5px;"></label>`}
-      <label style="display:block;margin-top:10px;font-size:14px;"><span data-i18n="common.name">Name</span><br>
-        <input id="np-nombre" type="text" style="width:100%;padding:8px;margin-top:4px;border:2px solid var(--azul-medio);border-radius:5px;"></label>
-      <label style="display:block;margin-top:10px;font-size:14px;">Product type<br>
+function ocAltaTipoPrecioHtml(){return `      <label style="display:block;margin-top:10px;font-size:14px;">Product type<br>
         <select id="np-tipo-producto" style="width:100%;padding:8px;margin-top:4px;border:2px solid var(--azul-medio);border-radius:5px;">
           <option value="normal">Normal</option>
           <option value="ticket">Ticket / Event</option>
@@ -4421,7 +4409,40 @@ function mostrarFormNuevoProducto(codigoEscaneado){
         <label style="flex:1;font-size:14px;">${t("form.cost")}<br>
           <input id="np-costo" type="number" min="0" step="any" style="width:100%;padding:8px;margin-top:4px;border:2px solid var(--azul-medio);border-radius:5px;"></label>
       </div>
-      <!-- PRECIO DE CASA / ARTISTA (JFC/Belén 2026-09-15): segundo precio opcional
+`;}
+
+function ocAltaCaducidadHtml(){return `      <label style="display:flex;align-items:center;gap:8px;margin-top:14px;font-size:15px;font-weight:700;">
+        <input id="np-perecible" type="checkbox" style="width:20px;height:20px;"> <span>${t("form.expiresQ")}</span></label>
+      <!-- v361: producto exento de impuesto (comida, libros... según el país). -->
+      <label style="display:flex;align-items:center;gap:8px;margin-top:10px;min-height:44px;font-size:15px;font-weight:700;">
+        <input id="np-exento" type="checkbox" style="width:20px;height:20px;"> <span>${t("form.taxExempt")}</span></label>
+      <!-- v557: "Pieza unica / no se repone". Marcada (por defecto) = sus avisos de reposicion van al panel plegable Avisos. Desmarcada = alertas normales. Perecederos: siempre logica normal. -->
+      <label style="display:flex;align-items:center;gap:8px;margin-top:6px;min-height:44px;font-size:15px;font-weight:700;">
+        <input id="np-unica" type="checkbox" checked style="width:20px;height:20px;"> <span>${t("form.piezaUnica")}</span></label>
+      <div id="np-fecha-wrap" style="display:none;margin-top:8px;">
+        <label style="display:block;font-size:14px;">${t("form.expiryDate")}<br>
+          <input id="np-fecha" type="date" style="width:100%;padding:8px;margin-top:4px;border:2px solid var(--azul-medio);border-radius:5px;"></label>
+        <label style="display:block;margin-top:8px;font-size:14px;">${t("form.sellOrder")}<br>
+          <select id="np-metodo" style="width:100%;padding:8px;margin-top:4px;border:2px solid var(--azul-medio);border-radius:5px;">
+            <option value="FIFO">${t("form.fifo")}</option>
+            <option value="LIFO">${t("form.lifo")}</option>
+          </select></label>
+      </div>
+`;}
+
+function mostrarFormNuevoProducto(codigoEscaneado){
+  ocLimpiarOtroFormProducto("fichaResultado");
+  const contenedor = document.getElementById("fichaResultado");
+  contenedor.innerHTML = `
+    <div class="ficha-producto tag-card" style="text-align:left;">
+      <div class="titulo">${t("form.newProduct")}</div>
+      ${codigoEscaneado
+        ? `<div class="linea"><strong>Code:</strong> ${codigoEscaneado}</div>`
+        : `<label style="display:block;margin-top:10px;font-size:14px;">${t("form.barcodeLabel")}<br>
+            <input id="np-barcode" type="text" placeholder="${t('form.barcodePlaceholder')}" style="width:100%;padding:8px;margin-top:4px;border:2px solid var(--azul-medio);border-radius:5px;"></label>`}
+      <label style="display:block;margin-top:10px;font-size:14px;"><span data-i18n="common.name">Name</span><br>
+        <input id="np-nombre" type="text" style="width:100%;padding:8px;margin-top:4px;border:2px solid var(--azul-medio);border-radius:5px;"></label>
+${ocAltaTipoPrecioHtml()}      <!-- PRECIO DE CASA / ARTISTA (JFC/Belén 2026-09-15): segundo precio opcional
            y más bajo para la gente de la casa. En la venta aparece un botón que
            lo aplica de un toque. Vacío = no hay precio de casa. -->
       <label style="display:block;margin-top:10px;font-size:14px;">House / Artist price (optional)<br>
@@ -4440,24 +4461,7 @@ function mostrarFormNuevoProducto(codigoEscaneado){
       ${flechaComisionHtml("np-direccion", "casaPaga")}
       <label style="display:block;margin-top:10px;font-size:14px;">${t("form.photoAltaLabel")}<br>
         <input id="np-foto" type="file" accept="image/*" style="width:100%;padding:8px;margin-top:4px;border:2px solid var(--azul-medio);border-radius:5px;"></label>
-      <label style="display:flex;align-items:center;gap:8px;margin-top:14px;font-size:15px;font-weight:700;">
-        <input id="np-perecible" type="checkbox" style="width:20px;height:20px;"> <span>${t("form.expiresQ")}</span></label>
-      <!-- v361: producto exento de impuesto (comida, libros... según el país). -->
-      <label style="display:flex;align-items:center;gap:8px;margin-top:10px;min-height:44px;font-size:15px;font-weight:700;">
-        <input id="np-exento" type="checkbox" style="width:20px;height:20px;"> <span>${t("form.taxExempt")}</span></label>
-      <!-- v557: "Pieza unica / no se repone". Marcada (por defecto) = sus avisos de reposicion van al panel plegable Avisos. Desmarcada = alertas normales. Perecederos: siempre logica normal. -->
-      <label style="display:flex;align-items:center;gap:8px;margin-top:6px;min-height:44px;font-size:15px;font-weight:700;">
-        <input id="np-unica" type="checkbox" checked style="width:20px;height:20px;"> <span>${t("form.piezaUnica")}</span></label>
-      <div id="np-fecha-wrap" style="display:none;margin-top:8px;">
-        <label style="display:block;font-size:14px;">${t("form.expiryDate")}<br>
-          <input id="np-fecha" type="date" style="width:100%;padding:8px;margin-top:4px;border:2px solid var(--azul-medio);border-radius:5px;"></label>
-        <label style="display:block;margin-top:8px;font-size:14px;">${t("form.sellOrder")}<br>
-          <select id="np-metodo" style="width:100%;padding:8px;margin-top:4px;border:2px solid var(--azul-medio);border-radius:5px;">
-            <option value="FIFO">${t("form.fifo")}</option>
-            <option value="LIFO">${t("form.lifo")}</option>
-          </select></label>
-      </div>
-      <div id="np-msg" style="font-size:14px;margin-top:10px;font-weight:700;"></div>
+${ocAltaCaducidadHtml()}      <div id="np-msg" style="font-size:14px;margin-top:10px;font-weight:700;"></div>
       <button class="ir" style="margin-top:12px;" onclick="crearProductoNuevo('${escHtml(codigoEscaneado).replace(/'/g, "\\'")}')">${t("form.saveProduct")}</button>
     </div>
   `;
@@ -4822,31 +4826,7 @@ async function abrirAltaProducto(){
         <input id="np-barcode" type="text" placeholder="${t('form.barcodePlaceholder')}" ${inp}></label>
       <label style="display:block;margin-top:10px;font-size:14px;"><span data-i18n="common.name">Name</span><br>
         <input id="np-nombre" type="text" ${inp}></label>
-      <label style="display:block;margin-top:10px;font-size:14px;">Product type<br>
-        <select id="np-tipo-producto" ${inp}>
-          <option value="normal">Normal</option>
-          <option value="ticket">Ticket / Event</option>
-          <option value="bar">Bar (count by serving)</option>
-        </select></label>
-      <!-- JFC 2026-09-30 (v430): la fecha del evento/clase se pone AL CREAR el ticket; en la venta ya no es obligatoria. -->
-      <div id="np-ticket-wrap" style="display:none;margin-top:10px;">
-        <label style="display:block;font-size:14px;"><span data-i18n="sale.lblEventDate">${escHtml(t("sale.lblEventDate"))}</span><br>
-          <input id="np-fecha-evento" type="date" value="" style="width:100%;padding:8px;margin-top:4px;border:2px solid var(--azul-medio);border-radius:5px;"></label>
-      </div>
-      <div id="np-bar-wrap" style="display:none;margin-top:10px;">
-        <div style="display:flex;gap:10px;">
-          <label style="flex:1;font-size:14px;">Serving size (ml)<br><input id="np-serving-ml" type="number" min="1" step="1" value="50" ${inp}></label>
-          <label style="flex:1;font-size:14px;">Bottle size (ml)<br><input id="np-botella-ml" type="number" min="1" step="1" value="750" ${inp}></label>
-        </div>
-        <p style="font-size:13px;color:var(--ink-soft);margin:6px 0 0;">Stock is counted in servings. 1 bottle (750 ml) ≈ 15 servings at 50 ml.</p>
-      </div>
-      <div style="display:flex;gap:10px;margin-top:10px;">
-        <label style="flex:1;font-size:14px;">${t("form.salePrice")}<br>
-          <input id="np-precio" type="number" min="0" step="any" ${inp}></label>
-        <label style="flex:1;font-size:14px;">${t("form.cost")}<br>
-          <input id="np-costo" type="number" min="0" step="any" ${inp}></label>
-      </div>
-      <!-- PRECIO DE CASA / ARTISTA (JFC/Belén 2026-09-15): ver la otra copia del
+${ocAltaTipoPrecioHtml()}      <!-- PRECIO DE CASA / ARTISTA (JFC/Belén 2026-09-15): ver la otra copia del
            alta arriba. Los IDs np-* están duplicados a propósito (dos plantillas
            de alta); guardarNuevoProducto lee por scope.querySelector el activo. -->
       <label style="display:block;margin-top:10px;font-size:14px;">House / Artist price (optional)<br>
@@ -4877,24 +4857,7 @@ async function abrirAltaProducto(){
         <input id="np-pct-asociado" type="number" min="0" max="100" step="0.01" inputmode="decimal" placeholder="${t("form.assocPctPh")}" value="" ${inp}></label>
       <div style="font-size:13px;margin-top:4px;">${t("form.assocPctHint")}</div>
       ${flechaComisionHtml("np-direccion", "casaPaga")}
-      <label style="display:flex;align-items:center;gap:8px;margin-top:14px;font-size:15px;font-weight:700;">
-        <input id="np-perecible" type="checkbox" style="width:20px;height:20px;"> <span>${t("form.expiresQ")}</span></label>
-      <!-- v361: producto exento de impuesto (comida, libros... según el país). -->
-      <label style="display:flex;align-items:center;gap:8px;margin-top:10px;min-height:44px;font-size:15px;font-weight:700;">
-        <input id="np-exento" type="checkbox" style="width:20px;height:20px;"> <span>${t("form.taxExempt")}</span></label>
-      <!-- v557: "Pieza unica / no se repone". Marcada (por defecto) = sus avisos de reposicion van al panel plegable Avisos. Desmarcada = alertas normales. Perecederos: siempre logica normal. -->
-      <label style="display:flex;align-items:center;gap:8px;margin-top:6px;min-height:44px;font-size:15px;font-weight:700;">
-        <input id="np-unica" type="checkbox" checked style="width:20px;height:20px;"> <span>${t("form.piezaUnica")}</span></label>
-      <div id="np-fecha-wrap" style="display:none;margin-top:8px;">
-        <label style="display:block;font-size:14px;">${t("form.expiryDate")}<br>
-          <input id="np-fecha" type="date" ${inp}></label>
-        <label style="display:block;margin-top:8px;font-size:14px;">${t("form.sellOrder")}<br>
-          <select id="np-metodo" ${inp}>
-            <option value="FIFO">${t("form.fifo")}</option>
-            <option value="LIFO">${t("form.lifo")}</option>
-          </select></label>
-      </div>
-      <div id="np-msg" style="font-size:14px;margin-top:10px;font-weight:700;"></div>
+${ocAltaCaducidadHtml()}      <div id="np-msg" style="font-size:14px;margin-top:10px;font-weight:700;"></div>
       <button class="ir" style="margin-top:12px;" onclick="crearProductoNuevo('')">${t("form.saveProduct")}</button>
     </div>`;
   document.getElementById("np-perecible").addEventListener("change", (e) => {
