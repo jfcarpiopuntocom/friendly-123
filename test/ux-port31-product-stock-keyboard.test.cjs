@@ -15,6 +15,8 @@ const stockDialog=cut('function pedirCantidadStock(){','function pedirMotivoAjus
 const expense=cut('async function registrarGasto(){','function fechaGastoVisible(');
 const saleStart=source.indexOf('async function abrirPanelVentaInfo(');
 const saleKeys=cut('  const cantidad = caja.querySelector("#vi-cantidad");','  const selCli =',saleStart);
+const courtesyWiring=cut('  const chkCort = document.getElementById("vi-cortesia");','  // HOTFIX Belén',saleStart);
+const taxWiring=cut('  { const cc = document.getElementById("vi-cortesia");','  _viPintarImpuesto =',saleStart);
 const price=cut('  const pintarImpuestoVenta = () =>','  fetch(`${API}/config/impuesto`)',saleStart);
 
 for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]]){
@@ -57,10 +59,10 @@ for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]]){
       await dialog.locator('[data-cant-fijar]').press('Escape');
       assert.equal(await page.evaluate(()=>intent),null);
 
-      await page.setContent('<main id="caja"><button data-vi-step="-1">−</button><input type="number" id="vi-cantidad" min="1" step="1" value="1"><button data-vi-step="1">+</button><input id="vi-cortesia" type="checkbox"><input id="vi-precio-override" type="number" min="0" step="any"><button id="vi-confirmar">Confirm <span id="vi-total"></span></button><p id="vi-impuesto"></p></main>');
+      await page.setContent('<main id="caja"><button data-vi-step="-1">−</button><input type="number" id="vi-cantidad" min="1" step="1" value="1"><button data-vi-step="1">+</button><input id="vi-cortesia" type="checkbox"><input id="vi-fiado" type="checkbox"><span id="vi-cf-hint"></span><input id="vi-precio-override" type="number" min="0" step="any"><button id="vi-confirmar">Confirm <span id="vi-total"></span></button><p id="vi-impuesto"></p></main>');
       await page.addScriptTag({content:
         'const caja=document.getElementById("caja"),p={precio:12,precioRebajado:10,exentoImpuesto:false};let _viCfgImp={activo:true,tasa:10,modo:"agregado"};const precioEntradaElegido=()=>null,fmtMoney=n=>"$"+n.toFixed(2);window.t=()=>"{name} {tax} {total}";window.confirmaciones=0;const cancelarPanelVentaInfo=()=>caja.remove();'+
-        saleKeys+price+';cantidad.addEventListener("input",pintarImpuestoVenta);caja.querySelector("#vi-cortesia").addEventListener("change",pintarImpuestoVenta);caja.querySelector("#vi-precio-override").addEventListener("input",pintarImpuestoVenta);confirmar.onclick=()=>confirmaciones++;pintarImpuestoVenta();'});
+        saleKeys+price+courtesyWiring+taxWiring+';cantidad.addEventListener("input",pintarImpuestoVenta);caja.querySelector("#vi-precio-override").addEventListener("input",pintarImpuestoVenta);confirmar.onclick=()=>confirmaciones++;pintarImpuestoVenta();'});
       const qty=page.locator('#vi-cantidad'),total=page.locator('#vi-total');
       assert.match(await total.textContent(),/\$11\.00/);
       await page.locator('[data-vi-step="-1"]').click();assert.equal(await qty.inputValue(),'1');
@@ -69,6 +71,7 @@ for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]]){
       await page.locator('#vi-precio-override').fill('12');
       assert.match(await total.textContent(),/\$26\.40/);
       await page.locator('#vi-cortesia').check();assert.match(await total.textContent(),/\$0\.00/);
+      await page.locator('#vi-fiado').check();assert.equal(await page.locator('#vi-cortesia').isChecked(),false);assert.match(await total.textContent(),/\$26\.40/);
       await qty.press('Enter');assert.equal(await page.evaluate(()=>confirmaciones),1);
       await qty.press('Escape');assert.equal(await page.locator('#caja').count(),0);
 

@@ -5379,7 +5379,7 @@ async function abrirPanelVentaInfo(id, esTicket, clienteElegido = ""){
     if (lealtad) lealtad.dataset.precio = precio ?? p.precio;
     if (selCli) selCli.dispatchEvent(new Event("change", { bubbles: true }));
   });
-  { const cc = document.getElementById("vi-cortesia"); if (cc) cc.addEventListener("change", pintarImpuestoVenta); }
+  { const cc = document.getElementById("vi-cortesia"); if (cc) cc.addEventListener("change", pintarImpuestoVenta); if (chkFia) chkFia.addEventListener("change", pintarImpuestoVenta); }
   _viPintarImpuesto = pintarImpuestoVenta;
   pintarImpuestoVenta();
   if (esBar) {
