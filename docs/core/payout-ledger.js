@@ -23,7 +23,7 @@
   }
   function money(c) { return +(Number(c || 0) / 100).toFixed(2); }
   function monthOf(iso) { return String(iso || "").slice(0, 7); }
-  function key(kind, id, payeeId) { return [kind, String(id || ""), String(payeeId || "__unassigned__")].join("|"); }
+  function key(kind, id, payeeId) { return JSON.stringify([kind, String(id || ""), payeeId ? String(payeeId) : null]); }
   // 2026-10-07: old importers know sale/adjustment only. Keep the logical
   // void identity in additive metadata, without editing any original fact.
   function itemKey(it) {
@@ -91,13 +91,13 @@
     // Older receipts without authorRole keep the existing compatibility path.
     if(p.authorRole!=null && !['dueno','admin','demo'].includes(p.authorRole))return 'Payment author has no owner/admin authorization metadata.';
     if(role && !['dueno','admin','demo'].includes(role) && !['dueno','admin','demo'].includes(p.authorRole))return 'Payment has no owner/admin authorization metadata.';
-    let net=0;
+    let net=0n;
     for(const it of p.items){
       if(!it || !['sale','adjustment','void'].includes(it.kind) || typeof it.sourceId!=='string' || !it.sourceId ||
          !Number.isSafeInteger(it.amountCents) || it.amountCents<=0 || (it.payeeId || null)!==(p.payeeId || null))return 'Invalid covered payment item.';
-      net+=(it.offset===true?-1:1)*it.amountCents;
+      net+=BigInt(it.offset===true?-it.amountCents:it.amountCents);
     }
-    if(!Number.isSafeInteger(net) || net!==p.amountCents)return 'Payment items do not reconcile to cash paid.';
+    if(net!==BigInt(p.amountCents))return 'Payment items do not reconcile to cash paid.';
     return null;
   }
 
@@ -397,7 +397,10 @@
     if (existing) {
       /* Misma clave con otra persona u otro monto = error, no el pago viejo (auditoria 2026-10-07, punto 2). */
       const pid = input.payeeId == null ? null : String(input.payeeId);
-      if ((existing.payeeId || null) !== pid || (input.amountCents != null && Number(input.amountCents) !== Number(existing.amountCents))) {
+      if ((existing.payeeId || null) !== pid || (input.amountCents != null && Number(input.amountCents) !== Number(existing.amountCents)) ||
+          (input.locationId != null && String(input.locationId) !== String(existing.locationId || "")) ||
+          ((input.period != null || input.month != null) && String(input.period || input.month || "") !== String(existing.period || "")) ||
+          (input.method != null && input.method !== "" && (METHODS.has(String(input.method)) ? String(input.method) : "otro") !== existing.method)) {
         return { error:"This payment key was already used for a different payment.", status:409 };
       }
       return { existing:true, payout:existing };

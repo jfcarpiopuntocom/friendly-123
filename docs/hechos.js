@@ -610,6 +610,7 @@
         var tx = db.transaction(STORE, "readonly");
         var st = tx.objectStore(STORE);
         var req = tipo === undefined || !st.indexNames.contains("tipo") ? st.getAll() : st.index("tipo").getAll(tipo);
+        var resultado, fallo;
         req.onsuccess = function () {
           // Orden estable: primero por ts, y ante empate por id, para que dos
           // dispositivos con el mismo conjunto de hechos produzcan la MISMA
@@ -617,9 +618,12 @@
           var r = (req.result || []).slice();
           if (tipo !== undefined) r = r.filter(function (h) { return h && h.tipo === tipo; });
           r.sort(function (a, b) { return (a.ts - b.ts) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0); });
-          resolve(r);
+          resultado = r;
         };
-        req.onerror = function () { reject(req.error); };
+        req.onerror = function () { fallo = req.error; };
+        tx.oncomplete = function () { if (resultado === undefined) reject(new Error('lectura sin resultado')); else resolve(resultado); };
+        tx.onerror = function () { reject(fallo || tx.error || new Error('lectura fallida')); };
+        tx.onabort = function () { reject(fallo || tx.error || new Error('lectura abortada')); };
       });
     });
   }
@@ -629,8 +633,12 @@
       return new Promise(function (resolve, reject) {
         var tx = db.transaction(STORE, "readonly");
         var req = tx.objectStore(STORE).count();
-        req.onsuccess = function () { resolve(req.result || 0); };
-        req.onerror = function () { reject(req.error); };
+        var resultado, fallo;
+        req.onsuccess = function () { resultado = req.result; };
+        req.onerror = function () { fallo = req.error; };
+        tx.oncomplete = function () { if (resultado === undefined) reject(new Error('conteo sin resultado')); else resolve(resultado); };
+        tx.onerror = function () { reject(fallo || tx.error || new Error('conteo fallido')); };
+        tx.onabort = function () { reject(fallo || tx.error || new Error('conteo abortado')); };
       });
     });
   }

@@ -1602,7 +1602,7 @@
     var sinVentas = datos.cobertura && (datos.cobertura.ventas === false || datos.cobertura.resumen === false);
     var entraHoy = sinVentas || d.entra === null || d.entra === undefined || d.entra === "" || !Number.isFinite(Number(d.entra)) ? null : Number(d.entra);
     return {
-      entra: entraHoy, nVentas: sinVentas ? null : Number(d.ventasCount) || 0,
+      entra: entraHoy, nVentas: sinVentas || d.ventasCount == null ? null : Number(d.ventasCount) || 0,
       nProds: prods.length, col: col, pend: pend, nPerchas: Object.keys(perchas).length,
       restock: VISTAS.reposicion.filas().length, ciegos: ciegos, nDisp: Object.keys(latidos).length,
       nClientes: (datos.clientes || []).length, ultima: ultima
@@ -1870,7 +1870,7 @@
     var valor = valuation.valueCents === null ? null : valuation.valueCents / 100;
     var dormido = dormant.valueCents === null ? null : dormant.valueCents / 100;
     var k = [
-      ["Entró hoy", money(d.entra), d.ventasCount===null ? "Ventas pendientes" : plural(d.ventasCount || 0, "venta", "ventas")],
+      ["Entró hoy", money(d.entra), d.ventasCount==null ? "Ventas pendientes" : plural(d.ventasCount || 0, "venta", "ventas")],
       ["Margen bruto de hoy", money(d.gananciaHoy), "antes de comisiones y gastos"],
       ["Inventario", valor === null ? 'Stock / cost pending' : money(valor), prods.length + " productos"],
       ["Capital dormido", dormido === null ? 'Stock / cost pending' : money(dormido), "sin movimiento"],
@@ -2738,6 +2738,7 @@
         tipoProducto: p.tipoProducto || "normal",
         eventoNombre: (v.info && v.info.nombreEvento) || "",
         eventoId: (v.info && (v.info.eventoId || v.info.eventOccurrenceId || v.info.ocurrenciaId)) || null,
+        ...(v.info && v.info.eventoClave ? {eventoClave:v.info.eventoClave} : {}),
         formaPago: (v.info && v.info.formaPago) || "",
         eventoFecha: (v.info && v.info.fechaEvento) || "",
         eventoPersonas: (v.info && v.info.numPersonas) || null,

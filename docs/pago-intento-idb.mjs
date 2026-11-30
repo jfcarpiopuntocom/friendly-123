@@ -32,15 +32,26 @@ export function createPaymentIntentStore({indexedDB,namespace}={}){
   }
   function open(){
     return new Promise((resolve,reject)=>{
-      let req;
-      try{req=indexedDB.open(DB_NAME,1);}catch(error){reject(error);return;}
-      req.onupgradeneeded=()=>{
-        if(!req.result.objectStoreNames.contains(STORE))
-          req.result.createObjectStore(STORE,{keyPath:'key'});
+      let req, settled=false, timer;
+      const finish=(error,db)=>{
+        if(settled){try{db?.close();}catch(_){}return;}
+        settled=true;clearTimeout(timer);
+        if(error)reject(error);else resolve(db);
       };
-      req.onsuccess=()=>resolve(req.result);
-      req.onerror=()=>reject(req.error||new Error('Payment intent persistence unavailable'));
-      req.onblocked=()=>reject(new Error('Payment intent IndexedDB blocked'));
+      try{req=indexedDB.open(DB_NAME,1);}catch(error){finish(error);return;}
+      // Opening a connection has not started the payment transaction.
+      // A lost terminal event must not strand the receipt intent indefinitely.
+      timer=setTimeout(()=>finish(new Error('Payment intent IndexedDB open timeout')),8000);
+      req.onupgradeneeded=()=>{
+        if(settled){try{req.transaction.abort();}catch(_){}return;}
+        try{
+          if(!req.result.objectStoreNames.contains(STORE))
+            req.result.createObjectStore(STORE,{keyPath:'key'});
+        }catch(error){try{req.transaction.abort();}catch(_){}finish(error);}
+      };
+      req.onsuccess=()=>finish(null,req.result);
+      req.onerror=()=>finish(req.error||new Error('Payment intent persistence unavailable'));
+      req.onblocked=()=>finish(new Error('Payment intent IndexedDB blocked'));
     });
   }
   async function transact(mode,run){

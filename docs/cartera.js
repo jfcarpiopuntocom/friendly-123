@@ -694,13 +694,17 @@
       return Promise.resolve({ saldo: 0, movimientos: [] });
     }
     return global.AMG.Hechos.todos().then(function (todos) {
+      return saldoDesdeHechos(todos, clienteId, ventas);
+    });
+  }
+
+  function saldoDesdeHechos(todos, clienteId, ventas, verificacion) {
       var r = calcularSaldo(todos, clienteId, _ventasActuales(ventas));
-      return Promise.resolve(global.AMG.Hechos.verificarCadenas(todos)).then(function (integridad) {
+      return Promise.resolve(verificacion ? verificacion() : global.AMG.Hechos.verificarCadenas(todos)).then(function (integridad) {
         return { saldo: r.saldo, movimientos: r.movimientos, integridad: integridad, conflictosAplicacion: r.conflictosAplicacion, conflictosIdentidadExperimental: r.conflictosIdentidadExperimental || 0,
           saldoProvisional: Number(r.conflictosIdentidadExperimental || 0) > 0,
           aplicacionesAceptadas: r.aplicacionesAceptadas };
       });
-    });
   }
 
   /* Claude 2026-10-07 — VINCULO MANUAL de un cargo antiguo a su venta (solo dueno/admin; el
@@ -748,21 +752,48 @@
   }
   /* Para la pantalla de vinculo: saldo antes/despues de ligar el cargo a cada venta candidata
      (mismo cliente, fiado, activa, que aun no tiene otro cargo). */
-  function opcionesVinculo(clienteId, cargoId, ventas) {
+  function ventasVinculables(clienteId, ventas, base) {
+    var ocupadas = {};
+    base.movimientos.forEach(function (m) { if (m.ventaId) ocupadas[m.ventaId] = true; });
+    return (ventas || []).filter(function (v) {
+      return v && v.id && !ocupadas[v.id] && !v.anulada && !v.devuelta &&
+        String(v.clienteId || "") === String(clienteId) && v.info && v.info.formaPago === "fiado";
+    });
+  }
+  // Only the count is needed to render the customer card. Do not simulate
+  // hypothetical ledger mutations until the owner opens the options dialog.
+  function contarVinculos(clienteId, cargoIds, ventas, contexto) {
+    return (contexto ? Promise.resolve(contexto.todos) : global.AMG.Hechos.todos()).then(function (todos) {
+      var manuales = _vinculosManuales(todos, clienteId), cargos = new Map();
+      todos.forEach(function(h) {
+        if (h.tipo !== TIPOS.cargo || String(_d(h).clienteId || "") !== String(clienteId)) return;
+        var id = String(h.id);
+        if (!cargos.has(id)) cargos.set(id, h);
+      });
+      var validos = cargoIds.map(function(id) {
+        var cargo = cargos.get(String(id));
+        return !!(cargo && !_d(cargo).ventaId && !manuales[String(id)]);
+      });
+      var n = validos.some(Boolean) ? ventasVinculables(clienteId, ventas, contexto ? contexto.info : calcularSaldo(todos, clienteId, ventas)).length : 0;
+      return validos.map(function(ok) { return ok ? n : 0; });
+    });
+  }
+  function opcionesVinculo(clienteId, cargoId, ventas, opcionesLectura) {
     return global.AMG.Hechos.todos().then(function (todos) {
       var cargo = _cargoDe(todos, clienteId, cargoId);
       if (!cargo || _d(cargo).ventaId || _vinculosManuales(todos, clienteId)[String(cargoId)]) return null;
       var base = calcularSaldo(todos, clienteId, ventas);
-      var ocupadas = {};
-      base.movimientos.forEach(function (m) { if (m.ventaId) ocupadas[m.ventaId] = true; });
-      var opciones = (ventas || []).filter(function (v) {
-        return v && v.id && !ocupadas[v.id] && !v.anulada && !v.devuelta &&
-          String(v.clienteId || "") === String(clienteId) && v.info && v.info.formaPago === "fiado";
-      }).map(function (v) {
-        var hip = { id: "hipotesis", tipo: VINCULO, ts: Number.MAX_SAFE_INTEGER,
-          datos: { clienteId: String(clienteId), cargoId: String(cargoId), ventaId: v.id, accion: "vincular" } };
-        return { ventaId: v.id, valorActual: _centavosVenta(v) / 100, saldoAntes: base.saldo,
-          saldoDespues: calcularSaldo(todos.concat([hip]), clienteId, ventas).saldo };
+      var elegibles = ventasVinculables(clienteId, ventas, base);
+      var diferido = opcionesLectura && Object.prototype.hasOwnProperty.call(opcionesLectura, "previewId");
+      var elegido = diferido ? String(opcionesLectura.previewId || (elegibles[0] && elegibles[0].id) || "") : "";
+      var opciones = elegibles.map(function (v) {
+        var item = { ventaId: v.id, valorActual: _centavosVenta(v) / 100, saldoAntes: base.saldo };
+        if (!diferido || String(v.id) === elegido) {
+          var hip = { id: "hipotesis", tipo: VINCULO, ts: Number.MAX_SAFE_INTEGER,
+            datos: { clienteId: String(clienteId), cargoId: String(cargoId), ventaId: v.id, accion: "vincular" } };
+          item.saldoDespues = calcularSaldo(todos.concat([hip]), clienteId, ventas).saldo;
+        }
+        return item;
       });
       return { cargo: { id: cargo.id, monto: Number(_d(cargo).monto) || 0, motivo: _d(cargo).motivo || "" }, opciones: opciones };
     });
@@ -834,6 +865,7 @@
       return global.AMG.Cartera.registrarMovimiento(clienteId, "cargo", monto, motivo, { ventaId: ventaId }, true);
     },
     saldoDeCliente: saldoDeCliente,
+    saldoDesdeHechos: saldoDesdeHechos,
     calcularSaldo: calcularSaldo,
     vincularCargo: vincularCargo,
     aplicarAbono: aplicarAbono,
@@ -841,6 +873,7 @@
     claveCargo: claveCargo,
     desvincularCargo: desvincularCargo,
     opcionesVinculo: opcionesVinculo,
+    contarVinculos: contarVinculos,
     vistaCarteraSegunRol: vistaCarteraSegunRol,
     alertaActiva: alertaActiva,
     fijarAlerta: fijarAlerta
