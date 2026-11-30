@@ -137,6 +137,17 @@
    expensesCents:0,directExpensesCents:0,generalExpensesCents:0,contributionCents:null,houseAfterExpensesCents:null,
    cashCents:null,houseAdjustmentsCents:0,sourceIds:{sales:[],expenses:[],adjustments:[]},warnings:[],coverage:{sales:coverage.sales!==false,expenses:coverage.expenses!==false,adjustments:coverage.adjustments!==false},
    period:{from,to,zone},inventoryExpenseUnclassified:false};
+  // Keep the normal safe-integer path; retain exact overflow until the cut ends.
+  function accumulate(a,b){
+   if(a===null||!Number.isSafeInteger(b))return null;
+   if(typeof a==='bigint')return a+BigInt(b);
+   const n=a+b;
+   return Number.isSafeInteger(n)?n:BigInt(a)+BigInt(b);
+  }
+  function seal(a){
+   if(typeof a!=='bigint')return a;
+   const n=Number(a);return Number.isSafeInteger(n)?n:null;
+  }
   const warnings=new Set();let saleConflict=false,expenseConflict=false,adjustmentConflict=false,unknownReturn=false,directionUnknown=false;
   // Accrued contractual allocations, before payments. Refunds and corrections
   // share the same dated signed projection as profit; receipts never add earnings.
@@ -144,7 +155,7 @@
   function applyDirection(v,artist,house,sign){
    if(!v){directionUnknown=true;warnings.add('missing-adjustment-sale');return;}
    const receivable=v.direccionComision==='asociadoPaga',field=receivable?'commissionReceivableCents':'commissionPayableCents',amount=receivable?house:artist;
-   out[field]=sum([out[field],amount===null?null:sign*amount]);
+   out[field]=accumulate(out[field],amount===null?null:sign*amount);
   }
   const stable=v=>v&&typeof v==='object'?Array.isArray(v)?'['+v.map(stable).join(',')+']':'{'+Object.keys(v).sort().map(k=>JSON.stringify(k)+':'+stable(v[k])).join(',')+'}':JSON.stringify(v);
   function unique(records,kind,relevant){
@@ -185,10 +196,10 @@
    if(a.taxCents===null)warnings.add('invalid-tax');
    if(a.houseCents===null||a.artistCents===null)warnings.add('missing-split');
    if(a.costCents===null)warnings.add('missing-cost');
-   const apply=sign=>{out.netCents=sum([out.netCents,a.revenueCents===null?null:sign*a.revenueCents]);out.customerGrossCents=sum([out.customerGrossCents,a.customerGrossCents===null?null:sign*a.customerGrossCents]);out.taxCents=sum([out.taxCents,a.taxCents===null?null:sign*a.taxCents]);out.costCents=sum([out.costCents,a.costCents===null?null:sign*a.costCents]);out.houseShareCents=sum([out.houseShareCents,a.houseCents===null?null:sign*a.houseCents]);out.artistShareCents=sum([out.artistShareCents,a.artistCents===null?null:sign*a.artistCents]);};
-   if(inPeriod(original)||!from&&!to&&!original){out.salesCents=sum([out.salesCents,a.revenueCents]);apply(1);applyDirection(v,a.artistCents,a.grossHouseCents,1);}
+   const apply=sign=>{out.netCents=accumulate(out.netCents,a.revenueCents===null?null:sign*a.revenueCents);out.customerGrossCents=accumulate(out.customerGrossCents,a.customerGrossCents===null?null:sign*a.customerGrossCents);out.taxCents=accumulate(out.taxCents,a.taxCents===null?null:sign*a.taxCents);out.costCents=accumulate(out.costCents,a.costCents===null?null:sign*a.costCents);out.houseShareCents=accumulate(out.houseShareCents,a.houseCents===null?null:sign*a.houseCents);out.artistShareCents=accumulate(out.artistShareCents,a.artistCents===null?null:sign*a.artistCents);};
+   if(inPeriod(original)||!from&&!to&&!original){out.salesCents=accumulate(out.salesCents,a.revenueCents);apply(1);applyDirection(v,a.artistCents,a.grossHouseCents,1);}
    if(v.devuelta){
-    if(returned&&inPeriod(returned)||!from&&!to&&!returned){out.returnedCents=sum([out.returnedCents,a.revenueCents]);apply(-1);applyDirection(v,a.artistCents,a.grossHouseCents,-1);}
+    if(returned&&inPeriod(returned)||!from&&!to&&!returned){out.returnedCents=accumulate(out.returnedCents,a.revenueCents);apply(-1);applyDirection(v,a.artistCents,a.grossHouseCents,-1);}
     else if(!returned){unknownReturn=true;warnings.add('undated-return');}
    }
   }
@@ -216,7 +227,7 @@
    if(!day(a.fecha,zone)||artist===null||house===null||sum([artist,house])!==0||a.tipo==='devolucion'||a.tipo==='recalculo-retroactivo'){
     adjustmentConflict=true;warnings.add('unreconciled-commission-adjustment');continue;
    }
-   out.houseShareCents=sum([out.houseShareCents,house]);out.artistShareCents=sum([out.artistShareCents,artist]);out.houseAdjustmentsCents=sum([out.houseAdjustmentsCents,house]);applyDirection(sale,artist,house,1);
+   out.houseShareCents=accumulate(out.houseShareCents,house);out.artistShareCents=accumulate(out.artistShareCents,artist);out.houseAdjustmentsCents=accumulate(out.houseAdjustmentsCents,house);applyDirection(sale,artist,house,1);
    if(a.id!=null)out.sourceIds.adjustments.push(String(a.id));
   }
   if(adjustmentConflict){out.houseShareCents=null;out.artistShareCents=null;out.houseAdjustmentsCents=null;}
@@ -241,14 +252,15 @@
    const c=amount!==null&&Number.isSafeInteger(amount)&&day(g.fecha,zone)?amount:null;
    if(c===null)warnings.add('invalid-expense');
    if(g.id!=null)out.sourceIds.expenses.push(String(g.id));
-   out.expensesCents=sum([out.expensesCents,c]);
-   const field=direct?'directExpensesCents':'generalExpensesCents';out[field]=sum([out[field],c]);
+   out.expensesCents=accumulate(out.expensesCents,c);
+   const field=direct?'directExpensesCents':'generalExpensesCents';out[field]=accumulate(out[field],c);
    if(g.categoria==='inventory'){out.inventoryExpenseUnclassified=true;warnings.add('unclassified-inventory-expense');}
   }
   if(saleConflict||invalidPeriod||!out.coverage.sales||coverage.coherent===false)out.salesCount=null;
   if(saleConflict||unknownReturn||invalidPeriod||!out.coverage.sales){for(const k of ['salesCents','returnedCents','netCents','customerGrossCents','taxCents','costCents','artistShareCents','houseShareCents'])out[k]=null;}
   if(expenseConflict||invalidPeriod||!out.coverage.expenses){for(const k of ['expensesCents','directExpensesCents','generalExpensesCents'])out[k]=null;}
   if(!out.coverage.sales)warnings.add('missing-sales-coverage');if(!out.coverage.expenses)warnings.add('missing-expenses-coverage');if(invalidPeriod)warnings.add('invalid-period');
+  for(const k of Object.keys(out))if(typeof out[k]==='bigint')out[k]=seal(out[k]);
   out.contributionCents=out.inventoryExpenseUnclassified?null:sum([out.houseShareCents,out.costCents===null?null:-out.costCents,out.directExpensesCents===null?null:-out.directExpensesCents]);
   out.houseAfterExpensesCents=out.inventoryExpenseUnclassified||scoped&&out.generalExpensesCents!==0?null:sum([out.houseShareCents,out.costCents===null?null:-out.costCents,out.expensesCents===null?null:-out.expensesCents]);
   if(!out.coverage.adjustments){out.contributionCents=null;out.houseAfterExpensesCents=null;}
