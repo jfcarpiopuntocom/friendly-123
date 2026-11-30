@@ -6494,7 +6494,7 @@ async function cargarGastos(){
     }).reduce((n, v) => n + Math.round((Number(v.precioUnit) || 0) * (Number(v.cantidad) || 0) * 100), 0);
     let centsAbonos = 0;
     if (window.AMG && window.AMG.Hechos && window.AMG.Hechos.todos) {
-      const hs = await window.AMG.Hechos.todos();
+      const hs = await window.AMG.Hechos.todos("cartera_abono");
       hs.forEach((h) => {
         if (!h || h.tipo !== "cartera_abono") return;
         const d = (h.datos && h.datos.payload) ? h.datos.payload : (h.datos || {});

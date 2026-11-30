@@ -1,10 +1,10 @@
 {
-  "version": "v0.9.38",
+  "version": "v0.9.40",
   "fecha": "2026-11-29",
-  "changelog": "v0.9.38: candidato UX incremental — contención móvil, contraste, microcopy ES/EN, ayuda y controles táctiles/teclado. Conserva Undo 5 s, capa contable y motor.",
+  "changelog": "v0.9.40: mejoras de mostrador, inventario, cartera y dashboard.",
   "requerida": false,
-  "shell": "f123-shell-v938",
+  "shell": "f123-shell-v940",
   "apagar": [],
-  "releaseName": "v0.9.38",
-  "cacheGeneration": "golden476"
+  "releaseName": "v0.9.40",
+  "cacheGeneration": "golden478"
 }
