@@ -106,14 +106,14 @@
   // ---------------------------------------------------------------------------
   /* Se engancha DESPUES de pintarSaldoCartera (index.html) en vez de
      reemplazarla: si este archivo no carga, el saldo se sigue viendo igual. */
-  function adornar(clienteId) {
+  function adornar(clienteId, estadoPrometido, vigente) {
     var el = document.getElementById("cartera-" + clienteId);
     if (!el || !global.AMG || !global.AMG.PlanPagos) return;
     // La casilla de avisarme manda: si esta apagada, no se anuncia nada.
     var avisar = true;
     try { avisar = global.AMG.Cartera ? global.AMG.Cartera.alertaActiva(clienteId) : true; } catch (_) {}
-    global.AMG.PlanPagos.estadoDelPlan(clienteId).then(function (e) {
-      if (!e.hayPlan) return;
+    (estadoPrometido ? Promise.resolve(estadoPrometido) : global.AMG.PlanPagos.estadoDelPlan(clienteId)).then(function (e) {
+      if ((vigente && !vigente()) || document.getElementById("cartera-" + clienteId) !== el || !e || !e.hayPlan) return;
       if (document.getElementById("pp-chip-" + clienteId)) return;
       var c = COLORES[e.estado] || COLORES.al_dia;
       var extra = e.diferencia < 0 ? " " + fmt(-e.diferencia) : (e.diferencia > 0 ? " " + fmt(e.diferencia) : "");
@@ -152,8 +152,12 @@
   var original = global.pintarSaldoCartera;
   if (typeof original === "function") {
     global.pintarSaldoCartera = function (clienteId) {
-      var r = original.apply(this, arguments);
-      Promise.resolve(r).then(function () { adornar(clienteId); }).catch(function () {});
+      var el = document.getElementById("cartera-" + clienteId);
+      var scope = function () { return JSON.stringify([global.OC_AUTH_SESSION_EPOCH || 0, global.OCAuth?.rolActual?.(), global.OCAuth?.usuarioActual?.()?.id, global.OCTienda?.cuadernoId?.(), global.OCTienda?.licenciaActual?.()]); };
+      var contexto = scope(), estadoPrometido = arguments[2];
+      var r = original.apply(this, arguments), lectura = el && el.__carteraLectura;
+      var vigente = function () { return el && document.getElementById("cartera-" + clienteId) === el && el.__carteraLectura === lectura && contexto === scope(); };
+      Promise.resolve(r).then(function (ok) { if (ok !== false && vigente()) adornar(clienteId, estadoPrometido, vigente); }).catch(function () {});
       return r;
     };
   }
@@ -940,25 +944,68 @@
       return r.json();
     }).then(function (d) {
       var lista = ((d && d.clientes) || d || []).filter(function (c) { return c && !c.borrado && !c.despedido; });
-      return Promise.all(lista.map(function (c) {
-        return global.AMG.PlanPagos.estadoDelPlan(c.id).then(function (e) {
-          return { id: c.id, nombre: c.nombre, estado: e };
-        });
-      }));
+      var planes = global.AMG.PlanPagos;
+      var estados = typeof planes.estadosDePlanes === "function"
+        ? planes.estadosDePlanes(lista.map(function (c) { return c.id; }))
+        : Promise.all(lista.map(function (c) { return planes.estadoDelPlan(c.id); }));
+      return estados.then(function (resultados) {
+        return lista.map(function (c, i) { return { id: c.id, nombre: c.nombre, estado: resultados[i] }; });
+      });
     }).catch(function () { return null; });
   }
 
+  var revisionResumenHoy = 0, generacionSesionPlanes = 0;
+
+  function identidadPlanes() {
+    try {
+      var auth = global.OCAuth, tienda = global.OCTienda, persona = global.OCCurrentUser;
+      return JSON.stringify([generacionSesionPlanes, global.OC_AUTH_SESSION_EPOCH || 0,
+        auth && auth.rolActual(), tienda && tienda.licenciaActual && tienda.licenciaActual(), tienda && tienda.cuadernoId && tienda.cuadernoId(), persona && persona.id]);
+    } catch (_) { return null; }
+  }
+
+  function limpiarResumenHoy() {
+    var caja = document.getElementById("pp-hoy");
+    if (caja) { caja.classList.remove("hay"); caja.innerHTML = ""; }
+  }
+
+  var resumenEnCurso = null;
   function refrescarHoy() {
+    var identidad = identidadPlanes();
+    if (identidad === null || !esDueno()) { revisionResumenHoy++; limpiarResumenHoy(); return Promise.resolve(); }
+    if (resumenEnCurso && resumenEnCurso.identidad === identidad) {
+      resumenEnCurso.trailing = true;
+      revisionResumenHoy++;
+      return resumenEnCurso.promise;
+    }
+    var trabajo = { identidad: identidad, trailing: false };
+    resumenEnCurso = trabajo;
+    trabajo.promise = Promise.resolve().then(function repetir() {
+      if (resumenEnCurso !== trabajo || identidad !== identidadPlanes() || !esDueno()) return;
+      trabajo.trailing = false;
+      return Promise.resolve(ejecutarResumenHoy()).then(function () {
+        if (trabajo.trailing) return repetir();
+      });
+    }).finally(function () {
+      if (resumenEnCurso === trabajo) resumenEnCurso = null;
+    });
+    return trabajo.promise;
+  }
+
+  function ejecutarResumenHoy() {
     var caja = document.getElementById("pp-hoy");
     if (!caja) return;
-    if (!esDueno()) { caja.classList.remove("hay"); return; }
-    clientesConEstado().then(function (todos) {
+    var revision = ++revisionResumenHoy, identidad = identidadPlanes();
+    function sesionVigente() { return identidad !== null && esDueno() && identidad === identidadPlanes(); }
+    if (!sesionVigente()) { limpiarResumenHoy(); return; }
+    return clientesConEstado().then(function (todos) {
+      if (revision !== revisionResumenHoy || !sesionVigente() || document.getElementById("pp-hoy") !== caja) return;
       var atrasados = (todos || []).filter(function (x) {
         if (!x.estado.hayPlan || x.estado.estado !== "atrasado") return false;
         // La casilla de avisarme manda tambien aca.
         try { return global.AMG.Cartera ? global.AMG.Cartera.alertaActiva(x.id) : true; } catch (_) { return true; }
       });
-      if (!atrasados.length) { caja.classList.remove("hay"); caja.innerHTML = ""; return; }
+      if (!atrasados.length) { limpiarResumenHoy(); return; }
       var total = atrasados.reduce(function (a, x) { return a + Math.abs(x.estado.diferencia); }, 0);
       var n = atrasados.length;
       caja.innerHTML =
@@ -968,16 +1015,17 @@
         '<button type="button" id="pp-ver">See who they are</button>';
       caja.classList.add("hay");
       caja.querySelector("#pp-ver").addEventListener("click", function () {
+        if (!sesionVigente()) return;
         var b = document.querySelector('nav button[data-vista="clientes"]');
         if (b) b.click();
-        setTimeout(function () { aplicarFiltro("atrasados"); }, 400);
+        setTimeout(function () { if (sesionVigente()) aplicarFiltro("atrasados"); }, 400);
       });
     });
   }
 
   var solicitudFiltro = 0;
   function aplicarFiltro(cual) {
-    var solicitud = ++solicitudFiltro;
+    var solicitud = ++solicitudFiltro, identidad = identidadPlanes();
     var barra = document.getElementById("pp-filtro");
     if (barra) {
       barra.querySelectorAll("button").forEach(function (b) {
@@ -987,7 +1035,7 @@
     var estado = document.getElementById("pp-filtro-vacio");
     if (estado) estado.hidden = true;
     return (cual === "todos" ? Promise.resolve([]) : clientesConEstado()).then(function (todos) {
-      if (solicitud !== solicitudFiltro || !esDueno()) return;
+      if (solicitud !== solicitudFiltro || !esDueno() || identidad === null || identidad !== identidadPlanes()) return;
       var mapa = Object.create(null);
       (todos || []).forEach(function (x) { mapa[x.id] = x.estado; });
       var visibles = 0;
@@ -1046,7 +1094,11 @@
     refrescarHoy();
   }
 
-  global.addEventListener("oc-login", function () { setTimeout(montar, 600); });
+  global.addEventListener("oc-login", function () {
+    generacionSesionPlanes += 1;
+    limpiarResumenHoy();
+    setTimeout(montar, 600);
+  });
   global.addEventListener("oc-sync-merge", function () { try { refrescarHoy(); } catch (_) {} });
   global.addEventListener("oc-catalogo-cambiado", function () { try { refrescarHoy(); } catch (_) {} });
   try {
@@ -1060,8 +1112,8 @@
     solicitudFiltro += 1;
     var estado = document.getElementById("pp-filtro-vacio");
     if (estado) estado.hidden = true;
-    var c = document.getElementById("pp-hoy");
-    if (c) { c.classList.remove("hay"); c.innerHTML = ""; }
+    generacionSesionPlanes += 1;
+    limpiarResumenHoy();
   });
 
   global.AMG = global.AMG || {};

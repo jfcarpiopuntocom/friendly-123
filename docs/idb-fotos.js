@@ -521,15 +521,22 @@
   /* Copia cada foto por-id al store content-addressed y devuelve la relacion
      exacta id -> hash. Es idempotente: nunca borra ni renombra nada. Esto blinda
      evidencia vieja ANTES de cualquier self-heal, sync o render. */
-  async function blindarEvidencia() {
-    const porId = await leerTodas();
+  async function blindarEvidencia(snapshot) {
+    const porId = snapshot === undefined ? await leerTodas() : snapshot;
     const legacy = leerLegacyTodas();
     const mapaIdHash = {};
+    const hashes = new Map();
+    async function blindar(dataUrl) {
+      if (hashes.has(dataUrl)) return hashes.get(dataUrl);
+      const hash = await guardarFotoContenido(dataUrl);
+      if (hash) hashes.set(dataUrl, hash);
+      return hash;
+    }
     for (const id of Object.keys(porId || {})) {
       const dataUrl = porId[id];
       if (!dataUrl) continue;
       try {
-        const hash = await guardarFotoContenido(dataUrl);
+        const hash = await blindar(dataUrl);
         if (hash) mapaIdHash[id] = hash;
       } catch (_) {}
     }
@@ -539,7 +546,7 @@
     for (const id of Object.keys(legacy || {})) {
       const dataUrl = legacy[id];
       if (!dataUrl) continue;
-      try { await guardarFotoContenido(dataUrl); } catch (_) {}
+      try { await blindar(dataUrl); } catch (_) {}
     }
     return mapaIdHash;
   }
@@ -688,8 +695,33 @@
   // IndexedDB, pero el original f123_foto_percha_* se conserva como segunda
   // evidencia. El escaneo se repite de forma idempotente por si aparece una
   // copia legacy después de una restauración/importación.
-  async function migrarSiHaceFalta() {
-    if (!SOPORTADO) return;
+  // H19: share only work in the same wave, never cache a completed rescue.
+  // Calls arriving after a scan begins request a trailing pass: an import can
+  // introduce new legacy bytes during any await. No evidence is skipped.
+  let rescateActual = null, rescateSiguiente = null;
+  function migrarSiHaceFalta() {
+    if (!SOPORTADO) return Promise.resolve();
+    if (!rescateActual) {
+      const ciclo = { iniciado: false, promesa: null };
+      rescateActual = ciclo;
+      ciclo.promesa = Promise.resolve().then(() => {
+        ciclo.iniciado = true;
+        return migrarFotosLegacy();
+      }).finally(() => {
+        if (rescateActual === ciclo) rescateActual = null;
+      });
+      return ciclo.promesa;
+    }
+    if (!rescateActual.iniciado) return rescateActual.promesa;
+    if (!rescateSiguiente) {
+      rescateSiguiente = rescateActual.promesa.catch(() => {}).then(() => {
+        rescateSiguiente = null;
+        return migrarSiHaceFalta();
+      });
+    }
+    return rescateSiguiente;
+  }
+  async function migrarFotosLegacy() {
     // G10/G10b primero: rescatar ambas ventanas historicas en cada arranque.
     // Ambas son idempotentes y copy-only: no borran ni pisan una foto actual.
     const dbPre = await rescatarDbPreAislamiento();

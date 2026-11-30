@@ -51,7 +51,7 @@ function balanceApp(info){
  app.document.getElementById=()=>el;app.API='/api';app.escHtml=s=>String(s);
  app.fmtMoney=n=>'$'+Number(n).toFixed(2);app._accionesVinculoCartera=()=>'';app.t=s=>s;
  app.OCI18n={locale:()=> 'en-US'};app.fetch=async()=>({ok:true,json:async()=>info});
- const src=require('./helpers/page-source.cjs').readFileSync(path.join(__dirname,'../docs/index.html'),'utf8'),a=src.indexOf('async function pintarSaldoCartera(clienteId) {');
+ const src=require('./helpers/page-source.cjs').readFileSync(path.join(__dirname,'../docs/index.html'),'utf8'),a=src.indexOf('async function pintarSaldoCartera(clienteId, datoPrometido) {');
  vm.runInContext(src.slice(a,src.indexOf('\nfunction ',a)),app);
  return {app,el};
 }
@@ -68,7 +68,7 @@ test('a real gap still warns while keeping the recorded payment visible',async()
 });
 test('an old balance response cannot repaint debt after a newer payment response',async()=>{
  const {app,el}=balanceApp(zero);let release,requests=0;
- app.fetch=async()=>({json:async()=>++requests===1?await new Promise(r=>{release=r}):zero});
+ app.fetch=async()=>({ok:true,json:async()=>++requests===1?await new Promise(r=>{release=r}):zero});
  const older=app.pintarSaldoCartera('synthetic');await new Promise(r=>setImmediate(r));
  await app.pintarSaldoCartera('synthetic');release({...zero,saldo:-15});await older;
  assert.match(el.innerHTML,/Account settled/);assert.doesNotMatch(el.innerHTML,/Debt \$15/);

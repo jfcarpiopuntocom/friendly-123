@@ -6,10 +6,10 @@ function read(name){return fs.readFileSync(path.join(root,name),'utf8');}
 function fixture(source,hasIndex=true,fail=false){
  const rows=Array.from({length:20000},(_,i)=>({id:'sale-'+i,tipo:'venta',ts:i}));
  rows.push({id:'b',tipo:'cartera_abono',ts:3},{id:'a',tipo:'cartera_abono',ts:3},{id:'c',tipo:'cartera_abono',ts:2});
- let full=0,index=0,request;
- const req=items=>{request={result:items};queueMicrotask(()=>fail?(request.error=Error('read failed'),request.onerror()):request.onsuccess());return request;};
+ let full=0,index=0,request,tx;
+ const req=items=>{request={result:items};const current=tx;queueMicrotask(()=>{if(fail){request.error=Error('read failed');request.onerror();current.error=request.error;current.onabort?.();}else{request.onsuccess();queueMicrotask(()=>current.oncomplete?.());}});return request;};
  const st={indexNames:{contains:k=>hasIndex&&k==='tipo'},getAll:()=>{full++;return req(rows)},index:k=>{assert.equal(k,'tipo');return {getAll:t=>{index++;return req(rows.filter(h=>h.tipo===t));}};}};
- const db={transaction:(name,mode)=>{assert.equal(mode,'readonly');return {objectStore:()=>st};}};
+ const db={transaction:(name,mode)=>{assert.equal(mode,'readonly');tx={objectStore:()=>st};return tx;}};
  const todos=new Function('abrirDB','STORE',cut(source,'function todos(','function contar(')+';return todos;')(()=>Promise.resolve(db),'hechos');
  return {todos,stats:()=>({full,index})};
 }

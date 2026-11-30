@@ -135,7 +135,8 @@
   // Lectura de hechos
   // ---------------------------------------------------------------------------
 
-  function hechosDe(clienteId) {
+  function hechosDe(clienteId, contexto) {
+    if (contexto) return Promise.resolve(_sinDuplicados(contexto.todos.filter(function (h) { return String(_d(h).clienteId || "") === String(clienteId); }), "clienteId"));
     if (!global.AMG || !global.AMG.Hechos || !global.AMG.Hechos.todos) {
       return Promise.resolve([]);
     }
@@ -159,8 +160,8 @@
   /* Devuelve el plan vigente, o null. Un plan_pago_anulado posterior lo mata.
      null es el caso NORMAL: la mayoria de los fiados no tienen plan y asi debe
      seguir siendo. No inventar un plan por defecto. */
-  function planActivo(clienteId) {
-    return hechosDe(clienteId).then(function (hs) {
+  function planActivo(clienteId, contexto) {
+    return hechosDe(clienteId, contexto).then(function (hs) {
       var creados = hs.filter(function (h) { return h.tipo === TIPO_CREADO; }).sort(function (a, b) { return fechaDe(a) - fechaDe(b); });
       if (!creados.length) return null;
       var ultimo = creados[creados.length - 1];
@@ -279,10 +280,11 @@
      anunciar. Sin esto, alguien que pago todo seguia viendo "Proxima cuota".
      La consulta al saldo es blanda a proposito: si el modulo de saldos no esta
      cargado, el motor sigue funcionando como antes. */
-  function saldoActual(duenoId) {
+  function saldoActual(duenoId, contexto) {
     try {
       if (global.AMG && global.AMG.Cartera && global.AMG.Cartera.saldoDeCliente) {
-        return global.AMG.Cartera.saldoDeCliente(duenoId).then(function (s) { return s.saldo; });
+        var C = global.AMG.Cartera;
+        return (contexto && C.saldoDesdeHechos ? C.saldoDesdeHechos(contexto.todos, duenoId, undefined, contexto.verificar) : C.saldoDeCliente(duenoId)).then(function (s) { return s.saldo; });
       }
       /* SOLO Cartera. Ver el comentario gemelo en consultorio-123: cada app
          consulta su propio modulo de saldo, nunca el primero que exista. */
@@ -290,11 +292,11 @@
     return Promise.resolve(null);
   }
 
-  function estadoDelPlan(clienteId, ahora) {
+  function estadoDelPlan(clienteId, ahora, contexto) {
     var hoy = aDia(ahora || Date.now());
-    return planActivo(clienteId).then(function (plan) {
+    return planActivo(clienteId, contexto).then(function (plan) {
       if (!plan) return { hayPlan: false, estado: "sin_plan" };
-      return saldoActual(clienteId).then(function (saldo) {
+      return saldoActual(clienteId, contexto).then(function (saldo) {
         /* saldo >= 0 significa que no debe nada: el plan esta cumplido.
            null = no se pudo consultar, y entonces se sigue de largo. */
         if (saldo !== null && saldo >= 0) {
@@ -305,7 +307,7 @@
                    diferencia: 0, proximoVencimiento: null,
                    avisarDesdeDias: plan.avisarDesdeDias };
         }
-        return hechosDe(clienteId).then(function (hs) {
+        return hechosDe(clienteId, contexto).then(function (hs) {
         var abonado = hs.filter(function (h) {
           return h.tipo === "cartera_abono" && fechaDe(h) >= plan.creadoEn;
         }).reduce(function (a, h) { return a + (Number(_d(h).monto) || 0); }, 0);
@@ -349,6 +351,23 @@
     });
   }
 
+  // One immutable-in-use snapshot per list projection. Keep chain verification;
+  // memoize its promise only inside this call, never across revisions.
+  function estadosDePlanes(ids, ahora) {
+    var H = global.AMG && global.AMG.Hechos;
+    if (!H || typeof H.todos !== "function") return Promise.reject(new Error("Plan ledger unavailable"));
+    return H.todos().then(function (todos) {
+      if (!Array.isArray(todos)) throw new Error("Plan ledger unavailable");
+      var verificacion;
+      var contexto = { todos: todos, verificar: function () {
+        if (!verificacion) verificacion = Promise.resolve().then(function () { return H.verificarCadenas(todos); });
+        return verificacion;
+      } };
+      var corte = ahora || Date.now();
+      return Promise.all(ids.map(function (id) { return estadoDelPlan(id, corte, contexto); }));
+    });
+  }
+
   /* Fecha en palabras: "15 de septiembre". Nunca 2026-09-15 en pantalla. */
   var MESES = ["January", "February", "March", "April", "May", "June",
                "July", "August", "September", "October", "November", "December"];
@@ -366,6 +385,7 @@
     anularPlan: anularPlan,
     planActivo: planActivo,
     estadoDelPlan: estadoDelPlan,
+    estadosDePlanes: estadosDePlanes,
     fechaEnPalabras: fechaEnPalabras,
     // expuesta para poder probar el clamp de fin de mes sin montar la UI
     _sumarPeriodos: sumarPeriodos

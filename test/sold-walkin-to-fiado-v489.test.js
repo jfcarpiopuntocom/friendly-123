@@ -32,7 +32,12 @@ for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]]){
  await ctx.route('**/*',async r=>{const u=new URL(r.request().url());if(u.origin!==ORIGIN)return r.abort();const f=path.resolve(DOCS,u.pathname.slice(1));if(!f.startsWith(DOCS+path.sep))return r.abort();try{await r.fulfill({status:200,contentType:({'.html':'text/html','.js':'application/javascript','.json':'application/json','.css':'text/css','.woff2':'font/woff2'})[path.extname(f)]||'application/octet-stream',body:fs.readFileSync(f)});}catch{await r.fulfill({status:404,body:'Missing fixture asset'});}});
  await ctx.addInitScript(()=>{window.WebSocket=class{constructor(){this.readyState=3}addEventListener(){}send(){}close(){}};});
  const page=await ctx.newPage();await page.goto(ORIGIN+'/index.html');
- await page.waitForFunction(()=>window.AMG&&AMG.Hechos&&window.OCAuth&&typeof cargarVentasSold==='function');
+ await page.waitForFunction(()=>window.AMG&&AMG.Hechos&&window.OCAuth);
+ // v937 deliberately defers application scripts until the login event. Use
+ // the same synthetic post-PIN initialization as ux-port31-quick-sale-buyer.
+ await page.evaluate(()=>{OCAuth.rolActual=()=> 'dueno'; document.getElementById('oc-gate').style.display='none'; document.body.style.overflow='';window.dispatchEvent(new CustomEvent('oc-login',{detail:{rol:'dueno',demo:false}}));});
+ await page.waitForFunction(()=>window.__ocPostPinListo&&typeof cargarVentasSold==='function');
+ if(await page.locator('#am-welcome.abierto').isVisible())await page.locator('#am-welcome-ok').click();
  const fx=await page.evaluate(async()=>{
   OCAuth.rolActual=()=> 'dueno';if(window.OCTabSession)OCTabSession.isCurrent=()=>true;
   document.querySelectorAll('[id*="gate"]').forEach(e=>e.style.display='none');

@@ -281,9 +281,14 @@ document.getElementById("btnSellarVenta") && document.getElementById("btnSellarV
 async function cargarGridVender(){
   const grid = document.getElementById("gridVender");
   if (!grid) return;
+  const revision = grid.__f123Read = (grid.__f123Read || 0) + 1;
+  const contexto = () => JSON.stringify([ubicacionActual, window.OC_AUTH_SESSION_EPOCH || 0, window.OCTienda?.cuadernoId?.(), window.OCAuth?.rolActual?.(), window.OCAuth?.usuarioActual?.()?.id]);
+  const inicio = contexto();
+  const vigente = () => grid.__f123Read === revision && document.getElementById("gridVender") === grid && contexto() === inicio;
+  if (grid.__f123Scope !== inicio) { grid.innerHTML = ""; window._productosVenderCache = []; grid.__f123Scope = inicio; }
   let productos;
-  try { productos = await (await fetch(`${API}/productos?ubicacionId=${ubicacionActual}`)).json(); } catch (_) { return; }
-  if (!Array.isArray(productos)) return;
+  try { const res = await fetch(`${API}/productos?ubicacionId=${ubicacionActual}`); if (res.ok === false) return; productos = await res.json(); } catch (_) { return; }
+  if (!vigente() || !Array.isArray(productos)) return;
   window._productosVenderCache = productos;
   productos.sort((a, b) => (b.estrella - a.estrella) || a.nombre.localeCompare(b.nombre));
   /* Las categorias del pulldown salen de los productos REALES del negocio, no
@@ -1021,48 +1026,75 @@ if (elVentasSold) elVentasSold.addEventListener("toggle", function(){ if (this.o
 // CSV. Todo aditivo — mismo patron que el selector de cliente, sin reordenar
 // nada. El backend ya acepta body.info.{nombreEvento,fechaEvento}.
 // ============================================================================
-let _eventoActivo = null;
-try { const _rawEv = localStorage.getItem("f123_evento_activo"); if (_rawEv) _eventoActivo = JSON.parse(_rawEv); } catch (_) {}
-function infoEventoActivo() {
-  if (_eventoActivo && _eventoActivo.nombre) return { nombreEvento: _eventoActivo.nombre, fechaEvento: _eventoActivo.fecha || "" };
-  return undefined;
+let _eventoActivo = null, _eventoLectura=0;
+try { const raw=localStorage.getItem("f123_evento_activo"); if(raw) _eventoActivo=JSON.parse(raw); } catch(_){}
+function _eventoCuaderno(){return String(window.OCTienda?.cuadernoId?.()||"")}
+function _eventoContexto(){return JSON.stringify([window.OC_AUTH_SESSION_EPOCH||0,window.OCAuth?.rolActual?.(),window.OCAuth?.usuarioActual?.()?.id,_eventoCuaderno()])}
+function _claveEventoFila(r){return window.OCBusinessReadModel.eventKey(r,localStorage.getItem("f123_timezone")||Intl.DateTimeFormat().resolvedOptions().timeZone)}
+function _eventoNuevo(nombre,fecha){
+ const eventoId=crypto.randomUUID?crypto.randomUUID():Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("");
+ return {nombre,fecha,eventoId,clave:"id:"+eventoId,cuaderno:_eventoCuaderno()};
 }
-function _guardarEventoActivo() {
-  try { if (_eventoActivo && _eventoActivo.nombre) localStorage.setItem("f123_evento_activo", JSON.stringify(_eventoActivo)); else localStorage.removeItem("f123_evento_activo"); } catch (_) {}
+function infoEventoActivo(){
+ const e=_eventoActivo;
+ if(!e||!e.nombre||!e.clave||e.cuaderno!==_eventoCuaderno())return undefined;
+ return {nombreEvento:e.nombre,fechaEvento:e.fecha||"",eventoFechaSeleccionada:e.fecha||"",...(e.eventoId?{eventoId:e.eventoId}:{eventoClave:e.clave})};
 }
-function _refrescarEventoUI() {
-  const activo = !!(_eventoActivo && _eventoActivo.nombre);
-  const inv = document.getElementById("btnEventoInvitados");
-  const exp = document.getElementById("btnEventoExport");
-  const hint = document.getElementById("oc-evento-hint");
-  if (inv) inv.style.display = activo ? "" : "none";
-  if (exp) exp.style.display = activo ? "" : "none";
-  if (hint) hint.style.display = activo ? "" : "none";
+function _guardarEventoActivo(){
+ try{if(_eventoActivo&&_eventoActivo.nombre)localStorage.setItem("f123_evento_activo",JSON.stringify(_eventoActivo));else localStorage.removeItem("f123_evento_activo")}catch(_){}
 }
-async function poblarSelectEventos() {
-  const sel = document.getElementById("ventaEvento");
-  if (!sel) return;
-  let rows = [];
-  try { rows = await (await fetch(`${API}/ventas/todas`)).json(); } catch (_) { rows = []; }
-  const mapa = new Map();
-  (rows || []).forEach((r) => { const n = (r.eventoNombre || "").trim(); if (n && !mapa.has(n)) mapa.set(n, r.eventoFecha || ""); });
-  // Un evento recien creado sin ventas aun no aparece en /ventas/todas: se agrega.
-  if (_eventoActivo && _eventoActivo.nombre && !mapa.has(_eventoActivo.nombre)) mapa.set(_eventoActivo.nombre, _eventoActivo.fecha || "");
-  const nombres = Array.from(mapa.keys()).sort((a, b) => a.localeCompare(b));
-  sel.innerHTML = `<option value="">${escHtml(t("sold.noEvent"))}</option>` +
-    nombres.map((n) => { const f = mapa.get(n) || ""; return `<option value="${escHtml(n)}" data-fecha="${escHtml(f)}">${escHtml(n)}${f ? ` · ${escHtml(String(f).slice(0, 10))}` : ""}</option>`; }).join("");
-  sel.value = (_eventoActivo && _eventoActivo.nombre) || "";
-  _refrescarEventoUI();
+function _refrescarEventoUI(){
+ const activo=!!infoEventoActivo();
+ const inv=document.getElementById("btnEventoInvitados"),exp=document.getElementById("btnEventoExport"),hint=document.getElementById("oc-evento-hint");
+ if(inv)inv.style.display=activo?"":"none";
+ if(exp)exp.style.display=activo?"":"none";
+ if(hint)hint.style.display=activo?"":"none";
 }
-async function _ventasDelEventoActivo() {
-  if (!(_eventoActivo && _eventoActivo.nombre)) return [];
-  let rows = [];
-  try { rows = await (await fetch(`${API}/ventas/todas`)).json(); } catch (_) { rows = []; }
-  const n = _eventoActivo.nombre;
-  return (rows || []).filter((r) => (r.eventoNombre || "").trim() === n);
+async function poblarSelectEventos(){
+ const sel=document.getElementById("ventaEvento");if(!sel)return;
+ const lectura=++_eventoLectura,contexto=_eventoContexto(),previo=_eventoActivo;
+ let rows;
+ try{const res=await fetch(`${API}/ventas/todas?proyeccion=destinos`);if(!res.ok)return;rows=await res.json()}catch(_){return}
+ if(!Array.isArray(rows)||lectura!==_eventoLectura||contexto!==_eventoContexto()||previo!==_eventoActivo||document.getElementById("ventaEvento")!==sel)return;
+ const mapa=new Map();
+ for(const r of rows){
+  const nombre=String(r.eventoNombre||"").trim(),clave=_claveEventoFila(r);
+  if(nombre&&clave&&!mapa.has(clave))mapa.set(clave,{nombre,fecha:r.eventoFecha||"",eventoId:r.eventoId||null,clave,cuaderno:_eventoCuaderno()});
+ }
+ if(_eventoActivo){
+  if(_eventoActivo.cuaderno&&_eventoActivo.cuaderno!==_eventoCuaderno())_eventoActivo=null;
+  else if(!_eventoActivo.clave){
+   const matches=[...mapa.values()].filter(e=>e.nombre===_eventoActivo.nombre&&(!_eventoActivo.fecha||e.fecha===_eventoActivo.fecha));
+   if(matches.length===1)_eventoActivo=matches[0];
+   else if(![...mapa.values()].some(e=>e.nombre===_eventoActivo.nombre)){
+    _eventoActivo=_eventoNuevo(_eventoActivo.nombre,_eventoActivo.fecha||"");mapa.set(_eventoActivo.clave,_eventoActivo);
+   }else _eventoActivo=null;
+  }else if(mapa.has(_eventoActivo.clave))_eventoActivo=mapa.get(_eventoActivo.clave);
+  else if(_eventoActivo.eventoId&&_eventoActivo.cuaderno===_eventoCuaderno())mapa.set(_eventoActivo.clave,_eventoActivo);
+  else _eventoActivo=null;
+  _guardarEventoActivo();
+ }
+ const eventos=[...mapa.values()].sort((a,b)=>a.nombre.localeCompare(b.nombre)||String(a.fecha).localeCompare(String(b.fecha))||a.clave.localeCompare(b.clave));
+ const etiquetas=new Map(),label=e=>e.nombre+(e.fecha?" · "+String(e.fecha).slice(0,10):"");
+ eventos.forEach(e=>etiquetas.set(label(e),(etiquetas.get(label(e))||0)+1));
+ sel.innerHTML=`<option value="">${escHtml(t("sold.noEvent"))}</option>`+eventos.map(e=>`<option value="${escHtml(e.clave)}" data-nombre="${escHtml(e.nombre)}" data-fecha="${escHtml(e.fecha)}" data-id="${escHtml(e.eventoId||"")}">${escHtml(label(e)+(etiquetas.get(label(e))>1?" · "+e.clave.slice(-8):""))}</option>`).join("");
+ sel.value=_eventoActivo?_eventoActivo.clave:"";
+ _refrescarEventoUI();
+}
+async function _ventasDelEventoActivo(){
+ const activo=_eventoActivo,contexto=_eventoContexto();
+ if(!infoEventoActivo())return null;
+ try{
+  const res=await fetch(`${API}/ventas/todas`);if(!res.ok)return null;
+  const rows=await res.json();
+  if(!Array.isArray(rows)||activo!==_eventoActivo||contexto!==_eventoContexto())return null;
+  return rows.filter(r=>_claveEventoFila(r)===activo.clave);
+ }catch(_){return null}
 }
 async function mostrarInvitados() {
+  const activo=_eventoActivo,contexto=_eventoContexto(),vigente=()=>activo===_eventoActivo&&contexto===_eventoContexto();
   const rows = await _ventasDelEventoActivo();
+  if(!rows||!vigente())return;
   const g = new Map();
   rows.forEach((r) => {
     const nombre = ((r.clienteNombre || r.pagador || "").trim()) || t("guests.counter");
@@ -1113,7 +1145,7 @@ async function mostrarInvitados() {
     : "";
   const overlay = document.createElement("div");
   overlay.style.cssText = "position:fixed;inset:0;z-index:9996;background:rgba(21,40,64,.82);display:flex;align-items:flex-end;justify-content:center;";
-  const titulo = `${t("guests.titlePrefix")} — ${_eventoActivo.nombre}`;
+  const titulo = `${t("guests.titlePrefix")} — ${activo.nombre}${activo.fecha?" · "+activo.fecha:""}`;
   overlay.innerHTML = `<div style="background:var(--blanco-calido,#fbf5e8);width:100%;max-width:520px;border-radius:16px 16px 0 0;padding:20px 18px 28px;max-height:80vh;overflow:auto;">
     <div style="display:flex;align-items:center;gap:10px;margin-bottom:14px;">
       <strong style="font-family:var(--font-display);font-size:17px;color:var(--ink);flex:1;">${escHtml(titulo)}</strong>
@@ -1127,18 +1159,21 @@ async function mostrarInvitados() {
   // #10 (JFC 2026-09-02): dueño/admin renombra el evento y cambia su fecha.
   const btnEvEdit = overlay.querySelector("#oc-inv-editar");
   if (btnEvEdit) btnEvEdit.addEventListener("click", async () => {
-    const nuevo = await ocPrompt(t("guests.newEventName"), _eventoActivo.nombre || "");
+    if(!vigente()){cerrar();return}
+    const nuevo = await ocPrompt(t("guests.newEventName"), activo.nombre || "");
     if (nuevo == null) return;
     const nombreNuevo = String(nuevo).trim();
     if (!nombreNuevo) { await ocAlert(t("guests.needEventName")); return; }
-    let fechaNueva = _eventoActivo.fecha || "";
+    let fechaNueva = activo.fecha || "";
     try { const f = await ocPrompt(t("guests.newEventDate"), fechaNueva); if (f != null) fechaNueva = String(f).trim(); } catch (_) {}
+    if(!vigente()){cerrar();return}
     try {
-      const res = await fetch(`${API}/eventos`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ nombreAnterior: _eventoActivo.nombre, nombreNuevo, fechaNueva }) });
+      const res = await fetch(`${API}/eventos`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ nombreAnterior: activo.nombre, eventoClave:activo.clave, nombreNuevo, fechaNueva }) });
       const data = await res.json();
+      if(!vigente()){cerrar();return}
       if (!res.ok) { await ocAlert(data.error || "Could not edit the event."); return; }
-      _eventoActivo = { nombre: nombreNuevo, fecha: fechaNueva };
-      try { localStorage.setItem("f123_evento_activo", JSON.stringify(_eventoActivo)); } catch (_) {}
+      _eventoActivo = {...activo,nombre:nombreNuevo,fecha:fechaNueva};
+      _guardarEventoActivo();
       cerrar();
       if (typeof poblarSelectEventos === "function") poblarSelectEventos();
       mostrarInvitados();
@@ -1149,8 +1184,10 @@ async function mostrarInvitados() {
     btn.addEventListener("click", async () => {
       const id = btn.getAttribute("data-id");
       const actual = btn.getAttribute("data-nombre") || "";
+      if(!vigente()){cerrar();return}
       const nuevo = await ocPrompt(t("guests.editBuyer") + ":", actual);
       if (nuevo == null) return;
+      if(!vigente()){cerrar();return}
       try {
         const res = await fetch(`${API}/ventas/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ info: { nombrePagador: String(nuevo).trim() } }) });
         const data = await res.json();
@@ -1168,6 +1205,7 @@ async function mostrarInvitados() {
       if (!(await ocConfirm(tf("guests.cancelConfirm", { amount: fmtMoney(Number(monto)) })))) return;
       let motivo = "";
       try { motivo = (await ocPrompt(t("guests.cancelReason"))) || ""; } catch (_) {}
+      if(!vigente()){cerrar();return}
       try {
         const res = await fetch(`${API}/ventas/${id}/cancelar`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ motivo }) });
         const data = await res.json();
@@ -1180,7 +1218,9 @@ async function mostrarInvitados() {
   });
 }
 async function exportarEventoCSV() {
+  const activo=_eventoActivo,contexto=_eventoContexto();
   const rows = await _ventasDelEventoActivo();
+  if(!rows||activo!==_eventoActivo||contexto!==_eventoContexto())return;
   if (!rows.length) { await ocAlert(t("guests.export.nothing")); return; }
   const head = ["Date", "Product", "SKU", "Qty", "Unit", "Total", "Customer", "Event", "EventDate"];
   const q = (s) => `"${String(s == null ? "" : s).replace(/"/g, '""')}"`;
@@ -1208,7 +1248,7 @@ async function exportarEventoCSV() {
   const btnExp = document.getElementById("btnEventoExport");
   if (sel) sel.addEventListener("change", () => {
     const o = sel.selectedOptions[0];
-    _eventoActivo = sel.value ? { nombre: sel.value, fecha: (o && o.dataset.fecha) || "" } : null;
+    _eventoActivo = sel.value&&o?{nombre:o.dataset.nombre,fecha:o.dataset.fecha||"",eventoId:o.dataset.id||null,clave:sel.value,cuaderno:_eventoCuaderno()}:null;
     _guardarEventoActivo(); _refrescarEventoUI();
     if (wrapNuevo) wrapNuevo.style.display = "none";
   });
@@ -1220,7 +1260,7 @@ async function exportarEventoCSV() {
   if (btnFijar) btnFijar.addEventListener("click", async () => {
     const nombre = (inpNombre.value || "").trim();
     if (!nombre) { if (inpNombre) inpNombre.focus(); await ocAlert(t("sold.eventNameRequired")); return; }
-    _eventoActivo = { nombre: nombre, fecha: (inpFecha.value || "") };
+    _eventoActivo = _eventoNuevo(nombre,inpFecha.value||"");
     _guardarEventoActivo();
     inpNombre.value = ""; inpFecha.value = "";
     if (wrapNuevo) wrapNuevo.style.display = "none";
@@ -1537,13 +1577,46 @@ async function guardarContactoCliente(id) {
 }
 // Pinta el saldo derivado (nunca un numero guardado) en el placeholder de la
 // tarjeta. Formato: "Owes $40.00" / "Credit $10.00" / sin nada si esta en 0.
-async function pintarSaldoCartera(clienteId) {
+function pintarCarterasVisibles(visibles) {
+  const rol = window.OCAuth?.rolActual?.();
+  if (!window.OC_DEMO || window.OC_PB_CONNECTED || (rol !== "dueno" && rol !== "admin")) {
+    visibles.forEach(c => pintarSaldoCartera(c.id)); return;
+  }
+  const ids = [...new Set(visibles.map(c => String(c.id)))];
+  for (let i = 0; i < ids.length; i += 32) {
+    const lote = ids.slice(i,i+32), q = new URLSearchParams();
+    lote.forEach(id=>q.append("id",id));
+    const datos = fetch(API + "/clientes/carteras?" + q.toString()).then(async res => {
+      if (!res.ok) throw Error("Balance batch unavailable");
+      const body = await res.json();
+      if (!Array.isArray(body.resultados)) throw Error("Balance batch unavailable");
+      return new Map(body.resultados.map(r=>[String(r.id),r.info]));
+    }).catch(()=>new Map());
+    // The plan projection has its own single-snapshot API from H04.
+    const planes = window.AMG?.PlanPagos?.estadosDePlanes;
+    const estados = planes ? Promise.resolve().then(()=>planes(lote)).catch(()=>null) : null;
+    lote.forEach((id,j)=>pintarSaldoCartera(id,datos.then(m=>m.get(id)),estados && estados.then(r=>r && r[j])));
+  }
+}
+async function pintarSaldoCartera(clienteId, datoPrometido) {
   const el = document.getElementById(`cartera-${clienteId}`);
   if (!el) return;
-  const lectura = el.__carteraLectura = (el.__carteraLectura || 0) + 1;
+  const scope = () => JSON.stringify([window.OC_AUTH_SESSION_EPOCH || 0, window.OCAuth?.rolActual?.(), window.OCAuth?.usuarioActual?.()?.id, window.OCTienda?.cuadernoId?.(), window.OCTienda?.licenciaActual?.()]);
+  const lectura = el.__carteraLectura = (el.__carteraLectura || 0) + 1, contexto = scope();
+  const vigente = () => document.getElementById("cartera-" + clienteId) === el && el.__carteraLectura === lectura && contexto === scope();
   try {
-    const info = await (await fetch(`${API}/clientes/${clienteId}/cartera`)).json();
-    if (el.__carteraLectura !== lectura) return; // a late read cannot undo a payment repaint
+    let dato;
+    if (datoPrometido !== undefined) dato = await datoPrometido;
+    else {
+      const response = await fetch(`${API}/clientes/${clienteId}/cartera`);
+      if (!response.ok) throw new Error("Balance request failed");
+      dato = await response.json();
+    }
+    const valor = dato && dato.saldo;
+    if ((typeof valor !== "number" && !(typeof valor === "string" && valor.trim())) ||
+        !Number.isFinite(Number(valor))) throw new Error("Balance unavailable");
+    const info = { ...dato, saldo: Number(valor) };
+    if (!vigente()) return false; // a late read cannot undo a payment repaint
     const es = window.OCI18n && window.OCI18n.locale && String(window.OCI18n.locale()).startsWith("es");
     const saldoProvisional = !!(info && info.saldoProvisional);
     const integridadPendiente = saldoProvisional || !!(info && info.integridad && !info.integridad.ok);
@@ -1643,10 +1716,11 @@ async function pintarSaldoCartera(clienteId) {
       : "";
     el.innerHTML = `<span style="font-size:14px;font-weight:700;color:${color} !important;-webkit-text-fill-color:${color} !important;${deco}">${texto}</span>${restringido}${badge}${btnPagar}${avisoIntegridad}${avisoAsignacion}${detalle}`;
   } catch (e) {
-    if (el.__carteraLectura !== lectura) return;
+    if (!vigente()) return false;
     console.error("[pintarSaldoCartera]", e);
-    el.innerHTML = '<span style="color:#B0183E;font-weight:700;">' +
+    el.innerHTML = '<span role="status" style="color:#B0183E;font-weight:700;">' +
       (window.OCI18n && String(window.OCI18n.locale()).startsWith('es') ? 'No se pudo consultar el saldo. No vuelvas a registrar el pago sin revisar su historial.' : 'Could not check the balance. Review the payment history before recording it again.') + '</span>';
+    return false;
   }
 }
 /* Claude 2026-10-07 — LA DEUDA DE UNA VENTA FIADA SIGUE A LA VENTA.
@@ -1682,12 +1756,17 @@ function _refrescarTrasVinculo(clienteId, vista) {
   pintarSaldoCartera(clienteId);
 }
 async function ocVincularCargo(clienteId, cargoId) {
-  const res = await fetch(`${API}/clientes/${clienteId}/cartera/${encodeURIComponent(cargoId)}/opciones`);
-  const r = await res.json().catch(() => ({}));
+  const contexto = () => JSON.stringify([window.OC_AUTH_SESSION_EPOCH || 0, window.OCTienda?.cuadernoId?.(), window.OCAuth?.rolActual?.(), window.OCAuth?.usuarioActual?.()?.id]);
+  const inicio = contexto(), url = `${API}/clientes/${clienteId}/cartera/${encodeURIComponent(cargoId)}/opciones?preview=`;
+  let res, r;
+  try { res = await fetch(url); r = await res.json(); }
+  catch (_) { if (inicio === contexto()) await ocAlert(t("cust.linkNone")); return false; }
+  if (inicio !== contexto()) return false;
   if (!res.ok || !r.opciones || !r.opciones.length) { await ocAlert(r.error || t("cust.linkNone")); return false; }
   return new Promise((resolve) => {
     if (_ocModalResolve) { _ocModalResolve(null); _ocModalResolve = null; }
-    _ocModalResolve = () => resolve(false);
+    const resolverVinculo = () => resolve(false);
+    _ocModalResolve = resolverVinculo;
     const overlay = document.getElementById("oc-modal-overlay");
     const msgEl = document.getElementById("oc-modal-msg");
     const botonesEl = document.getElementById("oc-modal-botones");
@@ -1700,12 +1779,30 @@ async function ocVincularCargo(clienteId, cargoId) {
       <select id="oc-vinc-sel" style="margin-top:8px;width:100%;padding:8px 10px;border:2px solid var(--azul-medio,#2c4a68);border-radius:7px;font-size:15px;box-sizing:border-box;">${opts}</select>
       <div id="oc-vinc-prev" style="margin-top:8px;font-weight:700;"></div>`;
     const sel = document.getElementById("oc-vinc-sel");
-    const pintarPrev = () => {
-      const o = r.opciones.find((x) => x.ventaId === sel.value) || r.opciones[0];
-      document.getElementById("oc-vinc-prev").textContent = `${t("cust.linkBefore")}: ${_textoSaldoCartera(o.saldoAntes)}  →  ${t("cust.linkAfter")}: ${_textoSaldoCartera(o.saldoDespues)}`;
+    const prev = document.getElementById("oc-vinc-prev");
+    let revisionPrev = 0, verificada = "";
+    const vigente = () => _ocModalResolve === resolverVinculo && sel.isConnected && inicio === contexto();
+    const pintarPrev = async (inicial) => {
+      const revision = ++revisionPrev, elegido = sel.value;
+      if (!vigente()) return;
+      verificada = ""; ok.disabled = true;
+      let o = inicial ? r.opciones.find(x => String(x.ventaId) === elegido) : null;
+      if (!o || !Number.isFinite(o.saldoDespues)) {
+        prev.textContent = "…";
+        try {
+          const rr = await fetch(url + encodeURIComponent(elegido));
+          if (!rr.ok) throw new Error("Preview unavailable");
+          const nuevo = await rr.json();
+          o = (nuevo.opciones || []).find(x => String(x.ventaId) === elegido);
+        } catch (_) { o = null; }
+      }
+      if (!vigente() || revision !== revisionPrev || sel.value !== elegido) return;
+      if (!o || !Number.isFinite(o.saldoAntes) || !Number.isFinite(o.saldoDespues)) {
+        prev.textContent = t("cust.linkNone"); return;
+      }
+      prev.textContent = `${t("cust.linkBefore")}: ${_textoSaldoCartera(o.saldoAntes)}  →  ${t("cust.linkAfter")}: ${_textoSaldoCartera(o.saldoDespues)}`;
+      verificada = elegido; ok.disabled = false;
     };
-    sel.addEventListener("change", pintarPrev);
-    pintarPrev();
     botonesEl.innerHTML = "";
     const cancel = document.createElement("button");
     cancel.textContent = t("common.cancel");
@@ -1714,6 +1811,7 @@ async function ocVincularCargo(clienteId, cargoId) {
     ok.textContent = t("common.accept");
     ok.setAttribute("data-ui", "cartera.link-accept");
     ok.addEventListener("click", async () => {
+      if (!vigente() || ok.disabled || !verificada || sel.value !== verificada) return;
       const ventaId = sel.value;
       overlay.style.display = "none"; _ocModalResolve = null;
       const rr = await fetch(`${API}/clientes/${clienteId}/vincular`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cargoId, ventaId }) });
@@ -1725,6 +1823,8 @@ async function ocVincularCargo(clienteId, cargoId) {
     botonesEl.appendChild(cancel);
     botonesEl.appendChild(ok);
     overlay.style.display = "flex";
+    sel.addEventListener("change", () => pintarPrev(false));
+    pintarPrev(true);
   });
 }
 async function ocDesvincularCargo(clienteId, cargoId) {
@@ -1934,16 +2034,13 @@ const _saldoDeuda = {};
 let _pendNoVerif = 0;
 let _estadoListaClientes = null;
 function _deudaDe(info) {
-  if (!info) return null;
-  const tieneSaldo = info.saldo != null;
-  const n = tieneSaldo ? Number(info.saldo) : NaN;
-  // v448 GOLDEN: una deuda numérica ya calculada es un hecho utilizable aunque
-  // la secuencia siga bajo verificación. La advertencia permanece visible; lo
-  // que no puede hacer es esconder al deudor del filtro Pending payment.
-  if (tieneSaldo && Number.isFinite(n) && n < 0) return true;
-  if (info.integridad && !info.integridad.ok) return null;
-  if (!tieneSaldo) return false;
-  return Number.isFinite(n) ? false : null;
+  const saldo = info && info.saldo;
+  if ((typeof saldo !== "number" && !(typeof saldo === "string" && saldo.trim())) ||
+      !Number.isFinite(Number(saldo))) return null;
+  // A recorded debt stays discoverable while the notebook is under verification.
+  if (Number(saldo) < 0) return true;
+  if (info.saldoProvisional || (info.integridad && !info.integridad.ok)) return null;
+  return false;
 }
 async function _prepararPendientes(lista) {
   const cola = lista.slice();
@@ -2014,7 +2111,7 @@ async function cargarClientes(){
       alCambiarEstado: (e) => { _estadoListaClientes = e; },
       // Tras cualquier repintado (búsqueda, orden, filtro) se vuelven a pintar
       // los saldos de las tarjetas visibles.
-      alPintar: (visibles) => visibles.forEach((c) => pintarSaldoCartera(c.id)),
+      alPintar: pintarCarterasVisibles,
     });
   } else {
     // Respaldo si el script no cargó: comportamiento anterior, sin romper la pantalla.
@@ -2022,7 +2119,7 @@ async function cargarClientes(){
     // Saldo de cartera: se pinta DESPUES del render (lectura async a IndexedDB
     // via AMG.Hechos). Con ListaDinamica ya lo hace alPintar (v347, Codex #7:
     // antes se leía dos veces por tarjeta).
-    todos.forEach((c) => pintarSaldoCartera(c.id));
+    pintarCarterasVisibles(todos);
   }
   // Matriz de estaciones 2x2 — solo dueno. Eje horizontal: qué tan reciente
   // compra. Eje vertical: cuánto valor deja. Es la lectura RFM en un vistazo.
@@ -2752,17 +2849,17 @@ async function cargarHoy(){
   // tampoco le revela la ganancia al encargado — solo el conteo de ventas.
   const esDuenoHoy = (window.OCAuth && window.OCAuth.puedeGestionar && window.OCAuth.puedeGestionar());
   document.getElementById("heroSubtitulo").textContent = esDuenoHoy
-    ? tf("hoy.subOwner", { monto: fmtMoneyPend(data.resumenDia.gananciaHoy), n: data.resumenDia.ventasCount })
-    : tf("hoy.subStaff", { n: data.resumenDia.ventasCount });
+    ? tf("hoy.subOwner", { monto: fmtMoneyPend(data.resumenDia.gananciaHoy), n: data.resumenDia.ventasCount ?? "—" })
+    : tf("hoy.subStaff", { n: data.resumenDia.ventasCount ?? "—" });
   document.querySelectorAll(".fin-dueno").forEach(el => el.style.display = esDuenoHoy ? "" : "none");
 
   document.getElementById("resEntra").textContent = fmtMoneyPend(data.resumenDia.entra);
   document.getElementById("resSale").textContent = fmtMoneyPend(data.resumenDia.sale);
   document.getElementById("resGanancia").textContent = fmtMoneyPend(data.resumenDia.gananciaHoy);
   document.getElementById("resInventario").textContent = fmtMoneyPend(data.resumenDia.inventarioValorizado);
-  document.getElementById("resVentasCount").textContent = data.resumenDia.ventasCount;
+  document.getElementById("resVentasCount").textContent = data.resumenDia.ventasCount ?? "—";
   // v506: con "entra" desconocido (null) el promedio tambien es desconocido; antes null/n = 0 -> "$0.00".
-  const ticketProm = data.resumenDia.entra === null || data.resumenDia.entra === undefined ? null : (data.resumenDia.ventasCount > 0 ? data.resumenDia.entra / data.resumenDia.ventasCount : 0);
+  const ticketProm = data.resumenDia.entra === null || data.resumenDia.entra === undefined || data.resumenDia.ventasCount == null ? null : (data.resumenDia.ventasCount > 0 ? data.resumenDia.entra / data.resumenDia.ventasCount : 0);
   document.getElementById("resTicketProm").textContent = fmtMoneyPend(ticketProm);
 
   const puntito = (color) => `<span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:currentColor;margin-right:9px;flex-shrink:0;"></span>`;
@@ -4590,31 +4687,35 @@ async function mostrarFormEditarProducto(id){
 
 // Redimensiona la foto en el navegador (lado mayor 320px, JPEG 82%) a dataURL.
 function leerFotoRedimensionada(fileInput){
-  return new Promise((resolve) => {
-    const f = fileInput && fileInput.files && fileInput.files[0];
-    if (!f) return resolve(null);
-    const img = new Image();
-    // Item 24: revocar el objectURL al terminar — sin esto, cada foto subida
-    // en una sesion larga filtraba memoria.
-    const urlTemporal = URL.createObjectURL(f);
-    img.onload = () => {
-      // JFC 2026-10-01: una imagen sin tamano daba "data:," (foto vacia guardada como buena).
-      if (!img.width || !img.height) { URL.revokeObjectURL(urlTemporal); return resolve(null); }
-      const MAX = 320, esc = Math.min(1, MAX / Math.max(img.width, img.height));
-      const c = document.createElement("canvas");
-      try {
-        c.width = Math.max(1, Math.round(img.width * esc)); c.height = Math.max(1, Math.round(img.height * esc));
-        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
-        URL.revokeObjectURL(urlTemporal);
-        const d = c.toDataURL("image/jpeg", 0.82);
-        resolve(d.indexOf("data:image/") === 0 && d.length > 200 ? d : null);
-      } finally {
-        c.width = 0; c.height = 0;
-        img.onload = img.onerror = null; img.src = "";
-      }
+  return new Promise(resolve => {
+    const f=fileInput&&fileInput.files&&fileInput.files[0];
+    if(!f)return resolve(null);
+    let img,c,url,timer,terminado=false;
+    const finish=valor=>{
+      if(terminado)return;terminado=true;clearTimeout(timer);
+      if(url)try{URL.revokeObjectURL(url)}catch(_){}
+      if(c){c.width=0;c.height=0}
+      if(img){img.onload=img.onerror=null;img.src=""}
+      resolve(valor);
     };
-    img.onerror = () => { URL.revokeObjectURL(urlTemporal); resolve(null); };
-    img.src = urlTemporal;
+    try {
+      img=new Image();url=URL.createObjectURL(f);
+      // No durable write has started. A decoder that never answers is retryable.
+      timer=setTimeout(()=>finish(null),15000);
+      img.onerror=()=>finish(null);
+      img.onload=()=>{
+        try{
+          if(!img.width||!img.height)return finish(null);
+          const MAX=320,esc=Math.min(1,MAX/Math.max(img.width,img.height));
+          c=document.createElement("canvas");
+          c.width=Math.max(1,Math.round(img.width*esc));c.height=Math.max(1,Math.round(img.height*esc));
+          c.getContext("2d").drawImage(img,0,0,c.width,c.height);
+          const d=c.toDataURL("image/jpeg",0.82);
+          finish(d.indexOf("data:image/")===0&&d.length>200?d:null);
+        }catch(_){finish(null)}
+      };
+      img.src=url;
+    }catch(_){finish(null)}
   });
 }
 
@@ -5451,8 +5552,11 @@ async function confirmarVentaConInfo(id, esTicket){
     (_ovEl.validity.badInput || (_ovRaw !== "" &&
       (!Number.isFinite(_ovNum) || _ovNum < 0 || !_ovEl.checkValidity())));
   const _tieneOverride = !_cortesiaOn && Number.isFinite(_ovNum) && _ovNum >= 0;
+  const eventoVenta=infoEventoActivo();
   const info = {
-    fechaVenta: g("vi-fecha-venta"), fechaEvento: g("vi-fecha"), numPersonas: g("vi-personas"), nombrePagador: g("vi-pagador"),
+    ...eventoVenta,
+    ...(esTicket ? {fechaEventoTicket:g("vi-fecha")} : {}),
+    fechaVenta: g("vi-fecha-venta"), fechaEvento: g("vi-fecha") || (!esTicket && eventoVenta ? eventoVenta.fechaEvento : ""), numPersonas: g("vi-personas"), nombrePagador: g("vi-pagador"),
     formaPago: _fiadoOn ? "fiado" : g("vi-forma-pago"),
     /* A durable fiado sale includes its debt obligation in the same sale. */
     ...(_fiadoOn && clienteId ? { fiadoAtomico: true } : {}),
@@ -6018,14 +6122,22 @@ async function ajustar(id, delta){
 // --- VISTA ETIQUETAS ---
 async function cargarEtiquetas(){
   const grid = document.getElementById("gridEtiquetas");
+  if (!grid) return;
+  const revision = grid.__f123Read = (grid.__f123Read || 0) + 1;
+  const contexto = () => JSON.stringify([ubicacionActual, window.OC_AUTH_SESSION_EPOCH || 0, window.OCTienda?.cuadernoId?.(), window.OCAuth?.rolActual?.(), window.OCAuth?.usuarioActual?.()?.id]);
+  const inicio = contexto();
+  const vigente = () => grid.__f123Read === revision && document.getElementById("gridEtiquetas") === grid && contexto() === inicio;
+  if (grid.__f123Scope !== inicio) { grid.innerHTML = ""; grid.__f123Scope = inicio; }
   let productos;
   try {
     const res = await fetch(`${API}/productos?ubicacionId=${ubicacionActual}`);
+    if (res.ok === false) throw new Error("Labels unavailable");
     productos = await res.json();
   } catch (_) {
-    grid.innerHTML = `<p>${window.t("err.labelsLoad")}</p>`;
+    if (vigente()) grid.innerHTML = `<p>${window.t("err.labelsLoad")}</p>`;
     return;
   }
+  if (!vigente()) return;
   if (!Array.isArray(productos)){
     grid.innerHTML = `<p>${window.t("err.labelsRead")}</p>`;
     return;
@@ -6033,7 +6145,7 @@ async function cargarEtiquetas(){
   // Mismo patrón escHtml que el resto del archivo (pintarFicha, el log,
   // el escáner, la grilla de inventario) — esta era la última vista que
   // insertaba nombre/SKU crudos en innerHTML. XSS almacenado cerrado aquí.
-  grid.innerHTML = productos.map(p => `
+  const tarjetas = lista => lista.map(p => `
     <div class="etiqueta-card tag-card" onclick="abrirEtiqueta(${argHtml(p.id)})">
       <div class="nombre-prod">${escHtml(p.nombre)}</div>
       <div class="precio-prod">${fmtMoney(p.precio)}</div>
@@ -6041,6 +6153,47 @@ async function cargarEtiquetas(){
       ${p.perecible ? `<div style="font-size:13px;font-weight:700;color:var(--rust-ink);margin-top:4px;">🕓 Perecible</div>` : ""}
     </div>
   `).join("");
+  // H18: preserve the existing small-list UI. For large lists keep only a
+  // bounded page in the DOM, but search the entire verified snapshot.
+  const LIMITE = 60;
+  if (productos.length <= LIMITE) { grid.innerHTML = tarjetas(productos); return; }
+  const es = document.documentElement.lang === "es";
+  grid.innerHTML = `<div style="grid-column:1/-1">
+    <input type="search" id="oc-label-query" aria-label="${es ? "Buscar etiquetas" : "Search labels"}" placeholder="${es ? "Nombre, SKU o código" : "Name, SKU or barcode"}">
+    <button type="button" id="oc-label-prev" class="ir">${es ? "Anterior" : "Previous"}</button>
+    <button type="button" id="oc-label-next" class="ir">${es ? "Siguiente" : "Next"}</button>
+    <span id="oc-label-count" role="status" aria-live="polite"></span>
+  </div><div id="oc-label-page" style="display:contents"></div>`;
+  const buscar = grid.querySelector("#oc-label-query"), anterior = grid.querySelector("#oc-label-prev"),
+    siguiente = grid.querySelector("#oc-label-next"), contador = grid.querySelector("#oc-label-count"),
+    pagina = grid.querySelector("#oc-label-page");
+  const normalizar = v => String(v ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const indice = productos.map(p => [p, normalizar([p.nombre, p.sku, p.barcode].join(" "))]);
+  let offset = 0, lista = productos;
+  function pintarPagina() {
+    if (!vigente()) return;
+    pagina.innerHTML = tarjetas(lista.slice(offset, offset + LIMITE));
+    pagina.querySelectorAll('.etiqueta-card').forEach(card => {
+      card.tabIndex = 0; card.setAttribute('role','button');
+      card.addEventListener('keydown', ev => {
+        if (!vigente() || ev.repeat || ev.isComposing || (ev.key !== 'Enter' && ev.key !== ' ')) return;
+        ev.preventDefault(); card.click();
+      });
+    });
+    anterior.disabled = offset === 0;
+    siguiente.disabled = offset + LIMITE >= lista.length;
+    contador.textContent = (lista.length ? offset + 1 : 0) + "–" + Math.min(offset + LIMITE, lista.length) + " / " + lista.length;
+  }
+  pagina.addEventListener('click', ev => { if (!vigente()) { ev.preventDefault(); ev.stopImmediatePropagation(); } }, true);
+  buscar.addEventListener("input", () => {
+    if (!vigente()) return;
+    const q = normalizar(buscar.value.trim());
+    lista = q ? indice.filter(x => x[1].includes(q)).map(x => x[0]) : productos;
+    offset = 0; pintarPagina();
+  });
+  anterior.addEventListener("click", () => { if (offset >= LIMITE) { offset -= LIMITE; pintarPagina(); } });
+  siguiente.addEventListener("click", () => { if (offset + LIMITE < lista.length) { offset += LIMITE; pintarPagina(); } });
+  pintarPagina();
 }
 
 async function abrirEtiqueta(id){
@@ -6049,7 +6202,9 @@ async function abrirEtiqueta(id){
   let res, data;
   try {
     res = await fetch(`${API}/productos/${id}/etiqueta`);
+    if (!res.ok) throw new Error("Label unavailable");
     data = await res.json();
+    if (!data || !data.producto || typeof data.producto.nombre !== "string") throw new Error("Invalid label");
   } catch (err) {
     console.error("[abrirEtiqueta]", err);
     await ocAlert("Could not reach the server. Check your connection and try again.");
@@ -6119,39 +6274,55 @@ function mostrarMenuBarcode(e, svgBarcode, producto){
 function imprimirSoloBarcode(svgBarcode, producto){
   if (!svgBarcode || !producto) return;
   document.body.classList.add("oc-print-barcode-only");
-  const limpiar = () => document.body.classList.remove("oc-print-barcode-only");
-  window.addEventListener("afterprint", limpiar, { once:true });
-  window.print();
-  setTimeout(limpiar, 1500); // Safari puede omitir afterprint al cancelar.
+  let timer;
+  const limpiar=()=>{
+    clearTimeout(timer);
+    window.removeEventListener("afterprint",limpiar);
+    document.body.classList.remove("oc-print-barcode-only");
+  };
+  window.addEventListener("afterprint",limpiar,{once:true});
+  timer=setTimeout(limpiar,1500); // Safari puede omitir afterprint al cancelar.
+  try{window.print()}catch(e){limpiar();throw e}
 }
 
 function guardarBarcodeComoImagen(svgBarcode, producto){
-  const svgBlob = new Blob([svgBarcode], { type: "image/svg+xml;charset=utf-8" });
-  const url = URL.createObjectURL(svgBlob);
-  const img = new Image();
-  img.onload = () => {
-    const escala = 3;
-    const canvas = document.createElement("canvas");
-    canvas.width = img.width * escala;
-    canvas.height = img.height * escala;
-    const ctx = canvas.getContext("2d");
-    ctx.fillStyle = "#fff";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-    URL.revokeObjectURL(url);
-    canvas.toBlob((blob) => {
-      canvas.width = 0; canvas.height = 0;
-      img.onload = img.onerror = null; img.src = "";
-      if (!blob) return;
-      const pngUrl = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = pngUrl;
-      a.download = `barcode-${producto.sku || producto.barcode}.png`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(pngUrl), 1500);
-    }, "image/png");
-  };
-  img.src = url;
+  return new Promise(resolve=>{
+    let img,canvas,url,timer,terminado=false;
+    const finish=ok=>{
+      if(terminado)return;terminado=true;clearTimeout(timer);
+      if(url)try{URL.revokeObjectURL(url)}catch(_){}
+      if(canvas){canvas.width=0;canvas.height=0}
+      if(img){img.onload=img.onerror=null;img.src=""}
+      resolve(ok);
+    };
+    try{
+      const svgBlob=new Blob([svgBarcode],{type:"image/svg+xml;charset=utf-8"});
+      url=URL.createObjectURL(svgBlob);img=new Image();
+      timer=setTimeout(()=>finish(false),15000);
+      img.onerror=()=>finish(false);
+      img.onload=()=>{
+        try{
+          if(!img.width||!img.height)return finish(false);
+          canvas=document.createElement("canvas");canvas.width=img.width*3;canvas.height=img.height*3;
+          const ctx=canvas.getContext("2d");ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);
+          ctx.drawImage(img,0,0,canvas.width,canvas.height);
+          canvas.toBlob(blob=>{
+            if(terminado)return;
+            if(!blob)return finish(false);
+            let pngUrl,ok=false;
+            try{
+              pngUrl=URL.createObjectURL(blob);
+              const a=document.createElement("a");a.href=pngUrl;a.download=`barcode-${producto.sku||producto.barcode}.png`;a.click();ok=true;
+            }catch(_){}finally{
+              if(pngUrl)setTimeout(()=>URL.revokeObjectURL(pngUrl),1500);
+              finish(ok);
+            }
+          },"image/png");
+        }catch(_){finish(false)}
+      };
+      img.src=url;
+    }catch(_){finish(false)}
+  });
 }
 
 function cerrarModalEtiqueta(){
@@ -6522,32 +6693,38 @@ async function cargarGastos(){
   const cont = document.getElementById("listaGastos");
   const resumen = document.getElementById("gastosResumen");
   const fechaEl = document.getElementById("gastoFecha");
+  const revision = window._f123GastosRead = (window._f123GastosRead || 0) + 1;
+  const contexto = () => JSON.stringify([window.OC_AUTH_SESSION_EPOCH || 0, window.OCTienda?.cuadernoId?.(), window.OCAuth?.rolActual?.(), window.OCAuth?.usuarioActual?.()?.id, localStorage.getItem('f123_timezone'), localStorage.getItem('f123_lang')]);
+  const inicio = contexto();
+  const vigente = () => revision === window._f123GastosRead && inicio === contexto() && cont === document.getElementById("listaGastos") && resumen === document.getElementById("gastosResumen");
   if (fechaEl && !fechaEl.value) fechaEl.value = window.OCBusinessReadModel.day(new Date().toISOString(),localStorage.getItem('f123_timezone') || Intl.DateTimeFormat().resolvedOptions().timeZone);
   let corteFinanciero = null;
   const rolCorte = (window.OCAuth && window.OCAuth.rolActual) ? window.OCAuth.rolActual() : "";
-  if (["dueno","admin","contador","demo"].includes(rolCorte)) {
+  const verDinero = ["dueno","admin","contador"].includes(rolCorte);
+  if (verDinero) {
     try { const r = await fetch(`${API}/reporting/corte`); if(r.ok){const c=await r.json();if(c&&c.schema===1&&Array.isArray(c.ventas)&&Array.isArray(c.gastos)&&Array.isArray(c.ajustesComision))corteFinanciero=c;} } catch (_) {}
   }
   let data;
   try { const response = corteFinanciero ? {ok:true,json:async()=>({gastos:corteFinanciero.gastos})} : await fetch(`${API}/gastos`); if (!response.ok) throw new Error('expenses unavailable'); data = await response.json(); if (!data || !Array.isArray(data.gastos)) throw new Error('invalid expenses'); }
-  catch (_) { if (resumen) resumen.textContent='Expense totals unavailable.'; if (cont) cont.innerHTML = '<p style="font-size:14px;color:var(--rojo-ink,#a3392a);">Could not load expenses. Reload the view.</p>'; return; }
+  catch (_) { if (!vigente()) return; if (resumen) resumen.textContent='Expense totals unavailable.'; if (cont) cont.innerHTML = '<p style="font-size:14px;color:var(--rojo-ink,#a3392a);">Could not load expenses. Reload the view.</p>'; return; }
   const gastos = (data && data.gastos) || [];
   const zone = localStorage.getItem('f123_timezone') || Intl.DateTimeFormat().resolvedOptions().timeZone;
   const _mesActual = window.OCSalesAudit.dayOf({fecha:new Date().toISOString()},zone).slice(0,7);
   // Ingresos del mes (ventas) para el neto.
   let ventasMes = null, margenTrasGastos = null, resultadoCasa = null;
-  let ventasParaGastos = [];
+  let ventasParaGastos = null;
   /* v521 flecha de comision: comisiones del mes por direccion. Casa paga = gasto; asociado paga = ingreso
      (la parte de la casa). Monto desconocido -> null -> "—", nunca 0 inventado. Mismas ventas, cero red extra. */
   let comPaga = null, comRecibe = null;
-  try {
+  if (verDinero || window.OCExpenseReceipt) try {
     // 2026-10-13: /dashboard has no resumenMes. Use canonical sales
     // across the business just like /gastos; failed reads never invent zero.
-    const response = corteFinanciero ? {ok:true,json:async()=>corteFinanciero.ventas} : await fetch(`${API}/ventas/todas`);
+    const response = corteFinanciero ? {ok:true,json:async()=>corteFinanciero.ventas} : await fetch(`${API}/ventas/todas${verDinero ? "" : "?proyeccion=destinos"}`);
     if (!response.ok) throw new Error('sales unavailable');
     const sales = await response.json();
     if (!Array.isArray(sales)) throw new Error('invalid sales');
     ventasParaGastos = sales;
+    if (verDinero) {
     const month = _mesActual;
     const last = new Date(Number(month.slice(0,4)),Number(month.slice(5,7)),0).getDate();
     const projection=window.OCBusinessReadModel.monthly(sales,gastos,month,zone);
@@ -6559,6 +6736,7 @@ async function cargarGastos(){
     margenTrasGastos = projection.marginLessExpensesCents === null ? null : projection.marginLessExpensesCents / 100;
     comPaga = houseReport.commissionPayableCents === null ? null : houseReport.commissionPayableCents / 100;
     comRecibe = houseReport.commissionReceivableCents === null ? null : houseReport.commissionReceivableCents / 100;
+    }
   } catch (_) {}
   const totalGastos = window.OCBusinessReadModel.sum(gastos.filter(g=>!g.borrado).map(g=>window.OCBusinessReadModel.number(g.monto)));
   /* Enriquecimiento (JFC 2026-08-28): separar "este mes" de "todo el tiempo" y
@@ -6576,25 +6754,66 @@ async function cargarGastos(){
      (ni fiado ni cortesia, no anuladas/devueltas) + abonos de fiados del mes. Los creditos a
      favor (motivo con [for:] o [exp:]) NO son dinero recibido. Si algo no se puede leer: "—". */
   let recibidoMes = null;
-  try {
-    const centsVentas = ventasParaGastos.filter((v) => {
-      if (!v || v.anulada || v.devuelta) return false;
-      const fp = (v.info && v.info.formaPago) || "";
-      return fp !== "fiado" && fp !== "cortesia" && window.OCSalesAudit.dayOf(v, zone).slice(0, 7) === _mesActual;
-    }).reduce((n, v) => n + Math.round((Number(v.precioUnit) || 0) * (Number(v.cantidad) || 0) * 100), 0);
-    let centsAbonos = 0;
-    if (window.AMG && window.AMG.Hechos && window.AMG.Hechos.todos) {
-      const hs = await window.AMG.Hechos.todos("cartera_abono");
-      hs.forEach((h) => {
-        if (!h || h.tipo !== "cartera_abono") return;
-        const d = (h.datos && h.datos.payload) ? h.datos.payload : (h.datos || {});
-        if (/\[(for|exp):/.test(String(d.motivo || ""))) return;
-        const mes = window.OCBusinessReadModel.day(new Date(Number(h.ts) || 0).toISOString(), zone).slice(0, 7);
-        if (mes === _mesActual) centsAbonos += Math.round((Number(d.monto) || 0) * 100);
-      });
+  if (verDinero) try {
+    const hechos = window.AMG && window.AMG.Hechos;
+    if (!Array.isArray(ventasParaGastos) || !hechos || typeof hechos.todos !== "function") throw new Error("Incomplete cash coverage");
+    let centsVentas = 0;
+    for (const v of ventasParaGastos) {
+      if (!v || v.borrado || v.anulada || v.devuelta) continue;
+      const fp = v.formaPago || (v.info && v.info.formaPago) || "";
+      if (fp === "fiado" || fp === "cortesia" || v.cortesia || (v.info && v.info.cortesia)) continue;
+      const dia = window.OCSalesAudit.dayOf(v, zone);
+      if (!dia) throw new Error("Unknown sale date");
+      if (dia.slice(0, 7) !== _mesActual) continue;
+      const precio = window.OCBusinessReadModel.number(v.precioUnit);
+      const cantidad = window.OCBusinessReadModel.number(v.cantidad);
+      const cents = precio === null || cantidad === null ? NaN : Math.round(precio * cantidad * 100);
+      if (!Number.isSafeInteger(cents)) throw new Error("Unknown sale amount");
+      centsVentas += cents;
     }
-    recibidoMes = (centsVentas + centsAbonos) / 100;
+    const hs = await window.AMG.Hechos.todos("cartera_abono");
+    if (!Array.isArray(hs)) throw new Error("Missing payment coverage");
+    const vistos = new Map();
+    let centsAbonos = 0;
+    for (const h of hs) {
+      if (!h || h.tipo !== "cartera_abono") continue;
+      const d = (h.datos && h.datos.payload) ? h.datos.payload : (h.datos || {});
+      const motivo = String(d.motivo || "");
+      const importe = window.OCBusinessReadModel.number(d.monto);
+      const ts = window.OCBusinessReadModel.number(h.ts);
+      const mes = ts === null ? "" : window.OCBusinessReadModel.day(new Date(ts).toISOString(), zone).slice(0, 7);
+      const cash = !/\[(for|exp):/.test(motivo);
+      const cents = importe === null ? NaN : Math.round(importe * 100);
+      const key = d.opId ? "op:" + String(d.opId) : h.id ? "fact:" + String(h.id) : "";
+      if (key) {
+        const firma = JSON.stringify([d.clienteId || "", importe, motivo, mes]);
+        const anterior = vistos.get(key);
+        if (anterior) {
+          if (anterior.firma !== firma && (!anterior.mes || !mes || anterior.mes === _mesActual || mes === _mesActual)) throw new Error("Conflicting payment operation");
+          continue;
+        }
+        vistos.set(key, { firma, mes });
+      }
+      if (!cash) continue;
+      if (!mes) throw new Error("Unknown payment date");
+      if (mes !== _mesActual) continue;
+      if (!Number.isSafeInteger(cents)) throw new Error("Unknown payment amount");
+      centsAbonos += cents;
+    }
+    const total = centsVentas + centsAbonos;
+    if (Number.isSafeInteger(total)) recibidoMes = total / 100;
   } catch (_) { recibidoMes = null; }
+  let perchasParaGastos = [];
+  if (window.OCExpenseReceipt) {
+    try {
+      const response = await fetch(`${API}/ubicaciones`);
+      if (response.ok) {
+        const shelves = await response.json();
+        if (Array.isArray(shelves)) perchasParaGastos = shelves;
+      }
+    } catch (_) {}
+  }
+  if (!vigente()) return;
   const tarjeta = (label, valor, color) => `<div style="flex:1;min-width:120px;background:#FFFFFF;border:2px solid var(--linea,#D7E0E8);border-radius:10px;padding:12px 14px;">
     <div style="font-size:13px;color:var(--ink-soft);">${label}</div>
     <div style="font-size:20px;font-weight:700;color:${color};">${valor === null ? '—' : fmtMoney(valor)}</div></div>`;
@@ -6631,6 +6850,8 @@ async function cargarGastos(){
         importe
       ]);
     });
+  function pintarFiltroGastos() {
+  if (!vigente()) return;
   const catCont = document.getElementById("gastosPorCategoria");
   if (catCont) {
     const orden = Object.entries(catDelMes).sort((a,b) => (b[1]===null?-Infinity:b[1]) - (a[1]===null?-Infinity:a[1]));
@@ -6647,20 +6868,10 @@ async function cargarGastos(){
       : "";
     catCont.querySelectorAll(".oc-gasto-chip").forEach((b) => b.addEventListener("click", () => {
       const c = b.getAttribute("data-cat");
+      if (!vigente()) return;
       _gastoCatFiltro = (c && c === _gastoCatFiltro) ? "" : c;
-      cargarGastos();
+      pintarFiltroGastos();
     }));
-  }
-  if (window.OCExpenseReceipt) {
-    let perchasParaGastos = [];
-    try {
-      const response = await fetch(`${API}/ubicaciones`);
-      if (response.ok) {
-        const shelves = await response.json();
-        if (Array.isArray(shelves)) perchasParaGastos = shelves;
-      }
-    } catch (_) {}
-    window.OCExpenseReceipt.destinations(ventasParaGastos, zone, perchasParaGastos);
   }
   if (!gastos.length) { if (cont) cont.innerHTML = '<p style="font-size:14px;color:var(--ink-soft);">No expenses recorded yet. Add the first one above.</p>'; return; }
   _gastosCache = gastos;
@@ -6677,6 +6888,9 @@ async function cargarGastos(){
       ${_puedeEditarGasto ? `<button onclick="editarGasto(${argHtml(g.id)})" title="Edit this expense" class="oc-edit-btn oc-edit-btn--warn">✎</button>` : ""}
       ${_puedeEditarGasto ? `<button onclick="anularGasto(${argHtml(g.id)})" title="Delete this expense" style="font-size:13px;padding:3px 8px;background:#FDECEA;border:1.5px solid #C0392B;border-radius:6px;color:#C0392B !important;-webkit-text-fill-color:#C0392B !important;cursor:pointer;">✕</button>` : ""}
     </div>`).join("");
+  }
+  if (window.OCExpenseReceipt) window.OCExpenseReceipt.destinations(ventasParaGastos || [], zone, perchasParaGastos);
+  pintarFiltroGastos();
 }
 async function registrarGasto(){
   if (registrarGasto.enCurso) return;
@@ -8405,8 +8619,8 @@ async function enviarResumenWhatsApp(){
   const L = ["*Daily summary — friendly-123*"];
   // v506: el mensaje que el dueno manda por WhatsApp no puede decir $0 si el monto es desconocido.
   L.push(rd.entra === null || rd.entra === undefined
-    ? `Today's sales: amount pending, it could not be confirmed in ${rd.ventasCount || 0} sale(s).`
-    : `Today's sales: ${fmtMoney(rd.entra)} in ${rd.ventasCount || 0} sale(s).`);
+    ? `Today's sales: amount pending, it could not be confirmed in ${rd.ventasCount ?? "—"} sale(s).`
+    : `Today's sales: ${fmtMoney(rd.entra)} in ${rd.ventasCount ?? "—"} sale(s).`);
   // JFC 2026-09-23: los pendientes se detallan por producto (antes solo "N rack(s)").
   if (totalPend > 0) {
     L.push(`Pending commissions: ${fmtMoney(totalPend)}.`);
