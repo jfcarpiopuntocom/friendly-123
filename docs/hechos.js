@@ -604,16 +604,18 @@
   // ---------------------------------------------------------------------------
   // Lectura (para Fase B; hoy nadie la usa en produccion)
   // ---------------------------------------------------------------------------
-  function todos() {
+  function todos(tipo) {
     return abrirDB().then(function (db) {
       return new Promise(function (resolve, reject) {
         var tx = db.transaction(STORE, "readonly");
-        var req = tx.objectStore(STORE).getAll();
+        var st = tx.objectStore(STORE);
+        var req = tipo === undefined || !st.indexNames.contains("tipo") ? st.getAll() : st.index("tipo").getAll(tipo);
         req.onsuccess = function () {
           // Orden estable: primero por ts, y ante empate por id, para que dos
           // dispositivos con el mismo conjunto de hechos produzcan la MISMA
           // lista. Sin desempate por id, dos replicas podrian discrepar.
           var r = (req.result || []).slice();
+          if (tipo !== undefined) r = r.filter(function (h) { return h && h.tipo === tipo; });
           r.sort(function (a, b) { return (a.ts - b.ts) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0); });
           resolve(r);
         };
