@@ -6372,7 +6372,7 @@ async function cargarGastos(){
   const _mesActual = window.OCSalesAudit.dayOf({fecha:new Date().toISOString()},zone).slice(0,7);
   // Ingresos del mes (ventas) para el neto.
   let ventasMes = null, margenTrasGastos = null, resultadoCasa = null;
-  let ventasParaGastos = [];
+  let ventasParaGastos = null;
   /* v521 flecha de comision: comisiones del mes por direccion. Casa paga = gasto; asociado paga = ingreso
      (la parte de la casa). Monto desconocido -> null -> "—", nunca 0 inventado. Mismas ventas, cero red extra. */
   let comPaga = null, comRecibe = null;
@@ -6413,23 +6413,53 @@ async function cargarGastos(){
      favor (motivo con [for:] o [exp:]) NO son dinero recibido. Si algo no se puede leer: "—". */
   let recibidoMes = null;
   try {
-    const centsVentas = ventasParaGastos.filter((v) => {
-      if (!v || v.anulada || v.devuelta) return false;
+    const hechos = window.AMG && window.AMG.Hechos;
+    if (!Array.isArray(ventasParaGastos) || !hechos || typeof hechos.todos !== "function") throw new Error("Incomplete cash coverage");
+    let centsVentas = 0;
+    for (const v of ventasParaGastos) {
+      if (!v || v.anulada || v.devuelta) continue;
       const fp = (v.info && v.info.formaPago) || "";
-      return fp !== "fiado" && fp !== "cortesia" && window.OCSalesAudit.dayOf(v, zone).slice(0, 7) === _mesActual;
-    }).reduce((n, v) => n + Math.round((Number(v.precioUnit) || 0) * (Number(v.cantidad) || 0) * 100), 0);
-    let centsAbonos = 0;
-    if (window.AMG && window.AMG.Hechos && window.AMG.Hechos.todos) {
-      const hs = await window.AMG.Hechos.todos("cartera_abono");
-      hs.forEach((h) => {
-        if (!h || h.tipo !== "cartera_abono") return;
-        const d = (h.datos && h.datos.payload) ? h.datos.payload : (h.datos || {});
-        if (/\[(for|exp):/.test(String(d.motivo || ""))) return;
-        const mes = window.OCBusinessReadModel.day(new Date(Number(h.ts) || 0).toISOString(), zone).slice(0, 7);
-        if (mes === _mesActual) centsAbonos += Math.round((Number(d.monto) || 0) * 100);
-      });
+      if (fp === "fiado" || fp === "cortesia") continue;
+      const dia = window.OCSalesAudit.dayOf(v, zone);
+      if (!dia) throw new Error("Unknown sale date");
+      if (dia.slice(0, 7) !== _mesActual) continue;
+      const precio = window.OCBusinessReadModel.number(v.precioUnit);
+      const cantidad = window.OCBusinessReadModel.number(v.cantidad);
+      const cents = precio === null || cantidad === null ? NaN : Math.round(precio * cantidad * 100);
+      if (!Number.isSafeInteger(cents)) throw new Error("Unknown sale amount");
+      centsVentas += cents;
     }
-    recibidoMes = (centsVentas + centsAbonos) / 100;
+    const hs = await hechos.todos("cartera_abono");
+    if (!Array.isArray(hs)) throw new Error("Missing payment coverage");
+    const vistos = new Map();
+    let centsAbonos = 0;
+    for (const h of hs) {
+      if (!h || h.tipo !== "cartera_abono") continue;
+      const d = (h.datos && h.datos.payload) ? h.datos.payload : (h.datos || {});
+      const motivo = String(d.motivo || "");
+      const importe = window.OCBusinessReadModel.number(d.monto);
+      const ts = window.OCBusinessReadModel.number(h.ts);
+      const mes = ts === null ? "" : window.OCBusinessReadModel.day(new Date(ts).toISOString(), zone).slice(0, 7);
+      const cash = !/\[(for|exp):/.test(motivo);
+      const cents = importe === null ? NaN : Math.round(importe * 100);
+      const key = d.opId ? "op:" + String(d.opId) : h.id ? "fact:" + String(h.id) : "";
+      if (key) {
+        const firma = JSON.stringify([d.clienteId || "", importe, motivo, mes]);
+        const anterior = vistos.get(key);
+        if (anterior) {
+          if (anterior.firma !== firma && (anterior.mes === _mesActual || mes === _mesActual)) throw new Error("Conflicting payment operation");
+          continue;
+        }
+        vistos.set(key, { firma, mes });
+      }
+      if (!cash) continue;
+      if (!mes) throw new Error("Unknown payment date");
+      if (mes !== _mesActual) continue;
+      if (!Number.isSafeInteger(cents)) throw new Error("Unknown payment amount");
+      centsAbonos += cents;
+    }
+    const total = centsVentas + centsAbonos;
+    if (Number.isSafeInteger(total)) recibidoMes = total / 100;
   } catch (_) { recibidoMes = null; }
   const tarjeta = (label, valor, color) => `<div style="flex:1;min-width:120px;background:#FFFFFF;border:2px solid var(--linea,#D7E0E8);border-radius:10px;padding:12px 14px;">
     <div style="font-size:13px;color:var(--ink-soft);">${label}</div>
@@ -6496,7 +6526,7 @@ async function cargarGastos(){
         if (Array.isArray(shelves)) perchasParaGastos = shelves;
       }
     } catch (_) {}
-    window.OCExpenseReceipt.destinations(ventasParaGastos, zone, perchasParaGastos);
+    window.OCExpenseReceipt.destinations(ventasParaGastos || [], zone, perchasParaGastos);
   }
   if (!gastos.length) { if (cont) cont.innerHTML = '<p style="font-size:14px;color:var(--ink-soft);">No expenses recorded yet. Add the first one above.</p>'; return; }
   _gastosCache = gastos;
