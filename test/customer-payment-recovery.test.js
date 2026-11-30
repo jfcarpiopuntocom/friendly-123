@@ -49,7 +49,7 @@ test('invalid or zero-rounded money never writes a payment receipt',async()=>{
 function balanceApp(info){
  const app=browser(),el={innerHTML:''};
  app.document.getElementById=()=>el;app.API='/api';app.escHtml=s=>String(s);
- app.fmtMoney=n=>'$'+Number(n).toFixed(2);app._accionesVinculoCartera=()=>'';app.t=s=>s;
+ app.fmtMoney=n=>'$'+Number(n).toFixed(2);app._accionesVinculoCartera=()=>'';app.t=s=>s;app.argHtml=JSON.stringify;
  app.OCI18n={locale:()=> 'en-US'};app.fetch=async()=>({ok:true,json:async()=>info});
  const src=require('./helpers/page-source.cjs').readFileSync(path.join(__dirname,'../docs/index.html'),'utf8'),a=src.indexOf('async function pintarSaldoCartera(clienteId) {');
  vm.runInContext(src.slice(a,src.indexOf('\nfunction ',a)),app);
@@ -68,10 +68,34 @@ test('a real gap still warns while keeping the recorded payment visible',async()
 });
 test('an old balance response cannot repaint debt after a newer payment response',async()=>{
  const {app,el}=balanceApp(zero);let release,requests=0;
- app.fetch=async()=>({json:async()=>++requests===1?await new Promise(r=>{release=r}):zero});
+ app.fetch=async()=>({ok:true,json:async()=>++requests===1?await new Promise(r=>{release=r}):zero});
  const older=app.pintarSaldoCartera('synthetic');await new Promise(r=>setImmediate(r));
  await app.pintarSaldoCartera('synthetic');release({...zero,saldo:-15});await older;
  assert.match(el.innerHTML,/Account settled/);assert.doesNotMatch(el.innerHTML,/Debt \$15/);
+});
+
+test('an HTTP refusal or unknown balance cannot look like a settled account',async()=>{
+ const {app,el}=balanceApp({...zero,saldo:-10});
+ await app.pintarSaldoCartera('synthetic');
+ assert.ok(el.innerHTML.includes("Debt $10.00"));
+ for(const [status,body] of [[403,{error:'Denied'}],[500,{error:'Unavailable'}],[200,{saldo:null}],[200,{saldo:''}]]){
+  app.fetch=async()=>({ok:status===200,status,json:async()=>body});
+  await app.pintarSaldoCartera('synthetic');
+  assert.match(el.innerHTML,/Could not check the balance/);
+  assert.doesNotMatch(el.innerHTML,/Account settled|cust.recordPayment/);
+ }
+});
+
+test('the pending-payment filter distinguishes unknown and settled balances',()=>{
+ const source=fs.readFileSync(path.join(__dirname,'../src/app/app-inline-01.js'),'utf8');
+ const a=source.indexOf('function _deudaDe(info)'),b=source.indexOf('async function _prepararPendientes(',a);
+ const debt=new Function(source.slice(a,b)+';return _deudaDe;')();
+ for(const info of [{},{saldo:null},{saldo:''},{saldo:false},{saldo:NaN},{saldo:0,saldoProvisional:true}]){
+  assert.equal(debt(info),null);
+ }
+ assert.equal(debt({saldo:0,integridad:{ok:true}}),false);
+ assert.equal(debt({saldo:'0'}),false);
+ assert.equal(debt({saldo:-10,integridad:{ok:false}}),true);
 });
 
 for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]]){

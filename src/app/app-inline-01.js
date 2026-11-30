@@ -1511,7 +1511,13 @@ async function pintarSaldoCartera(clienteId) {
   if (!el) return;
   const lectura = el.__carteraLectura = (el.__carteraLectura || 0) + 1;
   try {
-    const info = await (await fetch(`${API}/clientes/${clienteId}/cartera`)).json();
+    const response = await fetch(`${API}/clientes/${clienteId}/cartera`);
+    if (!response.ok) throw new Error("Balance request failed");
+    const dato = await response.json();
+    const valor = dato && dato.saldo;
+    if ((typeof valor !== "number" && !(typeof valor === "string" && valor.trim())) ||
+        !Number.isFinite(Number(valor))) throw new Error("Balance unavailable");
+    const info = { ...dato, saldo: Number(valor) };
     if (el.__carteraLectura !== lectura) return; // a late read cannot undo a payment repaint
     const es = window.OCI18n && window.OCI18n.locale && String(window.OCI18n.locale()).startsWith("es");
     const saldoProvisional = !!(info && info.saldoProvisional);
@@ -1614,7 +1620,7 @@ async function pintarSaldoCartera(clienteId) {
   } catch (e) {
     if (el.__carteraLectura !== lectura) return;
     console.error("[pintarSaldoCartera]", e);
-    el.innerHTML = '<span style="color:#B0183E;font-weight:700;">' +
+    el.innerHTML = '<span role="status" style="color:#B0183E;font-weight:700;">' +
       (window.OCI18n && String(window.OCI18n.locale()).startsWith('es') ? 'No se pudo consultar el saldo. No vuelvas a registrar el pago sin revisar su historial.' : 'Could not check the balance. Review the payment history before recording it again.') + '</span>';
   }
 }
@@ -1903,16 +1909,13 @@ const _saldoDeuda = {};
 let _pendNoVerif = 0;
 let _estadoListaClientes = null;
 function _deudaDe(info) {
-  if (!info) return null;
-  const tieneSaldo = info.saldo != null;
-  const n = tieneSaldo ? Number(info.saldo) : NaN;
-  // v448 GOLDEN: una deuda numérica ya calculada es un hecho utilizable aunque
-  // la secuencia siga bajo verificación. La advertencia permanece visible; lo
-  // que no puede hacer es esconder al deudor del filtro Pending payment.
-  if (tieneSaldo && Number.isFinite(n) && n < 0) return true;
-  if (info.integridad && !info.integridad.ok) return null;
-  if (!tieneSaldo) return false;
-  return Number.isFinite(n) ? false : null;
+  const saldo = info && info.saldo;
+  if ((typeof saldo !== "number" && !(typeof saldo === "string" && saldo.trim())) ||
+      !Number.isFinite(Number(saldo))) return null;
+  // A recorded debt stays discoverable while the notebook is under verification.
+  if (Number(saldo) < 0) return true;
+  if (info.saldoProvisional || (info.integridad && !info.integridad.ok)) return null;
+  return false;
 }
 async function _prepararPendientes(lista) {
   const cola = lista.slice();
