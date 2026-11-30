@@ -264,6 +264,12 @@
 
     /* Compromisos por persona (sobre ventas vigentes + ajustes): sirven para ajustes y pagos legados. */
     const obs = PL.buildObligations({ sales: ventas.filter((v) => str(v.id)), adjustments: ajustes.filter((a) => str(a.id)), locations, payouts:inp.payouts || [], payoutConflicts:inp.payoutConflicts || [] });
+    const adjustmentRows = new Map();
+    for (const o of obs) {
+      if (o.kind !== "adjustment") continue;
+      if (!adjustmentRows.has(o.sourceId)) adjustmentRows.set(o.sourceId, []);
+      adjustmentRows.get(o.sourceId).push(o);
+    }
     ajustes.forEach((a) => {
       // A linked return already has the exact reversal of its sale above.
       // Its payout adjustment tracks collection from the partner, not a
@@ -271,7 +277,7 @@
       const sale = saleById.get(str(a.ventaId));
       if (a.tipo === "devolucion" && sale && sale.devuelta && str(sale.devolucionId) === str(a.id)) return;
       if (!str(a.id)) return;
-      entriesForAdjustment(a, obs.filter((o) => o.kind === "adjustment" && o.sourceId === str(a.id)), errors, raw);
+      entriesForAdjustment(a, adjustmentRows.get(str(a.id)) || [], errors, raw);
     });
     // A cancellation reverses the earning, never cash already paid. The
     // original legacy payment must still be posted once (2026-10-07).

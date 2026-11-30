@@ -70,8 +70,35 @@
         for (const v of copies) buckets.get(id).push(v);
       }
     }
+    // Keep every conflicting copy of an adjustment together. A copy
+    // referencing another shelf or a missing sale can invalidate the group.
+    const locationsBySale = new Map(), adjustmentBuckets = new Map(), adjustmentGroups = new Map();
+    for (const [loc, copies] of buckets) {
+      for (const v of copies) {
+        if (v.id == null) continue;
+        const key = String(v.id);
+        if (!locationsBySale.has(key)) locationsBySale.set(key, new Set());
+        locationsBySale.get(key).add(loc);
+      }
+    }
+    function distribuirAjustes(group) {
+      const locations = new Set();
+      for (const a of group) for (const loc of locationsBySale.get(String(a.ventaId || '')) || []) locations.add(loc);
+      for (const loc of locations) {
+        if (!adjustmentBuckets.has(loc)) adjustmentBuckets.set(loc, []);
+        for (const a of group) adjustmentBuckets.get(loc).push(a);
+      }
+    }
+    for (const a of corte.ajustesComision) {
+      if (!a) continue;
+      if (a.id == null || a.id === '') { distribuirAjustes([a]); continue; }
+      const key = String(a.id);
+      if (!adjustmentGroups.has(key)) adjustmentGroups.set(key, []);
+      adjustmentGroups.get(key).push(a);
+    }
+    for (const group of adjustmentGroups.values()) distribuirAjustes(group);
     for (const u of perchas) {
-      const r = RM.businessResult({sales:buckets.get(String(u.id)) || [], adjustments:corte.ajustesComision,
+      const r = RM.businessResult({sales:buckets.get(String(u.id)) || [], adjustments:adjustmentBuckets.get(String(u.id)) || [],
         month,zone,scope:{locationId:u.id},coverage:{sales:true,adjustments:true,coherent:true}});
       result.set(String(u.id), {ventasMes:r.netCents===null?null:r.netCents/100,
         comision:r.artistShareCents===null?null:r.artistShareCents/100});
@@ -153,10 +180,10 @@
     if (!window.OCFotos) return; // idb-fotos.js no cargo: sin fotos, sin crash
     const cacheAlInicio = Object.assign({}, fotoCache);
     await window.OCFotos.migrarSiHaceFalta(); // G04: copy-only, nunca borra origen
-    if (window.OCFotos.blindarEvidencia) {
-      try { await window.OCFotos.blindarEvidencia(); } catch (_) {}
-    }
     const fotos = await window.OCFotos.leerTodas();
+    if (window.OCFotos.blindarEvidencia) {
+      try { await window.OCFotos.blindarEvidencia(fotos); } catch (_) {}
+    }
     if (estaCarga === cargaEnCurso) {
       const actualizadas = Object.assign({}, fotoCache);
       Object.keys(fotos || {}).forEach((id) => {

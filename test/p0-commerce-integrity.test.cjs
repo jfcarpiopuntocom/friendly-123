@@ -176,7 +176,7 @@ test('tarjeta de cliente: saldo provisional visible ES/EN sin afirmar liquidacio
     const document = { getElementById: () => el };
     const info = { saldo: -25, saldoProvisional: true, historial: [], integridad: { ok: true } };
     const run = new Function('document', 'fetch', 'API', 'window', 'escHtml', 'argHtml', 't', 'fmtMoney', 'esDueno', fn + '\nreturn pintarSaldoCartera;')(
-      document, async () => ({ json: async () => info }), '/api', { OCI18n: { locale: () => locale } }, (s) => String(s), (s) => JSON.stringify(String(s)), (k) => k, (n) => '$' + Number(n).toFixed(2), true);
+      document, async () => ({ ok:true, json: async () => info }), '/api', { OCI18n: { locale: () => locale } }, (s) => String(s), (s) => JSON.stringify(String(s)), (k) => k, (n) => '$' + Number(n).toFixed(2), true);
     await run('c1');
     assert.ok(el.innerHTML.includes(text), locale + ': ' + el.innerHTML.slice(0, 200));
     assert.ok(!/Cuenta saldada|Account settled/.test(el.innerHTML), 'no afirma cuenta saldada');

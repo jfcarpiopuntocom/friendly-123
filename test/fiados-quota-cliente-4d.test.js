@@ -66,7 +66,7 @@ test('P0 payment receipt known, later allocation reference fails: never claim un
   assert.equal(JSON.parse(x.memory.get(key)).abonoId,null,'original recovery reference survives');
 });
 test('P0 cross-client linked sale is excluded from payable list; balance/history untouched',async()=>{
-  const code=sliceBetween(backend,'  async function _vistaCarteraConVinculos(clienteId, info, rol) {','  function _rolLocal()');
+  const code=sliceBetween(backend,'  async function _vistaCarteraConVinculos(clienteId, info, rol, contexto) {','  function _rolLocal()');
   const sales=[{id:'my-sale',clienteId:'cli-A'},{id:'not-mine',clienteId:'cli-B'}];
   const input={saldo:-15,movimientos:[{tipo:'cargo',id:'historical'}]};
   const vista={saldo:-15,historial:[{tipo:'cargo',id:'historical'}],consumosPendientes:[

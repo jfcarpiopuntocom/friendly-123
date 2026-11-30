@@ -47,6 +47,9 @@ for(const [engineName,engine] of [['Chromium',chromium],['WebKit',webkit]])for(c
     else{other.amountCents=2000;other.amount=20;other.items[0].amountCents=2000;}
     OCSync.aplicarCatalogo({...cat,payouts:[...cat.payouts,other]},'dueno');
    },mode);
+   // The synthetic owner fixture must activate the real post-PIN loader before invoking UI functions.
+   await app.evaluate(()=>{const gate=document.getElementById('oc-gate');if(!gate)throw Error('missing PIN gate');gate.style.display='none';window.dispatchEvent(new CustomEvent('oc-login',{detail:{rol:'dueno',demo:false}}));});
+   await app.waitForFunction(()=>window.__ocPostPinListo===true&&typeof window.cargarComisiones==='function'&&typeof window.cambiarVistaComisiones==='function');
    await app.evaluate(async()=>{document.getElementById('oc-gate')?.remove();await (_ocMesComisiones=(d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'))(new Date()),cargarComisiones()) /* C230: payments live in the month view since Belen 2026-11-21 */;cambiarVistaComisiones('product');});
    const card=app.locator('[data-comm-product-card][data-product-id="'+product.id+'"]');
    assert.match(await card.innerText(),/review payments/i);
