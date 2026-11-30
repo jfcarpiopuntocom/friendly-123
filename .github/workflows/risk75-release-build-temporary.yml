@@ -1,0 +1,68 @@
+name: Temporary RISK75 release candidate build (no deploy)
+on:
+  push:
+    branches: [release/risk75-prep-20261130]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.62.1-noble
+    defaults:
+      run:
+        shell: bash -e {0}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          repository: jfcarpiopuntocom/friendly123workshop
+          ref: 787d7f814695f68a39cd5d53df92c7fa4e003004
+          path: risk75-workshop
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Materialize frozen reviewed sources
+        run: |
+          set -euo pipefail
+          git config --global --add safe.directory "$PWD"
+          test "$(git rev-parse HEAD^)" = "d303b687f783d66cc432650239a31360de8ff41c"
+          node risk75-workshop/projects/interaction-cost-20261129/v939-apply.cjs .
+          node risk75-workshop/projects/interaction-cost-20261129/v940-seal.cjs .
+          node scripts/risk75-import-tests-temporary.cjs risk75-workshop/projects/interaction-cost-20261129/v939-tests
+      - run: npm ci --no-audit --no-fund
+      - name: Canonical build and seal
+        run: |
+          set -euo pipefail
+          node scripts/build-app-entry.cjs
+          node scripts/build-dashboard-entry.cjs
+          node scripts/gen-manifest.js
+          node scripts/build-app-entry.cjs --check
+          node scripts/build-dashboard-entry.cjs --check
+          node .claude/check-inline.cjs docs/index.html
+          bash check-sw.sh
+          git add -A -- docs src test
+          git diff --cached --check
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "build: seal RISK75 candidate from frozen workshop 787d7f81"
+          node scripts/release-control.cjs validate d303b687f783d66cc432650239a31360de8ff41c
+          cp docs/version-manifest.json /tmp/risk75-manifest.json
+          node scripts/gen-manifest.js
+          diff -u /tmp/risk75-manifest.json docs/version-manifest.json
+          git diff --exit-code
+      - name: Focused proof, including dashboard money conflicts
+        run: |
+          node --test test/interaction-cost-expenses-cash.test.cjs test/interaction-cost-plans-session.test.cjs test/ux-port31-customer-plan-filter.test.cjs test/p0-v939-expenses-indexed-abonos.test.cjs test/photo-prime-directive-g04.test.js test/photo-recovery-all-evidence-g06.test.js test/perchas-foto-no-bloquea-grid.test.js test/risk75-labels-page.test.cjs test/risk75-photo-migrations.test.cjs test/risk75-payment-idb-boundaries.test.cjs test/p0-belen-payment-intent-idb.test.cjs test/risk75-link-preview.test.cjs test/risk75-photo-recovery-waves.test.cjs test/risk75-cartera-batch.test.cjs test/risk75-event-occurrence.test.cjs test/risk75-blob-lifetime.test.cjs test/risk75-hechos-read-terminal.test.cjs test/risk75-business-day.test.cjs test/risk75-count-convergence.test.cjs test/risk75-exact-receipt.test.cjs test/risk75-payout-intent.test.cjs test/risk75-monthly-identity.test.cjs test/risk75-payout-tuple.test.cjs test/risk75-sale-history.test.cjs test/risk75-ledger-index.test.cjs
+          node --require ./test/helpers/sin-red-produccion.cjs --test --test-concurrency=1 --test-timeout=120000 test/dashboard-money-conflicts.test.js
+      - name: Push sealed candidate to isolated branch only
+        run: |
+          set -euo pipefail
+          git diff --exit-code
+          git push origin HEAD:refs/heads/release/risk75-prep-20261130
+          git log -1 --format='%H %T' >> "$GITHUB_STEP_SUMMARY"
