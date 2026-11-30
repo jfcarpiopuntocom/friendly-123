@@ -209,14 +209,48 @@ test('P0 #607: background A/B quota still reports quota with a strict IDB CAS pr
   w.localStorage.setItem = () => {
     throw new DOMException('synthetic background quota', 'QuotaExceededError');
   };
-  await w.fetch('/api/ubicaciones', {
-    method: 'POST', body: JSON.stringify({ nombre: 'Synthetic background quota rack', tipo: 'propio' })
+  // Shelf creation now uses strict CAS. Exercise the still-background edit
+  // path instead; do not make a successful strict commit look like quota.
+  const shelves = await w.request('/api/ubicaciones');
+  assert.ok(shelves.length, 'fixture must contain an editable shelf');
+  const response = await w.fetch('/api/ubicaciones/' + encodeURIComponent(shelves[0].id), {
+    method: 'PUT', body: JSON.stringify({ nombre: 'Synthetic background quota rack' })
   });
+  assert.equal(response.status, 200, 'background edit must reach its save path');
   for (let i = 0; i < 30; i++) await Promise.resolve();
   w.localStorage.setItem = originalSet;
   assert.ok(quotaSignals > 0, 'a real background A/B quota failure must remain visible');
 });
 
+
+test('P0: strict shelf creation rejects quota without a ghost shelf or movement', async () => {
+  const w = browser();
+  w.OCAuth = { rolActual: () => 'dueno' };
+  const before = await w.request('/api/respaldo/exportar');
+  let attempts = 0;
+  const quota = new DOMException('synthetic strict quota', 'QuotaExceededError');
+  w.OCEstadoIDB = {
+    soportado: true,
+    guardarConRevision: async () => { attempts++; return false; },
+    guardar: async () => false,
+    ultimoError: () => quota
+  };
+  const setItem = w.localStorage.setItem.bind(w.localStorage);
+  w.localStorage.setItem = () => { throw quota; };
+  let response;
+  try {
+    response = await w.fetch('/api/ubicaciones', {
+      method: 'POST', body: JSON.stringify({ nombre: 'Synthetic strict quota shelf', tipo: 'propio' })
+    });
+  } finally { w.localStorage.setItem = setItem; }
+  assert.ok(attempts > 0, 'must exercise strict CAS');
+  assert.equal(response.status, 507);
+  assert.equal((await response.json()).code, 'SHELF_STORAGE_QUOTA');
+  const after = await w.request('/api/respaldo/exportar');
+  assert.deepEqual(after.ubicaciones, before.ubicaciones);
+  assert.deepEqual(after.movimientos, before.movimientos);
+  assert.deepEqual(after.gastosMensuales, before.gastosMensuales);
+});
 
 // P0 v689: A single-apparatus PWA must not turn a newer durable local revision
 // into a false 'storage unavailable' when adjusting +1. No Sync3 mocks needed.
