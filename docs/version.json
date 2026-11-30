@@ -1,10 +1,10 @@
 {
-  "version": "v0.9.46",
+  "version": "v0.9.47",
   "fecha": "2026-11-30",
-  "changelog": "v0.9.46: alta de inventario y código escaneado comparten controles equivalentes.",
+  "changelog": "v0.9.47: el informe por percha o evento procesa las ventas sin repetir todo el historial por grupo.",
   "requerida": false,
-  "shell": "f123-shell-v946",
+  "shell": "f123-shell-v947",
   "apagar": [],
-  "releaseName": "v0.9.46",
-  "cacheGeneration": "golden484"
+  "releaseName": "v0.9.47",
+  "cacheGeneration": "golden485"
 }
