@@ -882,17 +882,35 @@
     }).catch(function () { return []; });
   }
 
+  var revisionResumenHoy = 0, generacionSesionPlanes = 0;
+
+  function identidadPlanes() {
+    try {
+      var auth = global.OCAuth, tienda = global.OCTienda, persona = global.OCCurrentUser;
+      return JSON.stringify([generacionSesionPlanes, global.OC_AUTH_SESSION_EPOCH || 0,
+        auth && auth.rolActual(), tienda && tienda.licenciaActual(), persona && persona.id]);
+    } catch (_) { return null; }
+  }
+
+  function limpiarResumenHoy() {
+    var caja = document.getElementById("pp-hoy");
+    if (caja) { caja.classList.remove("hay"); caja.innerHTML = ""; }
+  }
+
   function refrescarHoy() {
     var caja = document.getElementById("pp-hoy");
     if (!caja) return;
-    if (!esDueno()) { caja.classList.remove("hay"); return; }
-    clientesConEstado().then(function (todos) {
+    var revision = ++revisionResumenHoy, identidad = identidadPlanes();
+    function sesionVigente() { return identidad !== null && esDueno() && identidad === identidadPlanes(); }
+    if (!sesionVigente()) { limpiarResumenHoy(); return; }
+    return clientesConEstado().then(function (todos) {
+      if (revision !== revisionResumenHoy || !sesionVigente() || document.getElementById("pp-hoy") !== caja) return;
       var atrasados = todos.filter(function (x) {
         if (!x.estado.hayPlan || x.estado.estado !== "atrasado") return false;
         // La casilla de avisarme manda tambien aca.
         try { return global.AMG.Cartera ? global.AMG.Cartera.alertaActiva(x.id) : true; } catch (_) { return true; }
       });
-      if (!atrasados.length) { caja.classList.remove("hay"); caja.innerHTML = ""; return; }
+      if (!atrasados.length) { limpiarResumenHoy(); return; }
       var total = atrasados.reduce(function (a, x) { return a + Math.abs(x.estado.diferencia); }, 0);
       var n = atrasados.length;
       caja.innerHTML =
@@ -902,9 +920,10 @@
         '<button type="button" id="pp-ver">See who they are</button>';
       caja.classList.add("hay");
       caja.querySelector("#pp-ver").addEventListener("click", function () {
+        if (!sesionVigente()) return;
         var b = document.querySelector('nav button[data-vista="clientes"]');
         if (b) b.click();
-        setTimeout(function () { aplicarFiltro("atrasados"); }, 400);
+        setTimeout(function () { if (sesionVigente()) aplicarFiltro("atrasados"); }, 400);
       });
     });
   }
@@ -960,7 +979,11 @@
     refrescarHoy();
   }
 
-  global.addEventListener("oc-login", function () { setTimeout(montar, 600); });
+  global.addEventListener("oc-login", function () {
+    generacionSesionPlanes += 1;
+    limpiarResumenHoy();
+    setTimeout(montar, 600);
+  });
   global.addEventListener("oc-sync-merge", function () { try { refrescarHoy(); } catch (_) {} });
   global.addEventListener("oc-catalogo-cambiado", function () { try { refrescarHoy(); } catch (_) {} });
   try {
@@ -971,8 +994,8 @@
   /* Al cerrar sesion la alerta desaparece: un encargado no debe ver la lista
      global de quien debe, ni siquiera de refilon. */
   global.addEventListener("oc-logout", function () {
-    var c = document.getElementById("pp-hoy");
-    if (c) { c.classList.remove("hay"); c.innerHTML = ""; }
+    generacionSesionPlanes += 1;
+    limpiarResumenHoy();
   });
 
   global.AMG = global.AMG || {};
