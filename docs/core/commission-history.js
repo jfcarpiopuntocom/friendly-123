@@ -80,12 +80,13 @@
     if(Array.isArray(v.reparto)&&v.reparto.length){
       // Payee order can change across peers. Prefer stable payee IDs, then
       // the same role-based display fallback used by the actual grouping.
+      var actual=_saleAssociates(v,"en");
       return JSON.stringify(v.reparto.map(function(r,i){
         var rol=String(r&&r.rol||"");
         var fallback=rol==="asistente"?v.asistenteNombre:
           rol==="vendedor"?v.asociadoNombre:
           (i===1?v.asistenteNombre:v.asociadoNombre);
-        return String(r&&(r.promotoraId||r.payeeId||r.nombre)||fallback||"");
+        return JSON.stringify([String(r&&(r.promotoraId||r.payeeId||r.nombre)||fallback||""),actual[i].id,actual[i].commissionCents]);
       }).sort());
     }
     return String(v.promotoraId||v.asociadoNombre||"");
@@ -230,7 +231,8 @@
         if(shares!==commission)splitMismatch=true;
       }
       if(splitMismatch){tot.splitConflicts++;commission=null;}
-      if(assocSel&&!splitMismatch&&hasShares&&!(receiptId&&conflictingAssociateIds.has(receiptId))){
+      if(assocSel&&receiptId&&conflictingAssociateIds.has(receiptId))commission=null;
+      else if(assocSel&&!splitMismatch&&hasShares){
         var matchedShare=0,shareBad=false;
         _saleAssociates(v,lang).forEach(function(a){
           if(assocSel.indexOf(a.id)<0)return;
@@ -330,7 +332,7 @@
       +(t.conflicts?'<p role="alert">'+(es?"Recibos con el mismo ID y valores distintos: importes por verificar.":"Receipt IDs with conflicting economic values: totals need review.")+'</p>':"")
       +(t.splitConflicts?'<p role="alert">'+(es?"El reparto de comisiones no coincide con el total registrado: importes por verificar.":"Commission shares do not match the recorded total: amounts need review.")+'</p>':"")
       +(t.customerConflicts?'<p role="alert">'+(es?"Una venta aparece con clientes distintos: importe conservado, cliente por verificar.":"A receipt has conflicting customer IDs: amount preserved, customer needs review.")+'</p>':"")
-      +(t.associateConflicts?'<p role="alert">'+(es?"Una venta aparece con comisionistas distintos: importe conservado, comisionista por verificar.":"A receipt has conflicting associates: amount preserved, associate needs review.")+'</p>':"")
+      +(t.associateConflicts?'<p role="alert">'+(es?"Dos copias de una venta discrepan sobre el reparto: importe conservado, comisionista por verificar.":"Copies of a receipt disagree on commission allocation: amount preserved, associate needs review.")+'</p>':"")
       +'<h3 style="font-size:18px;font-weight:800;color:var(--ink,#0F1923);">'+title+'</h3>'
       +'<p style="font-size:14px;color:var(--ink,#0F1923);">'+info+'</p>'
       +'<div class="cm-grid" style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0;">'

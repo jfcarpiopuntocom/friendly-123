@@ -1,6 +1,6 @@
 {
-  "version": "v0.9.44",
-  "shell": "f123-shell-v944",
+  "version": "v0.9.45",
+  "shell": "f123-shell-v945",
   "algoritmo": "sha256",
   "files": {
     "./index.html": "sha256-7918e686a489597cf775aa95313df12e484467c92dee7e66e92621719e6033c2",
@@ -83,7 +83,7 @@
     "./device-environment.js": "sha256-5517a20f30d38eed8097a82f1925e9d2c6f456de19aed6e443ed383705d4b5cd",
     "./micelio-ui.min.js": "sha256-3dea3a568249b3576a0e0a7e8ed8e6cc76aec313ad88dfd50a7abf803b24e0ca",
     "./tablero.html": "sha256-084ef03c6d1420c9ddfa692818cca1fc710f83f6b3db54ec73bfeb5fb7ee2387",
-    "./dashboard.html": "sha256-9c4c0dea57b069e2d62152aa3be9f774f918c37379308e5245886a29ce34f0e8",
+    "./dashboard.html": "sha256-38d4f1af97e15d4e4f2f7848801b095cea6c4b1a91682cb7711fb9d23ca6c704",
     "./dashboard-updates.js": "sha256-e91bf81e3fd1262a24c3b40a008927cd9c0371791ba5d4821bbefb7879cf10c4",
     "./tablero-avanzado.js": "sha256-c0ffd90aa930474c4cb48025660ee244a94b7260bfdeb4f1b91fee0c26d71454",
     "./borradores.min.js": "sha256-074c104a416e866382a20e5302972d946c979d95fc508cf8468722bbb3212510",
@@ -136,7 +136,7 @@
     "./dashboard-main.min.css": "sha256-144daf5812ec1af75b05ba165912b10365146a6e953c6c3725774310376e195f",
     "./dashboard-main.min.js": "sha256-87a2b0c08e8c5fa0ea005eebec8ef61ec4ddc705183bc4dab0bd822e2e85fdaf",
     "./core/hechos-chain-readonly.js": "sha256-8fd607dca2a1622514da97dc356e6309f707c8406c50b50d7bb3b0d4d7b59814",
-    "./core/commission-history.js": "sha256-f8de50543dabaa39d5477a6ddc41526dbf47ddcbc7554d577ba07d6ceea99cf7",
+    "./core/commission-history.js": "sha256-03ae326086c0be8a45ca83dd62f86ab839094f0a477764e708bbec467dad4f62",
     "./core/business-read-model.js": "sha256-4376b76f120c5cb18b7932d732c747f02c5156caaa86af7dd28d047ab6606e50",
     "./core/demo-huellas.js": "sha256-c7091f4114f78cc8948b01bc80093940d4a69d071948c4622840b9bc2bf8d735",
     "./core/payout-ledger.js": "sha256-7d858b24608cdf90fb43a94fa3eac3e69a8970f844f83ef2443a7fd3c0b7d0d1",
