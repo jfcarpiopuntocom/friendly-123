@@ -6357,7 +6357,27 @@ function irATarjetaCliente(clienteId){
   setTimeout(buscar, 120);
 }
 let _gastoCatFiltro = ""; // #6: filtro activo de categoría de gasto (o "" = todas)
+let _revisionGastos = 0;
+function _contextoGastos(){
+  try {
+    return JSON.stringify([window.OC_AUTH_SESSION_EPOCH || 0, window.OCAuth?.rolActual?.(),
+      window.OCTienda?.licenciaActual?.(), window.OCCurrentUser?.id]);
+  } catch (_) { return null; }
+}
+function _invalidarGastos(){
+  _revisionGastos += 1;
+  _gastosCache = null;
+  for (const id of ["listaGastos","gastosResumen","gastosPorCategoria"]) {
+    const node = document.getElementById(id);
+    if (node) node.textContent = "";
+  }
+}
+window.addEventListener("oc-login", _invalidarGastos);
+window.addEventListener("oc-logout", _invalidarGastos);
 async function cargarGastos(){
+  const revision = ++_revisionGastos, contexto = _contextoGastos();
+  const mismaSesion = () => contexto !== null && contexto === _contextoGastos();
+  const vigente = () => revision === _revisionGastos && mismaSesion();
   const cont = document.getElementById("listaGastos");
   const resumen = document.getElementById("gastosResumen");
   const fechaEl = document.getElementById("gastoFecha");
@@ -6367,9 +6387,18 @@ async function cargarGastos(){
   if (["dueno","admin","contador","demo"].includes(rolCorte)) {
     try { const r = await fetch(`${API}/reporting/corte`); if(r.ok){const c=await r.json();if(c&&c.schema===1&&Array.isArray(c.ventas)&&Array.isArray(c.gastos)&&Array.isArray(c.ajustesComision))corteFinanciero=c;} } catch (_) {}
   }
+  if (!vigente()) return;
   let data;
   try { const response = corteFinanciero ? {ok:true,json:async()=>({gastos:corteFinanciero.gastos})} : await fetch(`${API}/gastos`); if (!response.ok) throw new Error('expenses unavailable'); data = await response.json(); if (!data || !Array.isArray(data.gastos)) throw new Error('invalid expenses'); }
-  catch (_) { if (resumen) resumen.textContent='Expense totals unavailable.'; if (cont) cont.innerHTML = '<p style="font-size:14px;color:var(--rojo-ink,#a3392a);">Could not load expenses. Reload the view.</p>'; return; }
+  catch (_) {
+    if (vigente()) {
+      _invalidarGastos();
+      if (resumen) resumen.textContent = 'Expense totals unavailable.';
+      if (cont) cont.innerHTML = '<p style="font-size:14px;color:var(--rojo-ink,#a3392a);">Could not load expenses. Reload the view.</p>';
+    }
+    return;
+  }
+  if (!vigente()) return;
   const gastos = (data && data.gastos) || [];
   const zone = localStorage.getItem('f123_timezone') || Intl.DateTimeFormat().resolvedOptions().timeZone;
   const _mesActual = window.OCSalesAudit.dayOf({fecha:new Date().toISOString()},zone).slice(0,7);
@@ -6385,6 +6414,7 @@ async function cargarGastos(){
     const response = corteFinanciero ? {ok:true,json:async()=>corteFinanciero.ventas} : await fetch(`${API}/ventas/todas`);
     if (!response.ok) throw new Error('sales unavailable');
     const sales = await response.json();
+    if (!vigente()) return;
     if (!Array.isArray(sales)) throw new Error('invalid sales');
     ventasParaGastos = sales;
     const month = _mesActual;
@@ -6416,14 +6446,15 @@ async function cargarGastos(){
      favor (motivo con [for:] o [exp:]) NO son dinero recibido. Si algo no se puede leer: "—". */
   let recibidoMes = null;
   try {
-    const hechos = window.AMG && window.AMG.Hechos;
-    if (!Array.isArray(ventasParaGastos) || !hechos || typeof hechos.todos !== "function") throw new Error("Incomplete cash coverage");
+    const Hechos = window.AMG && window.AMG.Hechos;
+    if (!Array.isArray(ventasParaGastos) || !Hechos || typeof Hechos.todos !== "function") throw new Error("Incomplete cash coverage");
+    const calendario = new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" });
     let centsVentas = 0;
     for (const v of ventasParaGastos) {
       if (!v || v.anulada || v.devuelta) continue;
       const fp = (v.info && v.info.formaPago) || "";
       if (fp === "fiado" || fp === "cortesia") continue;
-      const dia = window.OCSalesAudit.dayOf(v, zone);
+      const dia = window.OCSalesAudit.dayOf(v, zone, calendario);
       if (!dia) throw new Error("Unknown sale date");
       if (dia.slice(0, 7) !== _mesActual) continue;
       const precio = window.OCBusinessReadModel.number(v.precioUnit);
@@ -6432,7 +6463,8 @@ async function cargarGastos(){
       if (!Number.isSafeInteger(cents)) throw new Error("Unknown sale amount");
       centsVentas += cents;
     }
-    const hs = await hechos.todos("cartera_abono");
+    const hs = await Hechos.todos("cartera_abono");
+    if (!vigente()) return;
     if (!Array.isArray(hs)) throw new Error("Missing payment coverage");
     const vistos = new Map();
     let centsAbonos = 0;
@@ -6442,7 +6474,7 @@ async function cargarGastos(){
       const motivo = String(d.motivo || "");
       const importe = window.OCBusinessReadModel.number(d.monto);
       const ts = window.OCBusinessReadModel.number(h.ts);
-      const mes = ts === null ? "" : window.OCBusinessReadModel.day(new Date(ts).toISOString(), zone).slice(0, 7);
+      const mes = ts === null ? "" : window.OCSalesAudit.dayOf({ fecha: new Date(ts).toISOString() }, zone, calendario).slice(0, 7);
       const cash = !/\[(for|exp):/.test(motivo);
       const cents = importe === null ? NaN : Math.round(importe * 100);
       const key = d.opId ? "op:" + String(d.opId) : h.id ? "fact:" + String(h.id) : "";
@@ -6464,6 +6496,19 @@ async function cargarGastos(){
     const total = centsVentas + centsAbonos;
     if (Number.isSafeInteger(total)) recibidoMes = total / 100;
   } catch (_) { recibidoMes = null; }
+  let perchasParaGastos = [];
+  if (window.OCExpenseReceipt) {
+    try {
+      const response = await fetch(`${API}/ubicaciones`);
+      if (response.ok) {
+        const shelves = await response.json();
+        if (Array.isArray(shelves)) perchasParaGastos = shelves;
+      }
+    } catch (_) {}
+  }
+  if (!vigente()) return;
+  if (window.OCExpenseReceipt) window.OCExpenseReceipt.destinations(ventasParaGastos || [], zone, perchasParaGastos);
+  _gastosCache = gastos;
   const tarjeta = (label, valor, color) => `<div style="flex:1;min-width:120px;background:#FFFFFF;border:2px solid var(--linea,#D7E0E8);border-radius:10px;padding:12px 14px;">
     <div style="font-size:13px;color:var(--ink-soft);">${label}</div>
     <div style="font-size:20px;font-weight:700;color:${color};">${valor === null ? '—' : fmtMoney(valor)}</div></div>`;
@@ -6501,11 +6546,14 @@ async function cargarGastos(){
       ]);
     });
   const catCont = document.getElementById("gastosPorCategoria");
-  if (catCont) {
-    const orden = Object.entries(catDelMes).sort((a,b) => (b[1]===null?-Infinity:b[1]) - (a[1]===null?-Infinity:a[1]));
+  const orden = Object.entries(catDelMes).sort((a,b) => (b[1]===null?-Infinity:b[1]) - (a[1]===null?-Infinity:a[1]));
+  const _puedeEditarGasto = _rolG === "dueno" || _rolG === "admin" || _rolG === "contador";
+  function pintarFiltro(){
+    if (_gastosCache !== gastos || !mismaSesion()) return;
+    if (catCont) {
     // #6 (JFC 2026-09-02): los chips filtran la lista. Tocar uno filtra a esa
     // categoría; tocarlo de nuevo (o "All") limpia el filtro. El activo se resalta.
-    catCont.innerHTML = orden.length
+      catCont.innerHTML = orden.length
       ? `<div style="font-size:13px;color:var(--ink-soft);margin:0 0 6px;">${(window.t && window.t("exp.byCategory")) || "This month by category"}</div>
          <div style="display:flex;gap:6px;flex-wrap:wrap;">
            ${_gastoCatFiltro ? `<button type="button" data-cat="" class="oc-gasto-chip" style="font-size:13px;padding:4px 10px;border-radius:999px;background:var(--azul-medio,#2c4a68);border:1px solid var(--azul-medio,#2c4a68);color:#fff !important;-webkit-text-fill-color:#fff !important;cursor:pointer;">✕ All</button>` : ""}
@@ -6514,29 +6562,17 @@ async function cargarGastos(){
              return `<button type="button" data-cat="${k}" class="oc-gasto-chip" style="font-size:13px;padding:4px 10px;border-radius:999px;cursor:pointer;background:${on ? "#E8365D" : "#FDECEA"};border:1px solid #E8365D;color:${on ? "#fff" : "#8f2036"} !important;-webkit-text-fill-color:${on ? "#fff" : "#8f2036"} !important;">${escHtml(gastoCatLabel(k))} · ${v===null?"—":fmtMoney(v)}</button>`;
            }).join("")}</div>`
       : "";
-    catCont.querySelectorAll(".oc-gasto-chip").forEach((b) => b.addEventListener("click", () => {
-      const c = b.getAttribute("data-cat");
-      _gastoCatFiltro = (c && c === _gastoCatFiltro) ? "" : c;
-      cargarGastos();
-    }));
-  }
-  if (window.OCExpenseReceipt) {
-    let perchasParaGastos = [];
-    try {
-      const response = await fetch(`${API}/ubicaciones`);
-      if (response.ok) {
-        const shelves = await response.json();
-        if (Array.isArray(shelves)) perchasParaGastos = shelves;
-      }
-    } catch (_) {}
-    window.OCExpenseReceipt.destinations(ventasParaGastos || [], zone, perchasParaGastos);
-  }
-  if (!gastos.length) { if (cont) cont.innerHTML = '<p style="font-size:14px;color:var(--ink-soft);">No expenses recorded yet. Add the first one above.</p>'; return; }
-  _gastosCache = gastos;
-  const _puedeEditarGasto = _rolG === "dueno" || _rolG === "admin" || _rolG === "contador";
-  const listaGastos = _gastoCatFiltro ? gastos.filter((g) => (g.categoria || "other") === _gastoCatFiltro) : gastos;
-  if (cont && !listaGastos.length) { cont.innerHTML = `<p style="font-size:14px;color:var(--ink-soft);">No expenses in ${escHtml(gastoCatLabel(_gastoCatFiltro))}.</p>`; return; }
-  if (cont) cont.innerHTML = listaGastos.map((g) => `
+      catCont.querySelectorAll(".oc-gasto-chip").forEach((b) => b.addEventListener("click", () => {
+        if (_gastosCache !== gastos || !mismaSesion()) return;
+        const c = b.getAttribute("data-cat");
+        _gastoCatFiltro = (c && c === _gastoCatFiltro) ? "" : c;
+        pintarFiltro();
+      }));
+    }
+    if (!gastos.length) { if (cont) cont.innerHTML = '<p style="font-size:14px;color:var(--ink-soft);">No expenses recorded yet. Add the first one above.</p>'; return; }
+    const listaGastos = _gastoCatFiltro ? gastos.filter((g) => (g.categoria || "other") === _gastoCatFiltro) : gastos;
+    if (cont && !listaGastos.length) { cont.innerHTML = `<p style="font-size:14px;color:var(--ink-soft);">No expenses in ${escHtml(gastoCatLabel(_gastoCatFiltro))}.</p>`; return; }
+    if (cont) cont.innerHTML = listaGastos.map((g) => `
     <div class="tag-card" id="gasto-fila-${g.id}" style="display:flex;align-items:center;gap:10px;padding:10px 14px;margin-bottom:8px;">
       <div style="flex:1;">
         <strong style="font-size:15px;">${escHtml(g.concepto)}</strong>
@@ -6546,6 +6582,8 @@ async function cargarGastos(){
       ${_puedeEditarGasto ? `<button onclick="editarGasto(${argHtml(g.id)})" title="Edit this expense" class="oc-edit-btn oc-edit-btn--warn">✎</button>` : ""}
       ${_puedeEditarGasto ? `<button onclick="anularGasto(${argHtml(g.id)})" title="Delete this expense" style="font-size:13px;padding:3px 8px;background:#FDECEA;border:1.5px solid #C0392B;border-radius:6px;color:#C0392B !important;-webkit-text-fill-color:#C0392B !important;cursor:pointer;">✕</button>` : ""}
     </div>`).join("");
+  }
+  pintarFiltro();
 }
 async function registrarGasto(){
   if (registrarGasto.enCurso) return;
