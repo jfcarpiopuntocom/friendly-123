@@ -1,10 +1,10 @@
 {
-  "version": "v0.9.47",
+  "version": "v0.9.48",
   "fecha": "2026-12-01",
-  "changelog": "v0.9.47: mejoras P0 Belén (Vendido plegable, comisiones $0 confirmadas ocultas preservando totales, cerco de sesión en cobros) y Home progresivo en Dashboard.",
+  "changelog": "v0.9.48: acceso directo al Dashboard desde la pantalla de PIN.",
   "requerida": false,
-  "shell": "f123-shell-v947",
+  "shell": "f123-shell-v948",
   "apagar": [],
-  "releaseName": "v0.9.47",
-  "cacheGeneration": "golden485"
+  "releaseName": "v0.9.48",
+  "cacheGeneration": "golden486"
 }
