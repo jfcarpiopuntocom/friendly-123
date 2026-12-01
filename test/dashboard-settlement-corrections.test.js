@@ -5,11 +5,12 @@ const path = require('node:path');
 const vm = require('node:vm');
 const RM = require('../docs/core/business-read-model.js');
 const ledger = require('../docs/core/payout-ledger.js');
+const commissionHistory = require('../docs/core/commission-history.js');
 const html = require('./helpers/page-source.cjs').readFileSync(path.join(__dirname, '../docs/dashboard.html'), 'utf8');
 
 function dashboard(state) {
   const context = {
-    window: { OCBusinessReadModel: RM, OCPayoutLedger: ledger },
+    window: { OCBusinessReadModel: RM, OCPayoutLedger: ledger, OCCommissionHistory: commissionHistory },
     Date: class extends Date {
       constructor(...args) { super(...(args.length ? args : ['2026-10-16T12:00:00Z'])); }
       static now() { return Date.parse('2026-10-16T12:00:00Z'); }
@@ -225,7 +226,7 @@ test('five real historical receipts: recorded retro adjustments replace only emp
    ventaId:v.id,productoId:'p1',ubicacionId:'rack-1',fecha:v.fecha,montoBruto:0,montoComisionSocio:12.75,
    montoNetoDueno:-12.75,reparto:[{promotoraId:'artist-1',monto:12.75}],comisionPct:85}));
  const original=JSON.stringify(state);
- const history=require('../docs/core/commission-history.js');
+ const history=commissionHistory;
  const c=dashboard(state);
  const check=(ctx,due,commission,rows)=>{
    const h=history.project({sales:ctx.datos.ventas,group:'comisionista'});
