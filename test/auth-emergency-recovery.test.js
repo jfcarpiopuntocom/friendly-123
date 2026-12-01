@@ -21,9 +21,13 @@ for (const viewport of [{width:390,height:650},{width:800,height:510},{width:128
  await page.locator('#oc-purge-btn').click();assert.match(await page.locator('#oc-purge-log').innerText(),/Conéctate a internet/);assert.equal(await page.evaluate(()=>__cacheCalls),0);assert.equal(await page.locator('#oc-purge-btn').isEnabled(),true);
  await page.evaluate(()=>{delete navigator.onLine;});
  const tablero=page.getByRole('link',{name:'Tablero de control',exact:true});
- await tablero.focus();
  const destination=page.waitForURL('**/dashboard.html');
- await page.keyboard.press('Enter');
+ if(viewport.width<800){
+  await tablero.focus();
+  await page.keyboard.press('Enter');
+ }else{
+  await tablero.click();
+ }
  await destination;
  await page.locator('#pin').waitFor({state:'visible'});
  assert.equal(await page.locator('#pin').getAttribute('type'),'password');

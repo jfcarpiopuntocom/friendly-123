@@ -1,10 +1,10 @@
 {
-  "version": "v0.9.48",
+  "version": "v0.9.49",
   "fecha": "2026-12-01",
-  "changelog": "v0.9.48: acceso directo al Dashboard desde la pantalla de PIN.",
+  "changelog": "v0.9.49: el acceso al Dashboard desde el PIN responde al clic en PC.",
   "requerida": false,
-  "shell": "f123-shell-v948",
+  "shell": "f123-shell-v949",
   "apagar": [],
-  "releaseName": "v0.9.48",
-  "cacheGeneration": "golden486"
+  "releaseName": "v0.9.49",
+  "cacheGeneration": "golden487"
 }
