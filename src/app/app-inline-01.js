@@ -392,7 +392,7 @@ function montarBuscadorVender(productos){
           : (hay(p.nombre) || hay(p.categoria) || hay(p.sku) || hay(p.barcode));
       const matchCategoria = !_venderCategoriaActiva || (window.OCCategorias ? window.OCCategorias.normalizar(p.categoria) : p.categoria) === _venderCategoriaActiva;
       const show = matchTexto && matchCategoria;
-      btn.style.display = show ? "" : "none";
+      btn.style.setProperty("display", show ? "" : "none", show ? "" : "important");
       if (show) visibles += 1;
     });
     if (grid) {
@@ -6451,7 +6451,7 @@ async function renderGestionPromotoras(){
       <p style="font-size:14px;color:var(--ink-soft);margin:0;">${window.t("comm.g.dualRoleNote")}</p>
     </div>
     <p id="promMsg" style="font-size:14px;font-weight:700;margin:8px 0 0;"></p>
-    <details data-comm-directory-fold${abierto ? " open" : ""} style="margin-top:22px;"><summary style="cursor:pointer;min-height:44px;color:var(--ink);"><h3 class="seccion" style="font-size:16px;margin:0;">${window.t("comm.g.listHeading")}</h3></summary>
+    <details data-belen-fold data-comm-directory-fold${abierto ? " open" : ""} style="margin-top:22px;"><summary style="cursor:pointer;min-height:44px;color:var(--ink);"><h3 class="seccion" style="font-size:16px;margin:0;">${window.t("comm.g.listHeading")}</h3></summary>
     <div class="tag-card" style="padding:10px 14px;display:flex;align-items:center;gap:12px;margin-top:12px;">
       <svg width="26" height="26" viewBox="0 0 16 16" aria-hidden="true" style="flex-shrink:0;">
         <circle cx="6.6" cy="6.6" r="4.8" fill="none" stroke="var(--azul-medio,#2E6278)" stroke-width="2.2"/>
@@ -6545,7 +6545,7 @@ function rankingComisionistasPlegable(ranking, es, titulo, tarjeta) {
   const sinAnterior = cont && cont.querySelector("[data-comm-ranking-zero]");
   const con = [], sin = [];
   ranking.forEach((r, i) => (r.comision === 0 ? sin : con).push(tarjeta(r, i)));
-  return '<details data-comm-ranking-fold'+(!anterior || anterior.open ? ' open' : '')+' style="margin-bottom:20px;"><summary style="cursor:pointer;min-height:44px;color:var(--ink);"><h3 class="seccion" style="font-size:16px;margin-top:0;">'+titulo+'</h3></summary>'
+  return '<details data-belen-fold data-comm-ranking-fold'+(!anterior || anterior.open ? ' open' : '')+' style="margin-bottom:20px;"><summary style="cursor:pointer;min-height:44px;color:var(--ink);"><h3 class="seccion" style="font-size:16px;margin-top:0;">'+titulo+'</h3></summary>'
     +con.join("")+(sin.length?'<details data-comm-ranking-zero'+(sinAnterior && sinAnterior.open?' open':'')+'><summary style="cursor:pointer;min-height:44px;color:var(--ink);font-weight:700;">'+(es?"Sin comisiones":"No commissions")+' ('+sin.length+')</summary>'+sin.join("")+'</details>':"")+'</details>';
 }
 async function abrirEditorComisionista(id, pr){
@@ -7253,7 +7253,7 @@ async function girarFlechaComision(btn){
   } catch (_) { alert(t("flecha.fallo")); }
   finally { btn.disabled = false; }
 }
-function resumenComisionPorProductoHtml(prods, cuadre){
+function resumenComisionPorProductoHtml(prods, cuadre, zeroOnly){
   // JFC 2026-09-24: esta seccion no desaparece si el mes aun no tiene filas.
   // Asi Commissions conserva siempre el orden mental: producto primero, pago por percha despues.
   /* JFC 2026-09-30 (v431): el resumen del mes ("This month" + "Everything sold") va ARRIBA de
@@ -7286,7 +7286,8 @@ function resumenComisionPorProductoHtml(prods, cuadre){
       <div class="rotulo">${label}</div>
       <div class="cifra" style="color:${color};">${fmtMoney(val)}</div></button>`;
   const _conCom = (d) => d.unid > 0 || d.socio > 0 || d.pendSocio > 0 || (d.candidatas || []).length > 0;
-  const _con = prods.filter(_conCom), _sin = prods.filter((d) => !_conCom(d));
+  const visibles = zeroOnly ? prods.filter(d=>!zeroOnly.has(String(d.productoId||d.producto))||d.socio!==0||d.pendSocio!==0||d.casaEnAsociado||d.revisarDir||(d.candidatas||[]).length||(d.moneyReview||[]).length) : prods;
+  const _con = visibles.filter(_conCom), _sin = visibles.filter((d) => !_conCom(d));
   return _secc + `<h4 class="seccion" style="font-size:14px;margin:0 0 8px;">${_ocMesComisiones ? escHtml(_ocMesEtiqueta(_ocMesComisiones)) : t("comm.totalsHeading")}</h4>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-bottom:18px;">
       ${tile(t("comm.q.withCommission"), tot.bruto, "var(--ink)")}${tile(esTotals ? t("shelves.split.associateTakes") : "Associates take", tot.socio, "var(--ink)")}
@@ -7602,13 +7603,14 @@ function resumenComisionesGlobalHtml(sales){
   const _yaFiltrado=window._ocComVentasFiltradas===sales;
   sales=_yaFiltrado?sales:window.OCCommissionHistory.filterSales({sales:_ventasTodas,..._ftxt});
   const _filtrosCard=(!window._ocComOmitirFiltros&&typeof filtrosComisionesHtml==="function")?filtrosComisionesHtml(_ventasTodas,_ftxt):""; // typeof: tests load this function alone
-  const view=window.OCCommissionHistory.project({sales:sales,group:group,lang:es?"es":"en"});
+  const projected=window.OCCommissionHistory.project({sales:sales,group:group,lang:es?"es":"en"});
+  const view={...projected,groups:window.OCCommissionHistory.visibleCommissionGroups(projected,sales)};
   const totals=view.totals;
   const money=(v,unknown)=>unknown||v===null||!Number.isFinite(v)?(es?"Por verificar":"Needs review"):fmtMoney(v);
   const tile=(name,value)=>'<div class="tag-card ventana-estado" style="padding:10px 12px;margin:0;text-align:left;box-shadow:none;">'
     +'<div class="rotulo">'+name+'</div>'
     +'<div class="cifra">'+value+'</div></div>';
-  const titles={total:es?"Todas las ventas y comisiones (RAW)":"All sales & commissions (raw)",
+  const titles={total:es?"Detalle de comisiones":"Commission details",
     producto:es?"Por producto":"By product",percha:es?"Por percha / evento":"By rack / event",
     cliente:es?"Por cliente":"By customer",comisionista:es?"Por comisionista":"By associate",
     mes:es?"Por período":"By period"};
@@ -7672,7 +7674,7 @@ function resumenComisionesGlobalHtml(sales){
   }
   window._ocComHistorySaleById=saleById;
   const byGroup=new Map();
-  view.rows.forEach(function(v){
+  window.OCCommissionHistory.visibleCommissionRows(view,sales).forEach(function(v){
     let entries=byGroup.get(v.group);
     if(!entries){entries=[];byGroup.set(v.group,entries);}
     entries.push(v);
@@ -7790,7 +7792,7 @@ function resumenComisionesGlobalHtml(sales){
     +tile(es?"Ventas":"Sales",String(totals.count))+'</div>'
     +'<h3 class="seccion" style="font-size:16px;margin:0 0 10px;">'+titles[group]+'</h3>'
     +searchBar
-    +'<div id="comm-groups-container" data-comm-groups-container>'+(cards||'<p style="font-size:14px;">'+(es?"No hay ventas registradas en esta vista.":"No recorded sales in this view.")+'</p>')+'</div>'
+    +'<div id="comm-groups-container" data-comm-groups-container>'+(cards||'<p style="font-size:14px;">'+(projected.groups.length?(es?"No hay grupos con comisiones para mostrar.":"No commission groups to display."):totals.conflicts?(es?"No hay grupos verificados para mostrar.":"No verified groups to display."):(es?"No hay ventas registradas en esta vista.":"No recorded sales in this view."))+'</p>')+'</div>'
     +moreBtn
     +'</section>';
 }
@@ -8061,6 +8063,9 @@ async function cargarComisiones(){
   const btnExport = `<button class="tecla" style="margin:0;min-height:44px;" aria-label="Export CSV" title="Export CSV" onclick="exportarComisionesCSV()">⤓ CSV</button>`; // JFC 2026-10-07: textos cortos, caben en una linea
 
   const porProducto = agruparVentasPorProducto(ventasTodas, true, _ocMesComisiones, true);
+  const monthSales=(Array.isArray(ventasTodas)?ventasTodas:[]).filter(v=>v&&v.mes===_ocMesComisiones);
+  const zeroProduct=window.OCCommissionHistory.zeroOnlyCommissionGroups(monthSales,'producto');
+  const zeroRack=window.OCCommissionHistory.zeroOnlyCommissionGroups(monthSales,'percha');
   // Product summaries carry the same review guard as the rack that pays them.
   porProducto.forEach(d=>{d.moneyReview=filas.filter(f=>f.needsReview && d.ubicacionIds.has(f.ubicacionId));});
   // v681: The automatic previous-month jump is only a temporary empty-current
@@ -8294,8 +8299,9 @@ async function cargarComisiones(){
      para ver o corregir su trato. */
   // 2026-09-24: una percha que solo vendio de la casa (COUNTER SALES) SI tuvo ventas: no va a "sin ventas".
   const _tuvoVentas = (f) => f.estado !== "sin ventas" || (f.ventasCasa && f.ventasCasa.ventas > 0);
-  const conVentas = filas.filter(_tuvoVentas);
-  const sinVentas = filas.filter(f => !_tuvoVentas(f));
+  const filasVisibles=filas.filter(f=>!zeroRack.has(String(f.ubicacionId||f.ubicacion))||window.OCCommissionHistory.hasCommissionLedgerEvidence(f));
+  const conVentas = filasVisibles.filter(_tuvoVentas);
+  const sinVentas = filasVisibles.filter(f => !_tuvoVentas(f));
   const tarjetaPercha = f => {
     const _payRows = f.needsReview ? [] : (f.payoutBalances || []).filter(p => Number(p.due) > 0.00001);
     const _paymentStatus = f.paymentStatus || (f.estado === "pagado" ? "paid" : f.estado === "sin ventas" ? "no-sales" : "due");
@@ -8358,7 +8364,7 @@ async function cargarComisiones(){
     ${cardsHtml || `<div class="tag-card" style="text-align:left;padding:14px 16px;font-size:14px;">${t("comm.rackEmpty")}</div>`}
   </section>`;
   // JFC 2026-09-23: primero por producto; las tarjetas por percha (pagar, corregir %) al fondo.
-  cont.innerHTML = barraComisionesHtml(meses, btnWA + btnExport) + resumenComisionPorProductoHtml(porProducto, cuadreMes) + cardsSection;
+  cont.innerHTML = barraComisionesHtml(meses, btnWA + btnExport) + resumenComisionPorProductoHtml(porProducto, cuadreMes, zeroProduct) + cardsSection;
   if (window._ocMesAuto && _ocMesComisiones === window._ocMesAuto) { // v442: aviso del salto automatico
     const _hoyMes = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, "0")}`;
     cont.insertAdjacentHTML("afterbegin", `<div class="tag-card" data-commissions-auto-month role="status" style="text-align:left;padding:12px 16px;margin:0 0 14px;font-size:16px;color:var(--ink);border:2px solid #1F7A55;">${escHtml(window.tf("comm.autoPrevMonth", { nuevo: _ocMesEtiqueta(_hoyMes), anterior: _ocMesEtiqueta(window._ocMesAuto) }))}</div>`);

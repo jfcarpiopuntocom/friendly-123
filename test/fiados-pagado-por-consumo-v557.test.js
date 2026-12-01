@@ -178,7 +178,7 @@ test('contrato del backend: no reconoce exitos si el hecho fue rechazado por rec
   assert.match(backend, /aplicacionId:\s*asignacion\.id/);
   assert.match(ui, /!res\.ok\s*\|\|\s*respuesta\.error/);
   assert.match(ui, /claveAsignacion\(clienteId\)/);
-  assert.match(ui, /reanudarAsignacion\(clienteId,\s*pendienteAsignacion\)/);
+  assert.match(ui, /reanudarAsignacion\(clienteId,\s*pendienteAsignacion,\s*observacionAsignacion\)/);
 });
 
 
@@ -200,7 +200,7 @@ test('intencion de pago guardada antes de enviar el cobro; se reanuda con mismo 
   const ui=fs.readFileSync(path.join(__dirname,'../docs/plan-pagos-ui.js'),'utf8');
   assert.match(ui,/guardarReferenciaPagoDurable\(\s*claveAsignacion\(clienteId\), pendienteAsignacion, false, clienteId, "allocation"(?:,\s*observacionAsignacion)?\)/, "payment allocation must be persisted BEFORE any POST, with the new durable IDB fallback");
   assert.match(ui,/function guardarReferenciaPago\(clave, dato, cobroConfirmado\)/);
-  assert.match(ui,/reusable|reanudarAsignacion\(clienteId,\s*pendienteAsignacion\)/);
+  assert.match(ui,/reanudarAsignacion\(clienteId,\s*pendienteAsignacion,\s*\{\s*ctx:\s*ctx\s*\}\)/, "new payment must resume with its saved notebook context");
   assert.match(ui,/conservarIntencion:\s*true/);
   assert.match(ui,/paymentOpId:\s*pagoId/);
 });

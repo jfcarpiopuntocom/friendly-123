@@ -15,7 +15,9 @@ const routeBody=backend.slice(start,end);
 const first=ui.indexOf('  function _pagoAutorizarCobro() {');
 const second=ui.indexOf('  function _pagoMismaSesion(ctx) {',first);
 assert.ok(first>0&&second>first,'must run actual IDB / fallback entry code');
-const paymentHelpers=ui.slice(first,second);
+const sessionState=ui.match(/^\s*var revisionResumenHoy = 0, generacionSesionPlanes = 0;$/m);
+assert.ok(sessionState,'must include the actual payment session initializer');
+const paymentHelpers=sessionState[0]+'\n'+ui.slice(first,second);
 function endpoint(role,endpointName='abonar'){
  const requests=[],history=[];
  const clientes=[{id:'s-client',nombre:'Synthetic client'}];
@@ -75,14 +77,26 @@ test('ROL RED: payment helper must not skip authorization when IDB or WebCrypto 
   }
  }
 });
-test('ROL: permitted roles retain graceful no-IDB fallback as before',async()=>{
+test('ROL: permitted roles retain the local fallback within the original shop session',async()=>{
  const script=paymentHelpers+'\nthis.runPaymentTest=()=>_pagoIDB()';
+ const owned=JSON.stringify({licenseCode:'SYNTHETIC-STORE',instanceId:'synthetic-device-1'});
  for(const role of ['dueno','admin','empleado']){
-  const ctx={global:{indexedDB:null,crypto:null,OCAuth:{rolActual:()=>role},
-    OCTienda:{licenciaActual:()=> 'SYNTHETIC-STORE'}},
-    localStorage:{getItem:()=>JSON.stringify({licenseCode:'SYNTHETIC-STORE',instanceId:'synthetic-device-1'})},
-    TextEncoder,console};
-  vm.runInNewContext(script,ctx);
-  assert.equal(await ctx.runPaymentTest(),null);
+  for(const license of ['SYNTHETIC-STORE','OTHER-SYNTHETIC-STORE']){
+   const ctx={global:{indexedDB:null,crypto:null,OCAuth:{rolActual:()=>role},
+     OCTienda:{licenciaActual:()=>license}},
+     localStorage:{getItem:(key)=>key==='f123_owned'?owned:null},TextEncoder,console};
+   vm.runInNewContext(script,ctx);
+   if(license!=='SYNTHETIC-STORE'){
+    await assert.rejects(ctx.runPaymentTest(),/durable storage required for a joined notebook/);
+    continue;
+   }
+   const fallback=await ctx.runPaymentTest();
+   assert.equal(fallback.store,null);
+   assert.equal(fallback.tienda,'SYNTHETIC-STORE\u0000synthetic-device-1');
+   assert.equal(fallback.rol,role);
+   assert.equal(fallback.generacion,0);
+   ctx.localStorage.getItem=()=>null;
+   assert.equal(await ctx.runPaymentTest(),null);
+  }
  }
 });
