@@ -1,6 +1,6 @@
 {
-  "version": "v0.9.48",
-  "shell": "f123-shell-v948",
+  "version": "v0.9.49",
+  "shell": "f123-shell-v949",
   "algoritmo": "sha256",
   "files": {
     "./index.html": "sha256-d55e6cef569762bbddd86df9e05bdc44146bb4e9f2fc7a14524de44bfc33ec3d",
@@ -52,7 +52,7 @@
     "./i18n.min.js": "sha256-6ca72d65c9e909ff712fe805ebf8ccfeb9cc9b2f7ff2b260f406f3ab00ddb69c",
     "./crypto-store.min.js": "sha256-562b53e92e67802a602ce1eddce36c98e946bd19fe4a94a6fa91a6300a35fa04",
     "./email-recovery.js": "sha256-f11c8266a00e3e2a57e855493b55fbce9993bdc9a3acd3f56f94c3e36b49d3ec",
-    "./auth-ui.min.js": "sha256-5a9940b33a40fa644f77575d3744f34f1b8714d41cd0f5a34fa214c23e44829c",
+    "./auth-ui.min.js": "sha256-c3cd950635528372e9916db62769a4b2f5a450fa82b8ca226f0d17c846603134",
     "./backup-scheduler.min.js": "sha256-62b9a35755483adfeb42aa8e917d60396e796b925df4f5c972eb0796936ab79e",
     "./avanzado-extra.min.js": "sha256-4ba5b4721c8dccf44b917106935ee6ffb367401cf73f55cdc278f3f01220c9a1",
     "./artista.min.js": "sha256-3217c0b472a3a2c392766b0c5edc41947df04c8bbcb3cf88338583fc89fbd427",
@@ -83,7 +83,7 @@
     "./device-environment.js": "sha256-5517a20f30d38eed8097a82f1925e9d2c6f456de19aed6e443ed383705d4b5cd",
     "./micelio-ui.min.js": "sha256-3dea3a568249b3576a0e0a7e8ed8e6cc76aec313ad88dfd50a7abf803b24e0ca",
     "./tablero.html": "sha256-084ef03c6d1420c9ddfa692818cca1fc710f83f6b3db54ec73bfeb5fb7ee2387",
-    "./dashboard.html": "sha256-2e67b122537ff030aa0b273a78c8ece3b8fe2e6e6a9d45ab1a46f7d2bc43aac0",
+    "./dashboard.html": "sha256-4f4764727ce53463daff5624449cca76e836ddade0680ac9b9cf8ac8e46ce24a",
     "./dashboard-updates.js": "sha256-e91bf81e3fd1262a24c3b40a008927cd9c0371791ba5d4821bbefb7879cf10c4",
     "./tablero-avanzado.js": "sha256-c0ffd90aa930474c4cb48025660ee244a94b7260bfdeb4f1b91fee0c26d71454",
     "./borradores.min.js": "sha256-074c104a416e866382a20e5302972d946c979d95fc508cf8468722bbb3212510",
