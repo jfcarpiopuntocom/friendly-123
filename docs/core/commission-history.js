@@ -305,6 +305,46 @@
         g.gross=money(g.gross);g.commission=money(g.commission);return g;
       }).sort(function(a,b){return (group==="comisionista"?b.commission-a.commission:b.gross-a.gross)||a.label.localeCompare(b.label);})};
   }
+  // Visibility only: an absent agreement or invalid sale inputs are not
+  // evidence of a settled zero. Do not alter the financial projection.
+  function commissionZeroContextKnown(v){
+    function nonnegative(x){
+      return (typeof x==="number"||typeof x==="string"&&x.trim()!=="")&&Number.isFinite(Number(x))&&Number(x)>=0&&Number(x)<=Number.MAX_SAFE_INTEGER;
+    }
+    return (v.noCommission===true||nonnegative(v.comisionPct))
+      &&nonnegative(v.precioUnit)&&nonnegative(v.cantidad)&&Number(v.cantidad)>0;
+  }
+  function visibleCommissionRows(view,sales){
+    var protectedIds=new Set();
+    (sales||[]).forEach(function(v){
+      if(!v||v.anulada||v.cancelled||v.borrado)return;
+      if(v.id!=null&&(!commissionZeroContextKnown(v)||v.direccionComision==="asociadoPaga"||v.direccionProducto==="asociadoPaga"||v.devuelta||v.ajusteId||v.needsReview||v.moneyReview&&v.moneyReview.length||v.comisionistaIdProducto&&v.modoComision==="counter"||v.comisionPendiente!=null&&finite(v.comisionPendiente)!==0||v.comisionRetenida!=null&&finite(v.comisionRetenida)!==0||Array.isArray(v._obligations)&&v._obligations.length||Array.isArray(v.reparto)&&v.reparto.some(function(p){return finite(p&&p.monto)!==0;})))protectedIds.add(String(v.id));
+    });
+    return view.rows.filter(function(r){return r.commission!==0||(view.group!=="comisionista"&&r.gross===null)||r.group==="__f123_cliente_por_verificar__"||r.group==="__f123_comisionista_por_verificar__"||!r.id||protectedIds.has(r.id);});
+  }
+  function visibleCommissionGroups(view,sales){
+    if(view.group==="total")return view.groups;
+    var relevant=new Set(visibleCommissionRows(view,sales).map(function(r){return r.group;}));
+    var seenGroups=new Set(view.rows.map(function(r){return r.group;}));
+    return view.groups.filter(function(g){return g.unknownCommission>0||(view.group!=="comisionista"&&g.unknownGross>0)||g.id==="__f123_cliente_por_verificar__"||g.id==="__f123_comisionista_por_verificar__"||relevant.has(g.id)||!seenGroups.has(g.id);});
+  }
+  function zeroOnlyCommissionGroups(sales,group){
+    var seen=new Map();
+    (sales||[]).forEach(function(v){
+      if(!v||v.anulada||v.cancelled||v.borrado)return;
+      var id=group==="producto"?(v.productoId||v.productoNombre):(v.ubicacionId||v.ubicacionNombre);
+      if(id==null||id==="")return;id=String(id);
+      var amount=finite(v.comisionAsociado);if(amount===null&&v.split)amount=finite(v.split.montoComisionSocio);if(amount===null&&v.noCommission===true)amount=0;
+      var uncertain=(!v.id||v.direccionComision==="asociadoPaga"||v.direccionProducto==="asociadoPaga"||v.devuelta||v.ajusteId||v.needsReview||v.moneyReview&&v.moneyReview.length||v.comisionistaIdProducto&&v.modoComision==="counter"||v.comisionPendiente!=null&&finite(v.comisionPendiente)!==0||v.comisionRetenida!=null&&finite(v.comisionRetenida)!==0||Array.isArray(v._obligations)&&v._obligations.length||Array.isArray(v.reparto)&&v.reparto.some(function(p){return finite(p&&p.monto)!==0;}));
+      var zero=amount===0&&!uncertain&&commissionZeroContextKnown(v);seen.set(id,(seen.get(id)!==false)&&zero);
+    });
+    return new Set(Array.from(seen).filter(function(kv){return kv[1];}).map(function(kv){return kv[0];}));
+  }
+  function hasCommissionLedgerEvidence(f){
+    if(!f)return false;
+    var nonzero=function(v){return v!=null&&finite(v)!==0;};
+    return !!(f.needsReview||f.moneyReview&&f.moneyReview.length||f.ajustes&&f.ajustes.length||f.payoutHistory&&f.payoutHistory.length||f.paymentConflicts&&f.paymentConflicts.length||f.paymentQuarantine&&f.paymentQuarantine.length||f.detallePendientes&&f.detallePendientes.length||[f.comisionSocio,f.held,f.overpaid,f.contribFijaMes,f.contribFija,f.comisionPendiente,f.casaEnAsociado].some(nonzero)||f.paymentStatus==="house-unverified"||f.paymentStatus==="review"||(f.payoutBalances||[]).some(function(p){return p&&([p.earned,p.paid,p.due,p.held,p.overpaid].some(nonzero)||p.projectionUnknown); }));
+  }
   function render(input){
     var view=project(input),es=view.lang==="es",t=view.totals;
     if(view.invalidRange)return '<section data-comm-history-report data-comm-history-invalid-range="1" role="alert"'
@@ -317,7 +357,7 @@
     var label=es?"Ventas brutas":"Gross sales",com=view.group==="total"?(es?"Total de comisiones":"Total commissions"):(es?"Comisiones registradas":"Recorded commissions");
     var info=es?"Vista de consulta de todas las fechas. Los pagos, devoluciones y saldos se concilian en el mes correspondiente; selecciona un mes para registrarlos.":"Read-only view across dates. Payments, returns and balances remain reconciled in their own month; select a month to record them.";
     var groupName={total:es?"Total general":"Overall total",producto:es?"Producto":"Product",percha:es?"Percha / evento":"Rack / event",cliente:es?"Cliente":"Customer",comisionista:es?"Comisionista":"Associate",mes:es?"Mes":"Month"}[view.group];
-    var body=view.groups.map(function(g){
+    var body=visibleCommissionGroups(view,input.sales).map(function(g){
       return '<div data-comm-history-group class="tag-card" style="margin:0 0 8px;padding:10px 14px;text-align:left;">'
         +'<strong style="display:block;font-size:16px;color:var(--ink,#0F1923);">'+escape(g.label)+'</strong>'
         +'<span style="display:block;font-size:14px;color:var(--ink,#0F1923);">'+g.count+' '+(es?"ventas relacionadas":"related sales")+
@@ -340,8 +380,8 @@
       +'<div class="tag-card" style="flex:1 1 145px;padding:12px;text-align:left;"><b>'+label+'</b><div style="font-size:20px;">'+money(t.gross,t.unknownGross)+'</div></div>'
       +'<div class="tag-card" style="flex:1 1 110px;padding:12px;text-align:left;"><b>'+(es?"Ventas":"Sales")+'</b><div style="font-size:20px;">'+t.count+'</div></div></div>'
       +(view.group==="total"?'':('<h4 style="font-size:16px;margin:10px 0;">'+groupName+'</h4>'
-      +(body||'<p style="font-size:15px;">'+(es?"No hay ventas en las fechas elegidas.":"No sales in the selected dates.")+'</p>')))
+      +(body||'<p style="font-size:15px;">'+(view.groups.length?(es?"No hay grupos con comisiones para mostrar.":"No commission groups to display."):t.conflicts?(es?"No hay grupos verificados para mostrar.":"No verified groups to display."):(es?"No hay ventas en las fechas elegidas.":"No sales in the selected dates."))+'</p>')))
       +'</section>';
   }
-  return {views:views,day:keyDay,project:project,render:render,facets:facets,filterSales:filterSales};
+  return {views:views,day:keyDay,project:project,render:render,visibleCommissionRows:visibleCommissionRows,visibleCommissionGroups:visibleCommissionGroups,zeroOnlyCommissionGroups:zeroOnlyCommissionGroups,hasCommissionLedgerEvidence:hasCommissionLedgerEvidence,facets:facets,filterSales:filterSales};
 });

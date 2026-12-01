@@ -83,3 +83,9 @@ html.ui2 .tecla.hundida{background:#0F1923!important;border-color:#0F1923!import
 
 html.ui2 :focus-visible{outline:3px solid #5294AC!important;outline-offset:2px}
 @media (prefers-reduced-motion:reduce){html.ui2 *{transition:none!important;animation-duration:0.01ms!important;animation-iteration-count:1!important;scroll-behavior:auto!important}}
+
+/* BEL-1130: explicit, black, non-native marker on requested fold headers. */
+[data-belen-fold] > summary { display:flex; align-items:center; gap:8px; min-height:44px; cursor:pointer; list-style:none; color:#0F1923; }
+[data-belen-fold] > summary::-webkit-details-marker { display:none; }
+[data-belen-fold] > summary::before { content:""; display:inline-block; width:9px; height:9px; border-right:2px solid #000; border-bottom:2px solid #000; transform:rotate(-45deg); flex:none; }
+[data-belen-fold][open] > summary::before { transform:rotate(45deg); }
