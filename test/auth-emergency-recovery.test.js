@@ -12,7 +12,9 @@ for (const viewport of [{width:390,height:650},{width:800,height:510},{width:128
   assert.ok(link.y>=recovery.y+recovery.height && link.height>=44);
  }else{
   const link=await dashboard.boundingBox(),keypad=await page.locator('#oc-pad').boundingBox();
-  assert.ok(link.x>=keypad.x+keypad.width && link.y>=0 && link.y+link.height<=viewport.height);
+  const language=await page.locator('#oc-gate .oc-lang-pill').boundingBox();
+  assert.ok(link.x>=language.x+language.width && link.y>=0 && link.y+link.height<=keypad.y);
+  assert.ok(link.height>=44 && link.y+link.height<=viewport.height);
  }
  assert.equal(await page.locator('#oc-gate-purge').getAttribute('open'),null);assert.equal(await page.locator('#oc-purge-btn').isVisible(),false);
  await page.locator('#oc-recovery-summary').click();assert.equal(await page.locator('#oc-purge-btn').isVisible(),true);assert.equal(await page.locator('#oc-purge-btn').evaluate(e=>getComputedStyle(e).color),'rgb(10, 10, 15)');assert.match(await page.locator('#oc-purge-help').innerText(),/automatically/);
