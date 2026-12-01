@@ -504,6 +504,14 @@ var _ocEp = "=YXZk5ycyV2ay92du8WawJXYjZmauMXYpNmblNWas1yMyETesRmbllmcm9yL6MHc0RH
   #oc-gate .caja{background:#FFF8E8;border:2px solid var(--brass,#5294AC);
     border-radius:8px;padding:26px 22px;max-width:420px;width:100%;box-sizing:border-box;min-width:0;text-align:center;
     margin:auto;flex:0 0 auto;}
+  #oc-gate-dashboard{display:inline-flex;align-items:center;justify-content:center;min-height:44px;
+    box-sizing:border-box;margin:6px auto 0;padding:6px 16px;border:2px solid #0F1923;
+    border-radius:6px;background:#FFF8E8;color:#0F1923;-webkit-text-fill-color:#0F1923;
+    font-size:14px;font-weight:700;text-decoration:underline;touch-action:manipulation;}
+  #oc-gate-dashboard:focus-visible{outline:3px solid #FFF8E8;outline-offset:2px;box-shadow:0 0 0 6px #0F1923;}
+  @media (min-width:800px){
+    #oc-gate-dashboard{position:fixed;top:20px;right:20px;margin:0;}
+  }
   #oc-gate h2{font-family:var(--font-display,sans-serif);color:var(--ink,#211c14);font-size:22px;margin:0 0 4px;}
   #oc-gate .sub{font-size:15px;font-weight:700;color:var(--ink,#211c14);margin-bottom:18px;}
   #oc-gate .oc-gate-logo img{width:min(70vw,280px);max-width:100%;height:auto;filter:drop-shadow(0 2px 5px rgba(178,70,31,.22));}
@@ -753,6 +761,7 @@ var _ocEp = "=YXZk5ycyV2ay92du8WawJXYjZmauMXYpNmblNWas1yMyETesRmbllmcm9yL6MHc0RH
         <p id="oc-purge-help" style="margin:10px 0 0;font-size:13px;line-height:1.5;color:var(--ink,#211c14) !important;-webkit-text-fill-color:var(--ink,#211c14) !important;">Updates arrive automatically. Use this only if the app fails to open, with an internet connection. It repairs cached app files without deleting your notebook data.</p>
         <div id="oc-purge-log" style="display:none;margin:10px auto 0;max-width:320px;font-size:13px;line-height:1.5;text-align:left;color:var(--ink,#211c14) !important;-webkit-text-fill-color:var(--ink,#211c14) !important;background:#FFFFFF;border:1.5px solid #0A0A0F;border-radius:6px;padding:10px;"></div>
       </details>
+      <a id="oc-gate-dashboard" href="./dashboard.html">${window.t("auth.gate.dashboard")}</a>
     </div>`;
   document.body.appendChild(gate);
   // (El enlace "campo de pruebas"/workshop se retiró — JFC 2026-09-10. Ya no hay
@@ -909,6 +918,8 @@ var _ocEp = "=YXZk5ycyV2ay92du8WawJXYjZmauMXYpNmblNWas1yMyETesRmbllmcm9yL6MHc0RH
       if (borrar) borrar.textContent = tt("auth.gate.clear", "Clear");
       const summary=document.getElementById('oc-recovery-summary');
       if(summary)summary.textContent=tt('auth.gate.emergency','Emergency recovery');
+      const dashboard=document.getElementById('oc-gate-dashboard');
+      if(dashboard)dashboard.textContent=tt('auth.gate.dashboard','Dashboard');
       const repair=document.getElementById('oc-purge-btn');
       if(repair && !repair.disabled)repair.textContent=tt('auth.gate.repair','Repair app loading');
       const help=document.getElementById('oc-purge-help');
