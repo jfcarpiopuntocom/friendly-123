@@ -91,6 +91,12 @@ for (const [label, filePath] of [['source', sourcePath], ['minified', minPath]])
     f2.invalidate();
     assert.deepEqual(await q, {});
     assert.equal(f2.calls(), 0);
+
+    // Throwing localStorage (opaque origin / restricted storage) must not break Yjs photo history
+    const secWin = { OCYjs: { async historialFotosPorPercha() { return { u1: ['orphan-hash'] }; } } };
+    const throwingLS = { getItem() { throw new Error('SecurityError'); } };
+    const readSec = new Function('window', 'localStorage', 'let _historialFotosExactoPromise=null;\n' + extractYjs(src) + '\nreturn historialFotosExacto;')(secWin, throwingLS);
+    assert.deepEqual(await readSec(), { u1: ['orphan-hash'] });
   });
 }
 

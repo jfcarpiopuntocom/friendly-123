@@ -87,7 +87,7 @@
     "./dashboard-updates.js": "sha256-e91bf81e3fd1262a24c3b40a008927cd9c0371791ba5d4821bbefb7879cf10c4",
     "./tablero-avanzado.js": "sha256-c0ffd90aa930474c4cb48025660ee244a94b7260bfdeb4f1b91fee0c26d71454",
     "./borradores.min.js": "sha256-074c104a416e866382a20e5302972d946c979d95fc508cf8468722bbb3212510",
-    "./vista-perchas.min.js": "sha256-03e5034ab0acf860e775e11daf5ee3a5977bd1201c716d1ea2454039c932f3b4",
+    "./vista-perchas.min.js": "sha256-ef6b3927e17a85aa152646701327bd0be1a72da31483446332ec1a16b1811f89",
     "./welcome-ui.min.js": "sha256-bd072328f91ca5c830915615f1831cc4d769ad419ebb976c080e88d5b144bac3",
     "./ganchos-demo.js": "sha256-b89fe6992ff0a621e0c6ba612e352f657787f150021a9bb77e220aced50c4022",
     "./tutorial-ui.js": "sha256-356f6732038ab6cd6f109ac7c749efb4c40dc59650a793fc4e6c6061b7497756",
