@@ -190,6 +190,30 @@
     return (Array.isArray(payouts) ? payouts : []).some((p) => p && p.status === "paid" && (Array.isArray(p.items) ? p.items : []).some((it) => key(it.kind, it.sourceId, it.payeeId) === k));
   }
 
+  // Receipts identify a source and payee; split rows still represent each role.
+  function splitApplied(rows, amountFor) {
+    if (rows.length < 2) return rows.map(amountFor);
+    const groups = new Map();
+    rows.forEach((o, i) => {
+      const negative = o.amountCents < 0;
+      let group = groups.get(o.payeeId);
+      if (!group) {
+        const amount = amountFor(o);
+        group = { amount, remaining: amount, negative, canSplit: Number.isSafeInteger(amount) };
+        groups.set(o.payeeId, group);
+      }
+      group.last = i;
+      group.canSplit = group.canSplit && negative === group.negative && Number.isSafeInteger(o.amountCents);
+    });
+    return rows.map((o, i) => {
+      const group = groups.get(o.payeeId);
+      if (!group.canSplit) return group.amount;
+      const amount = i === group.last ? group.remaining : Math.min(Math.abs(o.amountCents), group.remaining);
+      group.remaining -= amount;
+      return amount;
+    });
+  }
+
   function buildObligations(input) {
     const sales = Array.isArray(input && input.sales) ? input.sales : [];
     const adjustments = Array.isArray(input && input.adjustments) ? input.adjustments : [];
@@ -205,6 +229,7 @@
     const saleMap = new Map(saleContext.concat(sales).map((v) => [String(v.id), v]));
     const creditOnly = new Set((input && input.creditOnlyAdjustmentIds || []).map(String));
     const applied = payoutAppliedMap(payouts);
+    const appliedFor = (o) => applied.get(key(o.kind, o.sourceId, o.payeeId)) || 0;
     const out = [];
     /* RETENCION ANTES DE PAGAR (JFC 2026-10-07: "dale choices al usuario"). El dueno elige
        0 (apagado, como siempre), 7, 14 o 30 dias. Una venta mas nueva que esos dias todavia
@@ -224,11 +249,12 @@
       if (!v || !v.split || v.anulada) return;
       if (month && monthOf(v.fecha) !== month) return;
       if (locationId && String(v.ubicacionId) !== locationId) return;
-      obligationsForSale(v, locMap.get(String(v.ubicacionId))).forEach((o) => {
+      const rows = obligationsForSale(v, locMap.get(String(v.ubicacionId)));
+      const shares = splitApplied(rows, appliedFor);
+      rows.forEach((o, i) => {
         const total = Math.abs(o.amountCents);
         const legacy = o.legacyPaid && !hasLedgerFact(evidence, o) ? total : 0;
-        const byPayout = applied.get(key(o.kind, o.sourceId, o.payeeId)) || 0;
-        const paidCents = legacy + byPayout;
+        const paidCents = legacy + shares[i];
         const overpaidCents = Math.max(0, paidCents - total);
         const dueCents = total - paidCents;
         /* FLECHA DE COMISION (JFC 2026-10-14, v521). direccionComision "asociadoPaga" = el asociado
@@ -267,10 +293,10 @@
       const s = a && a.tipo === "devolucion" ? saleMap.get(String(a.ventaId || "")) : null;
       return !!(s && s.anulada && s.split);
     };
-    const consumedReturn = (o) => {
+    const consumedReturn = (o, paid) => {
       const abs = Math.abs(o.amountCents);
       const legacy = o.legacyPaid && !hasLedgerFact(evidence, o) ? abs : 0;
-      return o.amountCents < 0 ? Math.min(abs, legacy + (applied.get(key(o.kind, o.sourceId, o.payeeId)) || 0)) : 0;
+      return o.amountCents < 0 ? Math.min(abs, legacy + paid) : 0;
     };
     // Lo ya consumido por devoluciones de una venta, por persona. Sin filtro de mes: es un hecho
     // de por vida (como `applied`). El id determinista aj-dev-<venta> cubre devoluciones de otro
@@ -296,9 +322,11 @@
         porVenta = { totals: new Map(), seen: new Set() };
         (returnsBySale.get(String(v.id)) || []).forEach((a) => {
           porVenta.seen.add(String(a.id));
-          obligationsForAdjustment(a, v, locMap.get(String(a.ubicacionId))).forEach((o) => {
+          const rows = obligationsForAdjustment(a, v, locMap.get(String(a.ubicacionId)));
+          const shares = splitApplied(rows, appliedFor);
+          rows.forEach((o, i) => {
             const p = String(o.payeeId || "");
-            porVenta.totals.set(p, (porVenta.totals.get(p) || 0) + consumedReturn(o));
+            porVenta.totals.set(p, (porVenta.totals.get(p) || 0) + consumedReturn(o, shares[i]));
           });
         });
         consumedBySale.set(v, porVenta);
@@ -314,13 +342,18 @@
       const fVoid = v.anuladaEn || v.canceladaExPostEn || v.fecha;
       if (month && monthOf(fVoid) > month) return;
       if (locationId && String(v.ubicacionId) !== locationId) return;
-      obligationsForSale(Object.assign({}, v, { anulada: false }), locMap.get(String(v.ubicacionId))).forEach((s) => {
-        if (s.amountCents <= 0) return;
-        const legacy = s.legacyPaid && !hasLedgerFact(evidence, s) ? s.amountCents : 0;
-        const paidGross = legacy + (applied.get(key("sale", s.sourceId, s.payeeId)) || 0);
-        // v598: lo que una devolucion ya recupero no se vuelve a descontar aqui.
-        const paidSale = Math.max(0, paidGross - consumedReturnsFor(v, s.payeeId));
-        const recovered = applied.get(key("void", s.sourceId, s.payeeId)) || 0;
+      const rows = obligationsForSale(Object.assign({}, v, { anulada: false }), locMap.get(String(v.ubicacionId)))
+        .filter((s) => s.amountCents > 0);
+      const shares = splitApplied(rows, appliedFor);
+      const gross = rows.map((s, i) => ({ ...s,
+        amountCents: shares[i] + (s.legacyPaid && !hasLedgerFact(evidence, s) ? s.amountCents : 0) }));
+      // v598: lo que una devolucion ya recupero no se vuelve a descontar aqui.
+      const consumed = splitApplied(gross, (s) => consumedReturnsFor(v, s.payeeId));
+      const open = gross.map((s, i) => ({ ...s, amountCents: Math.max(0, s.amountCents - consumed[i]) }));
+      const recoveries = splitApplied(open, (s) => applied.get(key("void", s.sourceId, s.payeeId)) || 0);
+      rows.forEach((s, i) => {
+        const paidSale = open[i].amountCents;
+        const recovered = recoveries[i];
         if (paidSale <= 0 && recovered <= 0) return;
         out.push({ kind: "void", sourceId: s.sourceId, payeeId: s.payeeId, amountCents: -paidSale,
           order: String(fVoid) + "|" + String(s.order).split("|")[1], locationId: s.locationId, legacyPaid: false,
@@ -333,22 +366,24 @@
       if (month && monthOf(a.fecha) !== month) return;
       if (locationId && String(a.ubicacionId) !== locationId) return;
       const sale = saleMap.get(String(a.ventaId || ""));
+      const rows = obligationsForAdjustment(a, sale, locMap.get(String(a.ubicacionId)));
+      const shares = splitApplied(rows, appliedFor);
       if (returnOfVoided(a)) {
         // v598: devolucion de una venta anulada: queda SOLO lo que un pago ya consumio, como
         // hecho saldado (nada pendiente). El resto lo cubre la fila void de arriba.
-        obligationsForAdjustment(a, sale, locMap.get(String(a.ubicacionId))).forEach((o) => {
-          const c = consumedReturn(o);
+        rows.forEach((o, i) => {
+          const c = consumedReturn(o, shares[i]);
           if (c > 0) out.push({ ...o, amountCents: -c, paidCents: c, overpaidCents: 0, dueCents: 0, signedAmountCents: -c });
         });
         return;
       }
-      obligationsForAdjustment(a, sale, locMap.get(String(a.ubicacionId))).forEach((o) => {
+      rows.forEach((o, i) => {
         if (creditOnly.has(String(a.id)) && o.amountCents >= 0) return;
         /* Negative adjustments reduce the next amount due; they are not themselves
            a cash payout. They remain pending until a payout consumes the net balance. */
         const abs = Math.abs(o.amountCents);
         const legacy = o.legacyPaid && !hasLedgerFact(evidence, o) ? abs : 0;
-        const byPayout = applied.get(key(o.kind, o.sourceId, o.payeeId)) || 0;
+        const byPayout = shares[i];
         const paidCents = o.amountCents < 0 ? Math.min(abs, legacy + byPayout) : legacy + byPayout;
         const remainder = abs - paidCents;
         // A retroactive/return adjustment follows the original sale's direction.

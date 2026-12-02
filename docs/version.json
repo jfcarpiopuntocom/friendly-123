@@ -1,10 +1,10 @@
 {
-  "version": "v0.9.54",
+  "version": "v0.9.55",
   "fecha": "2026-12-02",
-  "changelog": "v0.9.54: la recencia de clientes del Dashboard indexa ventas por cliente y conserva la compatibilidad con históricos.",
+  "changelog": "v0.9.55: aplica una sola vez el abono de una comisión cuando la misma persona figura en dos roles.",
   "requerida": false,
-  "shell": "f123-shell-v954",
+  "shell": "f123-shell-v955",
   "apagar": [],
-  "releaseName": "v0.9.54",
-  "cacheGeneration": "golden492"
+  "releaseName": "v0.9.55",
+  "cacheGeneration": "golden493"
 }
