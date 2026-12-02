@@ -2,9 +2,8 @@
 // consumedReturnsFor() (docs/core/payout-ledger.js) re-escaneaba TODOS los ajustes
 // y reconstruia sus obligaciones en cada llamada, dentro del bucle de ventas
 // anuladas x persona: O(anuladas x personas x ajustes). Ahora las devoluciones se
-// agrupan por id de venta UNA vez. Los montos deben ser IDENTICOS:
-//  - el caso grande deterministico de abajo se fijo con la huella sha256 de la
-//    salida del codigo de master 408349e6 (antes del cambio);
+// agrupan por id de venta UNA vez. La huella historica cubre filas no afectadas
+// por I-016 y el oraculo agrupado comprueba los centavos de las restantes.
 //  - la prueba estructural cuenta cuantas veces se recorre el arreglo de ajustes.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
@@ -66,19 +65,50 @@ function bigCase(AdjArray) {
 
 const huella = (x) => crypto.createHash('sha256').update(JSON.stringify(x)).digest('hex');
 
-test('v767: large voided-sale case gives byte-identical obligations to the pre-change code', () => {
+const scopes = [{}, { month: "2026-06" }, { locationId: "r2" }];
+const project = (input, core = L) => scopes.map(scope => core.buildObligations({ ...input, ...scope }));
+
+function i016Fixture(input) {
+  const folded = structuredClone(input);
+  const affected = new Set();
+  function fold(record, kind, parts) {
+    if (!parts || parts[0].promotoraId !== parts[1].promotoraId) return parts;
+    const payee = parts[0].promotoraId;
+    affected.add(L.key(kind, record.id, payee));
+    if (kind === "sale") affected.add(L.key("void", record.id, payee));
+    if (record.tipo === "devolucion") affected.add(L.key("void", record.ventaId, payee));
+    const cents = parts.reduce((sum, part) => sum + Math.round(part.monto * 100), 0);
+    return [{ ...parts[0], monto: cents / 100 }];
+  }
+  for (const sale of folded.sales) if (sale.split.reparto) sale.split.reparto = fold(sale, "sale", sale.split.reparto);
+  for (const adj of folded.adjustments) if (adj.reparto) adj.reparto = fold(adj, "adjustment", adj.reparto);
+  return { folded, affected };
+}
+
+function moneyBySource(rows) {
+  const amounts = new Map();
+  for (const row of rows) {
+    const key = L.key(row.kind, row.sourceId, row.payeeId);
+    const totals = amounts.get(key) || [0, 0, 0, 0];
+    for (const [i, field] of ["signedAmountCents", "paidCents", "dueCents", "overpaidCents"].entries()) {
+      totals[i] += row[field] || 0;
+    }
+    amounts.set(key, totals);
+  }
+  return [...amounts].sort(([a], [b]) => a.localeCompare(b));
+}
+
+test("v767 retains historical obligations outside I-016 and conserves amounts within each corrected source", () => {
   const input = bigCase(Array);
-  const results = [
-    L.buildObligations(input),
-    L.buildObligations(Object.assign({}, input, { month: '2026-06' })),
-    L.buildObligations(Object.assign({}, input, { locationId: 'r2' }))
-  ];
-  const voids = results[0].filter((o) => o.kind === 'void');
-  assert.ok(voids.length > 50, 'the fixture really exercises many voided paid sales');
-  const consumidas = results[0].filter((o) => o.kind === 'adjustment' && o.amountCents < 0 && o.paidCents > 0);
-  assert.ok(consumidas.length > 0, 'the fixture has returns already consumed by a payment (the path being regrouped)');
-  // Recorded from master 408349e6 (before the grouping) with this exact generator.
-  assert.equal(huella(results), '8d109d24f1a0a7285e9163bb2decbffb81a5cf60237f12cd38ccf257a2aae4f2');
+  const { folded, affected } = i016Fixture(input);
+  const actual = project(input);
+  assert.ok(affected.size > 0);
+  assert.ok(actual[0].filter(o => o.kind === "void").length > 50);
+  assert.ok(actual[0].some(o => o.kind === "adjustment" && o.amountCents < 0 && o.paidCents > 0));
+  const unaffected = actual.map(rows => rows.filter(o => !affected.has(L.key(o.kind, o.sourceId, o.payeeId))));
+  // Prior fingerprint verified on v954, then restricted to rows outside I-016.
+  assert.equal(huella(unaffected), "e90e2f68839637440022965c55de81a7e284cc9f48bfb72f31486a88e1341750");
+  assert.deepEqual(actual.map(moneyBySource), project(folded).map(moneyBySource));
 });
 
 test('v767 RED: returns are grouped once, not rescanned per voided sale and payee', () => {
