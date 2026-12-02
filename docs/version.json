@@ -1,10 +1,10 @@
 {
-  "version": "v0.9.53",
+  "version": "v0.9.54",
   "fecha": "2026-12-02",
-  "changelog": "v0.9.53: contribución y resultado neto Casa acumulan centavos exactos sin perder totales válidos por desbordamiento intermedio.",
+  "changelog": "v0.9.54: la recencia de clientes del Dashboard indexa ventas por cliente y conserva la compatibilidad con históricos.",
   "requerida": false,
-  "shell": "f123-shell-v953",
+  "shell": "f123-shell-v954",
   "apagar": [],
-  "releaseName": "v0.9.53",
-  "cacheGeneration": "golden491"
+  "releaseName": "v0.9.54",
+  "cacheGeneration": "golden492"
 }

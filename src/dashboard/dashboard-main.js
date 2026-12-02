@@ -451,16 +451,23 @@
   function ventaEsDeCliente(v, c) {
     if (!v || v.anulada || !c || !c.id) return false;
     if (v.clienteId) return String(v.clienteId) === String(c.id);
-    var nombre = String(c.nombre || "").trim().toLocaleLowerCase();
-    if (!nombre) return false;
-    var iguales = (datos.clientes || []).filter(function (x) {
-      return String(x.nombre || "").trim().toLocaleLowerCase() === nombre;
-    }).length;
-    return iguales === 1 && String(v.clienteNombre || "").trim().toLocaleLowerCase() === nombre;
+    var nombre = nombreClienteNormalizado(c.nombre);
+    return !!nombre && (datos.clientes || []).filter(function (x) {
+      return nombreClienteNormalizado(x.nombre) === nombre;
+    }).length === 1 && nombreClienteNormalizado(v.clienteNombre) === nombre;
   }
+  function nombreClienteNormalizado(nombre) { return String(nombre || "").trim().toLocaleLowerCase(); }
   function clientesConCompras() {
-    var ventas = Array.isArray(datos.ventas) ? datos.ventas : [];
     var ahora = Date.now();
+    try { return clientesConComprasIndexadas(ahora); }
+    catch (error) {
+      if (!(error instanceof TypeError)) throw error;
+      // Historical input can fail during eager coercion even if the old scan would skip it.
+      return clientesConComprasHistoricas(ahora);
+    }
+  }
+  function clientesConComprasHistoricas(ahora) {
+    var ventas = Array.isArray(datos.ventas) ? datos.ventas : [];
     return (datos.clientes || []).map(function (c) {
       if (c.recencia != null) return c;
       var fechas = ventas.filter(function (v) { return ventaEsDeCliente(v, c); })
@@ -473,6 +480,30 @@
       }
       var masReciente = fechas.reduce(function(a,b){return Math.max(a,b);},0);
       return Object.assign({}, c, { recencia: Math.max(0, Math.floor((ahora - masReciente) / 86400000)) });
+    });
+  }
+  function clientesConComprasIndexadas(ahora) {
+    var clientes = datos.clientes || [], ventas = Array.isArray(datos.ventas) ? datos.ventas : [];
+    var nombres = new Map(), ids = new Map(), legados = new Map();
+    if (!clientes.some(c => c.recencia == null && c.id)) return clientes.slice();
+    for (var c of clientes) {
+      var nombre = nombreClienteNormalizado(c.nombre);
+      nombres.set(nombre, (nombres.get(nombre) || 0) + 1);
+    }
+    for (var v of ventas) {
+      if (!v || v.anulada) continue;
+      var porId = !!v.clienteId, key = porId ? String(v.clienteId) : nombreClienteNormalizado(v.clienteNombre);
+      if (!porId && (!key || nombres.get(key) !== 1)) continue;
+      var mapa = porId ? ids : legados, fecha = Date.parse(v.fecha);
+      var anterior = mapa.get(key) ?? -1;
+      mapa.set(key, Number.isFinite(fecha) && fecha <= ahora + 300000 ? Math.max(anterior, fecha, 0) : anterior);
+    }
+    return clientes.map(function (c) {
+      if (c.recencia != null || !c.id) return c;
+      var id = ids.get(String(c.id)), nombre = legados.get(nombreClienteNormalizado(c.nombre));
+      if (id === undefined && nombre === undefined) return c;
+      var ultima = Math.max(id ?? -1, nombre ?? -1);
+      return Object.assign({}, c, { recencia: ultima < 0 ? "pending" : Math.max(0, Math.floor((ahora - ultima) / 86400000)) });
     });
   }
 
