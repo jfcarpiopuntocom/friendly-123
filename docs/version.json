@@ -1,10 +1,10 @@
 {
-  "version": "v0.9.58",
+  "version": "v0.9.59",
   "fecha": "2026-12-02",
-  "changelog": "v0.9.58: la caché de historial Yjs de fotos de perchas se aísla por cuaderno/licencia/tienda, descarta respuestas tardías y pinta fotos con índice DOM O(N) sin cambiar la interfaz.",
+  "changelog": "v0.9.59: las liquidaciones del Dashboard usan clave inyectiva (sin colisiones por separador) y calculan las filas por percha en una sola pasada sin trabajo redundante.",
   "requerida": false,
-  "shell": "f123-shell-v958",
+  "shell": "f123-shell-v959",
   "apagar": [],
-  "releaseName": "v0.9.58",
-  "cacheGeneration": "golden496"
+  "releaseName": "v0.9.59",
+  "cacheGeneration": "golden497"
 }

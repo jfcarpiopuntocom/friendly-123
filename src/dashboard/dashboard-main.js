@@ -1148,7 +1148,7 @@
       var obs = v._obligations || [];
       if (!obs.length) obs = [{ payeeId: v.promotoraId || v.asociadoNombre || "", dueCents: Math.round(cmPendienteVenta(v) * 100) }];
       obs.forEach(function (o) {
-        var key = [v.mes || "", v.ubicacionId || v.ubicacionNombre || "", o.payeeId || ""].join("|");
+        var key = JSON.stringify([v.mes || "", v.ubicacionId || v.ubicacionNombre || "", o.payeeId || ""].map(String));
         var row = groups[key] || (groups[key] = { payeeId: o.payeeId || null, ubicacionId: v.ubicacionId || "", dueCents: 0, paidCents: 0, heldCents: 0 });
         row.dueCents += Number(o.dueCents) || 0;
         row.paidCents += (Number(o.paidCents) || 0) * (o.signedAmountCents < 0 ? -1 : 1);
@@ -2933,14 +2933,12 @@
       var r = _retroPorVenta[String(a.ventaId)] || (_retroPorVenta[String(a.ventaId)] = { ganadoC: 0, dueC: 0, pct: a.comisionPct != null ? a.comisionPct : null, payeeId: o.payeeId });
       r.ganadoC += Number(o.signedAmountCents || 0); r.dueC += Number(o.dueCents || 0);
     });
-    var entra = 0, sale = 0, nHoy = 0;
     var ventas = (e.ventas || []).filter(function (v) { return v && !v.anulada; }).map(function (v) {
       // Read-only: the recorded retro adjustment replaces an empty zero split, never a real split.
       if (_retroPorVenta[String(v.id)] && v.noCommission !== true && v.split && v.split.montoComisionSocio === 0 && !(Array.isArray(v.split.reparto) && v.split.reparto.some(Boolean))) v = Object.assign({}, v, {split:null});
       var p = prods[v.productoId] || {};
       var cant = Number(v.cantidad) || 0;
       var pu = window.OCBusinessReadModel.number(v.precioUnit), cu = window.OCBusinessReadModel.number(v.costoUnit);
-      if (fechaLocalDashboard(v.fecha, v.relojDesfaseMs) === hoy) { entra += pu * cant; sale += cu * cant; nHoy++; }
       return {
         id: v.id, productoId: v.productoId, fecha: v.fecha, fechaLocal: fechaLocalDashboard(v.fecha, v.relojDesfaseMs), productoNombre: p.nombre || "(deleted product)",
         sku: p.sku || "", categoria: p.categoria || "", cantidad: cant,
@@ -2994,8 +2992,13 @@
        no se reaplica un porcentaje: si alguien corrigio una comision en
        retrospectiva, este total ya la trae corregida. */
     var mesActual = mesLocalDe(ahora);
-    var liqPorPercha = {};
+    var liqPorPercha = {}, filasPorPercha = new Map();
     cmFilasDesde({ ventas: ventas, ajustesComision: e.ajustesComision || [], perchas: e.ubicaciones || [], payoutObligations: _ledgerObs }, mesActual).forEach(function (v) {
+      if (_ledgerCore) {
+        var key = String(v.ubicacionId || "");
+        if (!filasPorPercha.has(key)) filasPorPercha.set(key, []);
+        filasPorPercha.get(key).push(v);
+      }
       if (v.comisionPct == null) return;              /* percha propia: no reparte */
       var id = v.ubicacionId || "";
       if (!liqPorPercha[id]) liqPorPercha[id] = {
@@ -3022,7 +3025,7 @@
       if (_ledgerCore) {
         var _dueC = _ledgerDueRackMes[mesActual + "|" + String(g.ubicacionId || "")] || 0;
         g.stillDue = +_ledgerCore.money(_dueC).toFixed(2);
-        g.payoutBalances = cmSaldos(cmFilasDesde({ ventas: ventas, ajustesComision: e.ajustesComision || [], perchas: e.ubicaciones || [], payoutObligations: _ledgerObs }, mesActual).filter(function (v) { return String(v.ubicacionId || "") === String(g.ubicacionId || ""); }));
+        g.payoutBalances = cmSaldos(filasPorPercha.get(String(g.ubicacionId || "")) || []);
         g.ajustes = (e.ajustesComision || []).filter(function (a) { return String(a.ubicacionId || "") === String(g.ubicacionId || "") && mesLocalDe(a.fecha) === mesActual; });
         g.held = _ledgerCore.money(_ledgerHeldRackMes[mesActual + "|" + String(g.ubicacionId || "")] || 0);
         g.paymentConflicts = (e.payoutConflicts || []).filter(function(c){return c.records.some(function(p){return String(p.locationId)===String(g.ubicacionId) && p.period===mesActual;});});
