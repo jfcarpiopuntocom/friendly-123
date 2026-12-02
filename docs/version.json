@@ -1,10 +1,10 @@
 {
-  "version": "v0.9.59",
+  "version": "v0.9.60",
   "fecha": "2026-12-02",
-  "changelog": "v0.9.59: las liquidaciones del Dashboard usan clave inyectiva (sin colisiones por separador) y calculan las filas por percha en una sola pasada sin trabajo redundante.",
+  "changelog": "v0.9.60: los reportes financieros por percha y evento indexan gastos y ajustes históricos por alcance sin repetir recorridos completos y conservan el fallback legacy.",
   "requerida": false,
-  "shell": "f123-shell-v959",
+  "shell": "f123-shell-v960",
   "apagar": [],
-  "releaseName": "v0.9.59",
-  "cacheGeneration": "golden497"
+  "releaseName": "v0.9.60",
+  "cacheGeneration": "golden498"
 }

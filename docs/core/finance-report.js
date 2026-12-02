@@ -7,23 +7,34 @@
   'use strict';
   // Preserve every copy of an ID in every scope it touches, including deleted
   // and out-of-period copies: the core must see contradictory evidence.
-  function salesByScope(sales, events, zone) {
-    const buckets=new Map(),scopeKey=v=>events?RM.eventKey(v,zone):String(v.ubicacionId||'');
+  const ALL=Symbol('all scopes');
+  function recordsByScope(records,scopeKey,multi=false) {
+    const buckets=new Map();
     const put=(key,records)=>{
       if(key==null)return;
       let bucket=buckets.get(key);if(!bucket)buckets.set(key,bucket=[]);
       for(const v of records)bucket.push(v);
     };
     let extra=0;
-    const {groups,anonymous}=RM.indexReceipts(sales);
-    for(const v of anonymous)put(scopeKey(v),[v]);
-    for(const g of groups.values()){
-      if(!g.repeats){put(scopeKey(g.first),[g.first]);continue;}
-      const keys=new Set(g.repeats.map(scopeKey));keys.delete(null);keys.delete(undefined);
+    const {groups,anonymous}=RM.indexReceipts(records);
+    function place(copies){
+      if(!multi&&copies.length===1){put(scopeKey(copies[0]),copies);return true;}
+      const keys=new Set();
+      for(const v of copies){
+        for(const key of multi?scopeKey(v):[scopeKey(v)]){
+          if(key==null)continue;
+          if(key===ALL){put(ALL,copies);return true;}
+          keys.add(key);
+          if(extra+(keys.size-1)*copies.length>records.length)return false;
+        }
+      }
       // Cap additional references under adversarial cross-scope conflicts.
-      extra+=Math.max(0,keys.size-1)*g.repeats.length;if(extra>sales.length)return null;
-      for(const key of keys)put(key,g.repeats);
+      extra+=Math.max(0,keys.size-1)*copies.length;
+      for(const key of keys)put(key,copies);
+      return true;
     }
+    for(const v of anonymous)if(!place([v]))return null;
+    for(const g of groups.values())if(!place(g.repeats||[g.first]))return null;
     return buckets;
   }
   function build(input, events) {
@@ -50,15 +61,42 @@
     let byScope=null;
     if(groups.size>1&&Array.isArray(input.sales)&&
       (input.adjustments==null||Array.isArray(input.adjustments)&&(!input.adjustments.length||!input.sales.some(v=>v&&v.id!=null&&String(v.id)==='')))){
-      try{byScope=salesByScope(input.sales,events,input.zone);}
+      try{byScope=recordsByScope(input.sales,v=>events?RM.eventKey(v,input.zone):String(v.ubicacionId||''));}
       catch(error){
         // A skipped legacy record can reject eager scope coercion. Keep the original traversal.
         if(!(error instanceof TypeError))throw error;
       }
     }
+    let expensesByScope=null;
+    if(groups.size>1&&Array.isArray(input.expenses)){
+      try{
+        expensesByScope=recordsByScope(input.expenses,g=>{
+          if(!events)return !g.ubicacionId||g.ubicacionId==='todas'?ALL:String(g.ubicacionId);
+          const id=g.eventoId||g.eventOccurrenceId||g.ocurrenciaId;
+          return (id?'id:'+String(id):g.eventKey)||ALL;
+        });
+      }catch(error){if(!(error instanceof TypeError))throw error;}
+    }
+    const general=expensesByScope&&expensesByScope.get(ALL)||[];
+    // Adjustments inherit every possible scope of their referenced sale,
+    // including deleted, historical and quarantined copies.
+    let adjustmentsByScope=null;
+    if(byScope&&Array.isArray(input.adjustments)&&input.adjustments.length){
+      try{
+        const scopes=new Map();
+        for(const v of input.sales){
+          if(!v||v.id==null)continue;
+          const id=String(v.id),key=events?RM.eventKey(v,input.zone):String(v.ubicacionId||'');
+          if(key==null)continue;
+          let keys=scopes.get(id);if(!keys)scopes.set(id,keys=new Set());
+          keys.add(key);
+        }
+        adjustmentsByScope=recordsByScope(input.adjustments,a=>scopes.get(String(a.ventaId||''))||[],true);
+      }catch(error){if(!(error instanceof TypeError))throw error;}
+    }
     for (const group of groups.values()) {
       const key=events?group.scope.eventKey:String(group.scope.locationId);
-      const result = RM.businessResult({ ...input, ...(byScope?{sales:byScope.get(key)||[]}:{}), scope: group.scope });
+      const result = RM.businessResult({ ...input, ...(byScope?{sales:byScope.get(key)||[]}:{}), ...(expensesByScope?{expenses:general.concat(expensesByScope.get(key)||[])}:{}), ...(adjustmentsByScope?{adjustments:adjustmentsByScope.get(key)||[]}:{}), scope: group.scope });
       // Corrections can belong to a later period than the original sale. Conflicts
       // must remain visible as pending rows even when their IDs are quarantined.
       const pending = result.warnings.some(warning => ['conflicting-sale', 'conflicting-expense', 'conflicting-adjustment', 'unreconciled-commission-adjustment'].includes(warning));
