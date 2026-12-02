@@ -152,6 +152,7 @@
   if(typeof a!=='bigint')return a;
   const n=Number(a);return Number.isSafeInteger(n)?n:null;
  }
+ function sumCents(values){let n=0;for(const v of values)n=accumulate(n,v);return seal(n);}
  function businessResult(input){
   input=input||{};const zone=input.zone||'America/Guayaquil',scope=input.scope||{},coverage=input.coverage||{};
   const month=String(input.month||''),period=input.period||{};
@@ -267,8 +268,8 @@
   if(expenseConflict||invalidPeriod||!out.coverage.expenses){for(const k of ['expensesCents','directExpensesCents','generalExpensesCents'])out[k]=null;}
   if(!out.coverage.sales)warnings.add('missing-sales-coverage');if(!out.coverage.expenses)warnings.add('missing-expenses-coverage');if(invalidPeriod)warnings.add('invalid-period');
   for(const k of Object.keys(out))if(typeof out[k]==='bigint')out[k]=seal(out[k]);
-  out.contributionCents=out.inventoryExpenseUnclassified?null:sum([out.houseShareCents,out.costCents===null?null:-out.costCents,out.directExpensesCents===null?null:-out.directExpensesCents]);
-  out.houseAfterExpensesCents=out.inventoryExpenseUnclassified||scoped&&out.generalExpensesCents!==0?null:sum([out.houseShareCents,out.costCents===null?null:-out.costCents,out.expensesCents===null?null:-out.expensesCents]);
+  out.contributionCents=out.inventoryExpenseUnclassified?null:sumCents([out.houseShareCents,out.costCents===null?null:-out.costCents,out.directExpensesCents===null?null:-out.directExpensesCents]);
+  out.houseAfterExpensesCents=out.inventoryExpenseUnclassified||scoped&&out.generalExpensesCents!==0?null:sumCents([out.houseShareCents,out.costCents===null?null:-out.costCents,out.expensesCents===null?null:-out.expensesCents]);
   if(!out.coverage.adjustments){out.contributionCents=null;out.houseAfterExpensesCents=null;}
   if(coverage.coherent===false){out.contributionCents=null;out.houseAfterExpensesCents=null;warnings.add('unverified-financial-cut');}
   out.sourceIds.sales.sort();out.sourceIds.expenses.sort();out.sourceIds.adjustments.sort();out.warnings=[...warnings].sort();return out;
