@@ -1086,7 +1086,6 @@
     // Toda percha debe existir en gastosMensuales (mismo bug fix 2026-07-03
     // de las perchas creadas en runtime).
     ubicaciones.forEach((u) => { if (!(u.id in gastosMensuales)) gastosMensuales[u.id] = 0; });
-    cacheUltimaVenta = { n: -1, map: null }; // el respaldo trae OTRAS ventas: cache fuera
     /* Categorías: un respaldo viejo no trae categoriasMeta y entonces NO se toca
        nada (las listas locales siguen como estaban). Si lo trae, se carga y se
        reflejan sus registros en las listas: es lo que hace que restaurar un
@@ -3285,12 +3284,13 @@
 
     let valorCosto = 0, valorVenta = 0, unidades = 0;
     const porEstado = { rojo: 0, naranja: 0, amarillo: 0, verde: 0, negro: 0, azul: 0 };
+    const ultimas = ultimasVentasPorConsulta();
     prods.forEach((p) => {
       const st = Number(p.stockActual) || 0;
       unidades += st;
       valorCosto += (Number(p.costo) || 0) * st;
       valorVenta += (Number(p.precio) || 0) * st;
-      const e = estadoDe(p).estado;
+      const e = estadoDe(p, ultimas).estado;
       if (porEstado[e] === undefined) porEstado[e] = 0;
       porEstado[e]++;
     });
@@ -3353,16 +3353,18 @@
   function getHermanosPercha(productoId) {
     const p = productos.find((x) => x.id === productoId);
     if (!p) return [];
-    return productos.filter((x) => x.sku === p.sku && x.id !== p.id).map((x) => ({ id: x.id, ubicacionId: x.ubicacionId, ubicacionNombre: nombreUbic(x.ubicacionId), stockActual: x.stockActual, estado: estadoDe(x).estado, precio: x.precio }));
+    const ultimas = ultimasVentasPorConsulta();
+    return productos.filter((x) => x.sku === p.sku && x.id !== p.id).map((x) => ({ id: x.id, ubicacionId: x.ubicacionId, ubicacionNombre: nombreUbic(x.ubicacionId), stockActual: x.stockActual, estado: estadoDe(x, ultimas).estado, precio: x.precio }));
   }
   function getSugerenciasTransferencia(productoId) {
     const p = productos.find((x) => x.id === productoId);
     // BUG FIX (2026-07-03): estadoSimple() ignoraba perecibles; un producto a
     // punto de vencer (rojo por vencimiento) se sugeria como origen de
     // transferencia aunque su stock fuera alto. Reemplazado por estadoDe().
-    if (!p || !["naranja", "rojo"].includes(estadoDe(p).estado)) return [];
+    const ultimas = ultimasVentasPorConsulta();
+    if (!p || !["naranja", "rojo"].includes(estadoDe(p, ultimas).estado)) return [];
     const activasIds = new Set(ubicaciones.filter((u) => u.activa !== false).map((u) => u.id));
-    return productos.filter((x) => x.sku === p.sku && x.id !== p.id && activasIds.has(x.ubicacionId) && estadoDe(x).estado !== "rojo" && x.stockActual > x.umbralAmarillo)
+    return productos.filter((x) => x.sku === p.sku && x.id !== p.id && activasIds.has(x.ubicacionId) && estadoDe(x, ultimas).estado !== "rojo" && x.stockActual > x.umbralAmarillo)
       .map((x) => ({ productoDestinoId: p.id, productoOrigenId: x.id, sku: p.sku, nombre: p.nombre, desde: x.ubicacionId, desdeNombre: nombreUbic(x.ubicacionId), hacia: p.ubicacionId, haciaNombre: nombreUbic(p.ubicacionId), stockOrigen: x.stockActual, cantidadSugerida: Math.min(Math.floor(x.stockActual / 2), x.stockActual - x.umbralAmarillo) }))
       .filter((s) => s.cantidadSugerida > 0);
   }
@@ -3382,21 +3384,18 @@
   // Días sin venta de un producto. Si nunca se vendió: usa p.dormidoDesde
   // (fecha ISO opcional, para seed/vitrina o carga manual) o null — un
   // producto recién creado sin historial NO se castiga con negro.
-  // FIX de rendimiento 2026-07-07: antes cada producto recorria TODAS las
-  // ventas en cada render (O(productos x ventas)); con meses de historial el
-  // inventario se arrastraria. Mapa "ultima venta por producto" cacheado e
-  // invalidado por cantidad de ventas (venta/anulacion la cambian siempre).
-  let cacheUltimaVenta = { n: -1, map: null };
   function ultimaVentaMapa() {
-    if (cacheUltimaVenta.n !== ventas.length) {
-      const map = {};
-      for (const v of ventasActivas()) { if (!map[v.productoId] || v.fecha > map[v.productoId]) map[v.productoId] = v.fecha; }
-      cacheUltimaVenta = { n: ventas.length, map };
-    }
-    return cacheUltimaVenta.map;
+    const map = {};
+    for (const v of ventasActivas()) { if (!map[v.productoId] || v.fecha > map[v.productoId]) map[v.productoId] = v.fecha; }
+    return map;
   }
-  function diasSinVentaDe(p) {
-    const ultima = ultimaVentaMapa()[p.id] || "";
+  function ultimasVentasPorConsulta() {
+    // Anular o recibir una corrección puede cambiar ventas sin cambiar su cantidad.
+    let map;
+    return () => map ??= ultimaVentaMapa();
+  }
+  function diasSinVentaDe(p, ultimas) {
+    const ultima = ultimas()[p.id] || "";
     if (ultima) return Math.floor((Date.now() - new Date(ultima).getTime()) / 86400000);
     if (p.dormidoDesde) {
       const d = Math.floor((Date.now() - new Date(p.dormidoDesde + "T00:00:00").getTime()) / 86400000);
@@ -3554,7 +3553,7 @@
      === false lo devuelve a las alertas normales; null/ausente = inferido (no perecedero => plegado).
      Los perecederos (comida, bebida) conservan SIEMPRE la logica normal de reposicion y de vencimiento. */
   function avisoPlegable(p) { return !p.perecible && p.piezaUnica !== false; }
-  function estadoDe(p) {
+  function estadoDe(p, ultimas = ultimaVentaMapa) {
     const margen = p.precio > 0 ? (p.precio - p.costo) / p.precio : 0;
     const dias = p.perecible ? diasParaVencer(p.fechaCaducidad) : null;
     let porStock;
@@ -3566,7 +3565,7 @@
       const diff = p.stockActual - p.umbralRojo;
       porStock = { estado: "naranja", nivel: diff <= 1 ? 3 : diff <= 3 ? 2 : 1, mensaje: _t("alert.lowOrange", { n: p.stockActual }) };
     } else {
-      const sinVenta = diasSinVentaDe(p);
+      const sinVenta = diasSinVentaDe(p, ultimas);
       if (sinVenta != null && sinVenta >= 45) {
         porStock = { estado: "negro", nivel: sinVenta >= 120 ? 3 : sinVenta >= 60 ? 2 : 1, mensaje: _t("alert.dormant", { n: sinVenta }) };
       } else if (margen >= 0.5) {
@@ -7670,7 +7669,8 @@
         const entra = dailyProjection ? dailyProjection.entra : vh.reduce((a, v) => a + v.precioUnit * v.cantidad, 0) - dh.reduce((a, v) => a + v.precioUnit * v.cantidad, 0); // B6
         const sale = dailyProjection ? dailyProjection.sale : vh.reduce((a, v) => a + v.costoUnit * v.cantidad, 0) - dh.reduce((a, v) => a + v.costoUnit * v.cantidad, 0);
         const inv = ps.some(p => !window.OCBusinessReadModel.stock(p).known) ? null : ps.reduce((a, p) => a + p.precio * p.stockActual, 0);
-        const alertas = ps.map((p) => ({ p, ...estadoDe(p) })).filter((e) => e.estado === "rojo" || e.estado === "naranja").sort((a, b) => ORDEN[a.estado] - ORDEN[b.estado]).map((e) => ({ estado: e.estado, mensaje: `${e.p.nombre}: ${e.mensaje}`, reposicionPlegable: avisoPlegable(e.p) }));
+        const ultimas = ultimasVentasPorConsulta();
+        const alertas = ps.map((p) => ({ p, ...estadoDe(p, ultimas) })).filter((e) => e.estado === "rojo" || e.estado === "naranja").sort((a, b) => ORDEN[a.estado] - ORDEN[b.estado]).map((e) => ({ estado: e.estado, mensaje: `${e.p.nombre}: ${e.mensaje}`, reposicionPlegable: avisoPlegable(e.p) }));
         // El hero de HOY es tri-estado (verde/amarillo/rojo, como el manual):
         // las alertas naranjas ("revisar pronto") encienden el nivel medio.
         // BUG FIX 2026-07-07: comparaba contra "amarillo", que ya no existe
@@ -7719,7 +7719,8 @@
            o la purga. Los reales son "p"+UUID. idiomARTE (K7M2)/otros NO se filtran
            (pueden tener ids p\d+ propios). Es cinturon + tirantes con la purga. */
         try { var _lpF = String((_licenciaPropia && _licenciaPropia()) || "").toUpperCase().replace(/\s+/g, ""); if (_lpF.indexOf("F123-A6YK-6V1J-") === 0) fuente = fuente.filter((p) => !/^p\d+$/.test(String(p.id || ""))); } catch (_) {}
-        let lista = fuente.map((p) => { const e = estadoDe(p); return { id: p.id, nombre: p.nombre, categoria: p.categoria, sku: p.sku, stockActual: p.stockActual, stockDeficit: Number(p.stockDeficit) || 0, estado: e.estado, nivelBloom: e.nivel, mensaje: e.mensaje, precio: p.precio, precioReserva: precioOpcional(p.precioReserva), precioWalkIn: precioOpcional(p.precioWalkIn), costo: p.costo || 0, ubicacionId: p.ubicacionId, ubicacionNombre: nombreUbic(p.ubicacionId), tipoProveedor: p.tipoProveedor || "compra", tipoProducto: p.tipoProducto || "normal", servingMl: p.servingMl || 50, botellaMl: p.botellaMl || 750, perecible: !!p.perecible, exentoImpuesto: !!p.exentoImpuesto, piezaUnica: typeof p.piezaUnica === "boolean" ? p.piezaUnica : null, avisosPlegados: avisoPlegable(p), fechaCaducidad: p.fechaCaducidad || null, diasParaVencer: e.dias, estrella: !!p.estrella, foto: p.foto || null, chip: p.chip || "", familiaId: p.familiaId || "", varianteAtributo: p.varianteAtributo || "", varianteValor: p.varianteValor || "", archivado: !!p.archivado, direccionComision: p.direccionComision === "asociadoPaga" ? "asociadoPaga" : "casaPaga" }; });
+        const ultimas = ultimasVentasPorConsulta();
+        let lista = fuente.map((p) => { const e = estadoDe(p, ultimas); return { id: p.id, nombre: p.nombre, categoria: p.categoria, sku: p.sku, stockActual: p.stockActual, stockDeficit: Number(p.stockDeficit) || 0, estado: e.estado, nivelBloom: e.nivel, mensaje: e.mensaje, precio: p.precio, precioReserva: precioOpcional(p.precioReserva), precioWalkIn: precioOpcional(p.precioWalkIn), costo: p.costo || 0, ubicacionId: p.ubicacionId, ubicacionNombre: nombreUbic(p.ubicacionId), tipoProveedor: p.tipoProveedor || "compra", tipoProducto: p.tipoProducto || "normal", servingMl: p.servingMl || 50, botellaMl: p.botellaMl || 750, perecible: !!p.perecible, exentoImpuesto: !!p.exentoImpuesto, piezaUnica: typeof p.piezaUnica === "boolean" ? p.piezaUnica : null, avisosPlegados: avisoPlegable(p), fechaCaducidad: p.fechaCaducidad || null, diasParaVencer: e.dias, estrella: !!p.estrella, foto: p.foto || null, chip: p.chip || "", familiaId: p.familiaId || "", varianteAtributo: p.varianteAtributo || "", varianteValor: p.varianteValor || "", archivado: !!p.archivado, direccionComision: p.direccionComision === "asociadoPaga" ? "asociadoPaga" : "casaPaga" }; });
         const est = q.get("estado");
         if (est) lista = lista.filter((x) => x.estado === est);
         lista.sort((a, b) => ORDEN[a.estado] - ORDEN[b.estado] || a.nombre.localeCompare(b.nombre, "es"));
