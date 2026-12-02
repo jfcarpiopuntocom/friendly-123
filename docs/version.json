@@ -1,10 +1,10 @@
 {
-  "version": "v0.9.55",
+  "version": "v0.9.56",
   "fecha": "2026-12-02",
-  "changelog": "v0.9.55: aplica una sola vez el abono de una comisión cuando la misma persona figura en dos roles.",
+  "changelog": "v0.9.56: identifica los recibos por verificar en Comisiones y abre la venta exacta si se puede corregir.",
   "requerida": false,
-  "shell": "f123-shell-v955",
+  "shell": "f123-shell-v956",
   "apagar": [],
-  "releaseName": "v0.9.55",
-  "cacheGeneration": "golden493"
+  "releaseName": "v0.9.56",
+  "cacheGeneration": "golden494"
 }

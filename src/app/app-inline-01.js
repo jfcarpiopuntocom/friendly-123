@@ -5665,6 +5665,7 @@ async function confirmarVentaConInfo(id, esTicket){
 async function cargarVentasSold(){
   const cont = document.getElementById("ventasSoldLista");
   if (!cont) return;
+  cont._ocEditarVenta = null;
   const audit = document.getElementById("ventasSoldAudit");
   if (audit) audit.innerHTML = ""; // A failed reload must not leave yesterday's totals visible.
   cont.innerHTML = '<p style="color:var(--ink-soft);font-size:14px;">Loading…</p>';
@@ -5691,16 +5692,21 @@ async function cargarVentasSold(){
   const _opcionesAudit = {
     lang: window.OCI18n && window.OCI18n.getLang(),
     onFilter: (ids, activo) => { _filtroVS.ids = activo ? new Set(ids) : null; _aplicarFiltroVS(); },
-    onEdit: (id) => {
+    onEdit: (id, fromLink) => {
       const _buscarFila = () => Array.prototype.find.call(cont.querySelectorAll('.oc-vs-row'), (r) => String(r.getAttribute('data-id')) === String(id));
       let row = _buscarFila();
       if (!row && _montarVS) { _montarVS(new Set([String(id)])); row = _buscarFila(); } // C239
-      if (!row) return;
+      if (!row) return false;
       row.style.display = '';
       const editor = row.querySelector('.oc-vs-editor');
       _llenarClientesVS(row, id); // C237
-      if (editor) editor.style.display = 'block';
+      const edit = row.querySelector('.oc-vs-edit');
+      if (edit && editor) editor.style.display = 'block';
+      const focus = edit && editor ? editor.querySelector('input:not(:disabled),select:not(:disabled)') : null;
+      if (focus) focus.focus({preventScroll:true});
+      if (!edit && fromLink) void ocAlert(_tx('You can view this sale here. Your current access does not allow editing.', 'Puedes consultar esta venta aquí. Tu acceso actual no permite editarla.'));
       try { row.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (_) { row.scrollIntoView(); }
+      return true;
     }
   };
   if (window.OCSalesAuditUI) window.OCSalesAuditUI.mount(document.getElementById("ventasSoldAudit"), rows, _opcionesAudit);
@@ -5781,8 +5787,8 @@ async function cargarVentasSold(){
       </div>
       <div class="oc-vs-editor" style="display:none;margin-top:10px;padding-top:10px;border-top:1px solid var(--linea,#D7E0E8);">
         <div style="display:flex;gap:10px;flex-wrap:wrap;">
-          <label style="font-size:13px;flex:1;min-width:90px;">${_tx("Quantity","Cantidad")}<br><input class="vs-cant" type="number" min="1" step="1" value="${v.cantidad}" ${bloqueada ? "disabled" : ""} style="width:100%;padding:6px;border:2px solid var(--azul-medio);border-radius:4px;"></label>
-          <label style="font-size:13px;flex:1;min-width:110px;">${_tx("Unit price ($)","Precio unitario ($)")}<br><input class="vs-precio" type="number" min="0" step="any" value="${Number(v.precioUnit) || 0}" ${bloqueada ? "disabled" : ""} title="Correct the amount if it was entered wrong" style="width:100%;padding:6px;border:2px solid var(--azul-medio);border-radius:4px;"></label>
+          <label style="font-size:13px;flex:1;min-width:90px;">${_tx("Quantity","Cantidad")}<br><input class="vs-cant" type="number" min="1" step="1" value="${escHtml(v.cantidad ?? "")}" ${bloqueada ? "disabled" : ""} style="width:100%;padding:6px;border:2px solid var(--azul-medio);border-radius:4px;"></label>
+          <label style="font-size:13px;flex:1;min-width:110px;">${_tx("Unit price ($)","Precio unitario ($)")}<br><input class="vs-precio" type="number" min="0" step="any" value="${escHtml(v.precioUnit ?? "")}" ${bloqueada ? "disabled" : ""} title="Correct the amount if it was entered wrong" style="width:100%;padding:6px;border:2px solid var(--azul-medio);border-radius:4px;"></label>
           <label style="font-size:13px;flex:1 1 100%;min-width:120px;">${_tx("Customer","Cliente")}<br>
             <select class="vs-cliente" ${bloqueada && !v.clienteId && v.formaPago !== 'fiado' ? 'data-first-debtor="true"' : ''} ${(bloqueada || v.formaPago === "fiado") ? "disabled" : ""} style="width:100%;padding:6px;border:2px solid var(--azul-medio);border-radius:4px;">${_opcionCliInicial(v)}</select></label>
           <label style="font-size:13px;flex:1;min-width:120px;">${_tx("Payment method","Forma de pago")}<br>
@@ -5857,6 +5863,11 @@ async function cargarVentasSold(){
       };
       // v489: send the customer only when it changed, so an untouched editor
       // never trips the backend's receipt/settlement guards.
+      if (!row.querySelector(".vs-precio").disabled && (!payload.cantidad || !payload.precioUnit)) {
+        msg.style.color = "var(--rojo-ink,#a3392a)";
+        msg.textContent = _tx("Enter the quantity and price from the original receipt.", "Ingresa la cantidad y el precio del recibo original.");
+        return;
+      }
       const _ventaVS = rows.find(v => v.id === id) || {};
       const _selCli = row.querySelector(".vs-cliente");
       const _cliElegido = _selCli ? _selCli.value : (_ventaVS.clienteId || "");
@@ -5926,6 +5937,7 @@ async function cargarVentasSold(){
     if (wrap) wrap.insertAdjacentHTML("beforebegin", html); else cont.insertAdjacentHTML("beforeend", html);
     cont.querySelectorAll(".oc-vs-row").forEach(_wireSoldRow);
   };
+  cont._ocEditarVenta = _opcionesAudit.onEdit;
   const btnMoreVS = cont.querySelector("#oc-vs-show-more");
   if (btnMoreVS) {
     btnMoreVS.addEventListener("click", () => {
@@ -7614,9 +7626,7 @@ function resumenComisionesGlobalHtml(sales){
     producto:es?"Por producto":"By product",percha:es?"Por percha / evento":"By rack / event",
     cliente:es?"Por cliente":"By customer",comisionista:es?"Por comisionista":"By associate",
     mes:es?"Por período":"By period"};
-  const warnings=(totals.conflicts||totals.splitConflicts||totals.customerConflicts||totals.associateConflicts)
-    ?'<p role="alert" style="font-size:14px;color:var(--rojo-ink,#a3392a);margin:8px 0;">'
-      +(es?"Hay recibos o repartos por verificar.":"Some receipts or allocations need review.")+'</p>':"";
+  const warnings=window.OCCommissionHistory.reviewHtml(view,["dueno","admin"].includes(window.OCAuth?.rolActual?.()));
   const rich10=typeof flechaComisionHtml==="function";
   const metaByGroup=new Map(),saleById=new Map(),rankByPerson=new Map();
   if(rich10&&Array.isArray(sales)){
@@ -9130,7 +9140,7 @@ async function procesarDeepLinkEditar() {
   // El enlace de producto conserva su alcance mientras el teclado espera login.
   // oc-login reintenta; consumirlo antes dejaría al admin sin la ficha elegida.
   var _sinSesionCom = tipo === "comisiones" && (!window.OCAuth || !window.OCAuth.rolActual());
-  if ((tipo === "comisionproducto" || window.parent !== window) && (!window.OCAuth || !window.OCAuth.rolActual())) return;
+  if ((tipo === "venta" || tipo === "comisionproducto" || window.parent !== window) && (!window.OCAuth || !window.OCAuth.rolActual())) return;
   var _mesEditarM = _hashEditar.match(/[&?]mes=(\d{4}-(?:0[1-9]|1[0-2]))(?:&|$)/i);
   var _mesEditar = _mesEditarM ? _mesEditarM[1] : "";
   if (!_sinSesionCom) {
@@ -9148,28 +9158,11 @@ async function procesarDeepLinkEditar() {
       // las filas ya están y el bucle las encuentra.
       if (det && !det.open) det.open = true;
       for (var i = 0; i < 40; i++) {
-        var row = document.querySelector('.oc-vs-row[data-id="' + sel + '"]');
-        if (row) {
-          var ed = row.querySelector('.oc-vs-edit');
-          var editor = row.querySelector('.oc-vs-editor');
-          if (ed && editor && editor.style.display !== "block") ed.click(); // abre el editor inline (precio, cantidad…)
-          row.scrollIntoView({ behavior: "smooth", block: "center" });
-          row.style.outline = "3px solid var(--sim-amarillo,#E8A020)";
-          setTimeout(function () { try { row.style.outline = ""; } catch (_) {} }, 4000);
-          /* #12 (fix 2026-09-11): si la venta está liquidada no hay lápiz (.oc-vs-edit
-             ausente): antes solo se resaltaba sin decir por qué. Ahora se avisa. */
-          if (!ed) {
-            var _msg = document.createElement("div");
-            _msg.setAttribute("role", "alert");
-            _msg.style.cssText = "position:fixed;bottom:24px;left:50%;transform:translateX(-50%);z-index:9999;background:#0F1923;color:#fff;-webkit-text-fill-color:#fff;padding:12px 20px;border-radius:10px;font-size:14px;font-weight:700;box-shadow:0 4px 16px rgba(0,0,0,.35);max-width:90vw;text-align:center;";
-            _msg.textContent = "Esta venta ya está liquidada (bloqueada). Para corregirla, reabre su período de comisión.";
-            document.body.appendChild(_msg);
-            setTimeout(function () { try { document.body.removeChild(_msg); } catch (_) {} }, 6000);
-          }
-          break;
-        }
+        var sold = document.getElementById("ventasSoldLista");
+        if (sold && sold._ocEditarVenta && sold._ocEditarVenta(id, true)) return;
         await new Promise(function (r) { setTimeout(r, 200); });
       }
+      await ocAlert(document.documentElement.lang === 'es' ? 'No se encontró el recibo en las ventas disponibles.' : 'The receipt was not found in the available sales.');
     }, 500);
   } else if (tipo === "comisionpercha") {
     /* #2 (JFC 2026-09-11): editar la comisión de una percha desde el dashboard.
