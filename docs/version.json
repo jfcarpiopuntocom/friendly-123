@@ -1,10 +1,10 @@
 {
-  "version": "v0.9.61",
+  "version": "v0.9.62",
   "fecha": "2026-12-02",
-  "changelog": "v0.9.61: el inventario inactivo se recalcula siempre tras anular o corregir una venta (incluyendo anulaciones recibidas por sincronización) sin quedar pegado en estado verde.",
+  "changelog": "v0.9.62: la deduplicación del historial de fotos de perchas usa Set en tiempo lineal conservando el mismo orden exacto y el aislamiento de claves heredadas.",
   "requerida": false,
-  "shell": "f123-shell-v961",
+  "shell": "f123-shell-v962",
   "apagar": [],
-  "releaseName": "v0.9.61",
-  "cacheGeneration": "golden499"
+  "releaseName": "v0.9.62",
+  "cacheGeneration": "golden500"
 }
