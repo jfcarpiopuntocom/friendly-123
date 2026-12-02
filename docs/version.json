@@ -1,10 +1,10 @@
 {
-  "version": "v0.9.49",
+  "version": "v0.9.50",
   "fecha": "2026-12-01",
-  "changelog": "v0.9.49: el acceso al Dashboard desde el PIN responde al clic en PC.",
+  "changelog": "v0.9.50: los informes por percha y evento consultan menos historial y conservan sus cifras.",
   "requerida": false,
-  "shell": "f123-shell-v949",
+  "shell": "f123-shell-v950",
   "apagar": [],
-  "releaseName": "v0.9.49",
-  "cacheGeneration": "golden487"
+  "releaseName": "v0.9.50",
+  "cacheGeneration": "golden488"
 }
