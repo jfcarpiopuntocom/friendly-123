@@ -1,10 +1,10 @@
 {
-  "version": "v0.9.50",
+  "version": "v0.9.51",
   "fecha": "2026-12-01",
-  "changelog": "v0.9.50: los informes por percha y evento consultan menos historial y conservan sus cifras.",
+  "changelog": "v0.9.51: la verificación de la cadena de hechos acota los hashes simultáneos en ventanas de 64.",
   "requerida": false,
-  "shell": "f123-shell-v950",
+  "shell": "f123-shell-v951",
   "apagar": [],
-  "releaseName": "v0.9.50",
-  "cacheGeneration": "golden488"
+  "releaseName": "v0.9.51",
+  "cacheGeneration": "golden489"
 }
