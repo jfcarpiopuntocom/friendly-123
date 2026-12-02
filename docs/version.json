@@ -1,10 +1,10 @@
 {
-  "version": "v0.9.60",
+  "version": "v0.9.61",
   "fecha": "2026-12-02",
-  "changelog": "v0.9.60: los reportes financieros por percha y evento indexan gastos y ajustes históricos por alcance sin repetir recorridos completos y conservan el fallback legacy.",
+  "changelog": "v0.9.61: el inventario inactivo se recalcula siempre tras anular o corregir una venta (incluyendo anulaciones recibidas por sincronización) sin quedar pegado en estado verde.",
   "requerida": false,
-  "shell": "f123-shell-v960",
+  "shell": "f123-shell-v961",
   "apagar": [],
-  "releaseName": "v0.9.60",
-  "cacheGeneration": "golden498"
+  "releaseName": "v0.9.61",
+  "cacheGeneration": "golden499"
 }
