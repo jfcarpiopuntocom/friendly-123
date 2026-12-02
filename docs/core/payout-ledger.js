@@ -220,14 +220,39 @@
       return until > asOfMs ? new Date(until).toISOString() : null;
     };
 
+    function allocateByKey(list) {
+      const counts = new Map();
+      list.forEach((o) => {
+        const k = key(o.kind, o.sourceId, o.payeeId);
+        counts.set(k, (counts.get(k) || 0) + 1);
+      });
+      const remaining = new Map(), seen = new Map();
+      return list.map((o) => {
+        const k = key(o.kind, o.sourceId, o.payeeId);
+        const idx = (seen.get(k) || 0) + 1;
+        seen.set(k, idx);
+        const total = Math.abs(o.amountCents);
+        const legacy = o.legacyPaid && !hasLedgerFact(evidence, o) ? total : 0;
+        if (!remaining.has(k)) remaining.set(k, applied.get(k) || 0);
+        const avail = remaining.get(k);
+        let byPayout;
+        if (idx === counts.get(k)) {
+          byPayout = avail;
+          remaining.set(k, 0);
+        } else {
+          const cap = o.amountCents < 0 ? Math.max(0, total - legacy) : total;
+          byPayout = Math.min(cap, avail);
+          remaining.set(k, avail - byPayout);
+        }
+        return { o, total, legacy, byPayout };
+      });
+    }
+
     sales.forEach((v) => {
       if (!v || !v.split || v.anulada) return;
       if (month && monthOf(v.fecha) !== month) return;
       if (locationId && String(v.ubicacionId) !== locationId) return;
-      obligationsForSale(v, locMap.get(String(v.ubicacionId))).forEach((o) => {
-        const total = Math.abs(o.amountCents);
-        const legacy = o.legacyPaid && !hasLedgerFact(evidence, o) ? total : 0;
-        const byPayout = applied.get(key(o.kind, o.sourceId, o.payeeId)) || 0;
+      allocateByKey(obligationsForSale(v, locMap.get(String(v.ubicacionId)))).forEach(({ o, total, legacy, byPayout }) => {
         const paidCents = legacy + byPayout;
         const overpaidCents = Math.max(0, paidCents - total);
         const dueCents = total - paidCents;
@@ -267,10 +292,10 @@
       const s = a && a.tipo === "devolucion" ? saleMap.get(String(a.ventaId || "")) : null;
       return !!(s && s.anulada && s.split);
     };
-    const consumedReturn = (o) => {
+    const consumedReturn = (o, byPayout) => {
       const abs = Math.abs(o.amountCents);
       const legacy = o.legacyPaid && !hasLedgerFact(evidence, o) ? abs : 0;
-      return o.amountCents < 0 ? Math.min(abs, legacy + (applied.get(key(o.kind, o.sourceId, o.payeeId)) || 0)) : 0;
+      return o.amountCents < 0 ? Math.min(abs, legacy + byPayout) : 0;
     };
     // Lo ya consumido por devoluciones de una venta, por persona. Sin filtro de mes: es un hecho
     // de por vida (como `applied`). El id determinista aj-dev-<venta> cubre devoluciones de otro
@@ -296,9 +321,9 @@
         porVenta = { totals: new Map(), seen: new Set() };
         (returnsBySale.get(String(v.id)) || []).forEach((a) => {
           porVenta.seen.add(String(a.id));
-          obligationsForAdjustment(a, v, locMap.get(String(a.ubicacionId))).forEach((o) => {
+          allocateByKey(obligationsForAdjustment(a, v, locMap.get(String(a.ubicacionId)))).forEach(({ o, byPayout }) => {
             const p = String(o.payeeId || "");
-            porVenta.totals.set(p, (porVenta.totals.get(p) || 0) + consumedReturn(o));
+            porVenta.totals.set(p, (porVenta.totals.get(p) || 0) + consumedReturn(o, byPayout));
           });
         });
         consumedBySale.set(v, porVenta);
@@ -314,9 +339,16 @@
       const fVoid = v.anuladaEn || v.canceladaExPostEn || v.fecha;
       if (month && monthOf(fVoid) > month) return;
       if (locationId && String(v.ubicacionId) !== locationId) return;
+      const byPayee = new Map();
       obligationsForSale(Object.assign({}, v, { anulada: false }), locMap.get(String(v.ubicacionId))).forEach((s) => {
         if (s.amountCents <= 0) return;
+        const pk = key("sale", s.sourceId, s.payeeId);
         const legacy = s.legacyPaid && !hasLedgerFact(evidence, s) ? s.amountCents : 0;
+        const cur = byPayee.get(pk);
+        if (cur) cur.legacy += legacy;
+        else byPayee.set(pk, { s, legacy });
+      });
+      byPayee.forEach(({ s, legacy }) => {
         const paidGross = legacy + (applied.get(key("sale", s.sourceId, s.payeeId)) || 0);
         // v598: lo que una devolucion ya recupero no se vuelve a descontar aqui.
         const paidSale = Math.max(0, paidGross - consumedReturnsFor(v, s.payeeId));
@@ -336,19 +368,17 @@
       if (returnOfVoided(a)) {
         // v598: devolucion de una venta anulada: queda SOLO lo que un pago ya consumio, como
         // hecho saldado (nada pendiente). El resto lo cubre la fila void de arriba.
-        obligationsForAdjustment(a, sale, locMap.get(String(a.ubicacionId))).forEach((o) => {
-          const c = consumedReturn(o);
+        allocateByKey(obligationsForAdjustment(a, sale, locMap.get(String(a.ubicacionId)))).forEach(({ o, byPayout }) => {
+          const c = consumedReturn(o, byPayout);
           if (c > 0) out.push({ ...o, amountCents: -c, paidCents: c, overpaidCents: 0, dueCents: 0, signedAmountCents: -c });
         });
         return;
       }
-      obligationsForAdjustment(a, sale, locMap.get(String(a.ubicacionId))).forEach((o) => {
-        if (creditOnly.has(String(a.id)) && o.amountCents >= 0) return;
+      const eligible = obligationsForAdjustment(a, sale, locMap.get(String(a.ubicacionId)))
+        .filter((o) => !(creditOnly.has(String(a.id)) && o.amountCents >= 0));
+      allocateByKey(eligible).forEach(({ o, total: abs, legacy, byPayout }) => {
         /* Negative adjustments reduce the next amount due; they are not themselves
            a cash payout. They remain pending until a payout consumes the net balance. */
-        const abs = Math.abs(o.amountCents);
-        const legacy = o.legacyPaid && !hasLedgerFact(evidence, o) ? abs : 0;
-        const byPayout = applied.get(key(o.kind, o.sourceId, o.payeeId)) || 0;
         const paidCents = o.amountCents < 0 ? Math.min(abs, legacy + byPayout) : legacy + byPayout;
         const remainder = abs - paidCents;
         // A retroactive/return adjustment follows the original sale's direction.

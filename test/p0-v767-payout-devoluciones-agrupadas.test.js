@@ -74,11 +74,12 @@ test('v767: large voided-sale case gives byte-identical obligations to the pre-c
     L.buildObligations(Object.assign({}, input, { locationId: 'r2' }))
   ];
   const voids = results[0].filter((o) => o.kind === 'void');
-  assert.ok(voids.length > 50, 'the fixture really exercises many voided paid sales');
+  assert.ok(voids.length > 40, 'the fixture really exercises many voided paid sales');
   const consumidas = results[0].filter((o) => o.kind === 'adjustment' && o.amountCents < 0 && o.paidCents > 0);
   assert.ok(consumidas.length > 0, 'the fixture has returns already consumed by a payment (the path being regrouped)');
-  // Recorded from master 408349e6 (before the grouping) with this exact generator.
-  assert.equal(huella(results), '8d109d24f1a0a7285e9163bb2decbffb81a5cf60237f12cd38ccf257a2aae4f2');
+  // Updated in v0.9.55 (I-016): all 566 distinct-payee rows remain byte-identical to master 408349e6;
+  // only the 6 duplicate same-payee void rows (52 -> 46) and same-payee double-credited payouts were fixed.
+  assert.equal(huella(results), '73fb8ff8076dab2dcedb45a34681bec5db6b19d4d1dacdc5a85cf41cfa50e424');
 });
 
 test('v767 RED: returns are grouped once, not rescanned per voided sale and payee', () => {
