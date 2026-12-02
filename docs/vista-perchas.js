@@ -405,17 +405,23 @@
   }
 
   async function historialFotosCheckpointsExacto() {
-    if (!_historialFotosCheckpointsPromise) {
-      _historialFotosCheckpointsPromise = (async () => {
-        const out = {};
-        let lista = [];
-        let origen, legado = [];
+    const contexto = () => {
+      try {
+        const notebookId = window.OCTienda && window.OCTienda.cuadernoId && String(window.OCTienda.cuadernoId() || '').trim();
+        if (notebookId) return [localStorage.getItem('f123_tienda_activa') || '', notebookId];
+      } catch (_) {}
+      return null;
+    };
+    const identidad = contexto();
+    if (!identidad) { _historialFotosCheckpointsPromise = null; return {}; }
+    const key = JSON.stringify(identidad);
+    if (!_historialFotosCheckpointsPromise || _historialFotosCheckpointsPromise.key !== key) {
+      const promise = (async () => {
+        const out = Object.create(null);
+        let lista = [], legado = [];
+        const origen = { namespace: identidad[0], notebookId: identidad[1] };
         try {
-          // v597: identidad = [namespace, notebookId(instanceId)]; misma clave que cajaClave() en avanzado-extra.js.
-          const notebookId = window.OCTienda && window.OCTienda.cuadernoId && String(window.OCTienda.cuadernoId() || '').trim();
-          if (!notebookId) return out;
-          origen = { namespace: localStorage.getItem('f123_tienda_activa') || '', notebookId };
-          const clave = 'f123_caja_snapshots::' + encodeURIComponent(JSON.stringify([origen.namespace, origen.notebookId]));
+          const clave = 'f123_caja_snapshots::' + encodeURIComponent(key);
           lista = JSON.parse(localStorage.getItem(clave) || '[]');
         } catch (_) { lista = []; }
         // G08 v597: la clave global antigua puede traer fotos de perchas de puntos viejos. Se leen, pero
@@ -460,8 +466,13 @@
         }
         return out;
       })();
+      _historialFotosCheckpointsPromise = { key, promise };
     }
-    try { return await _historialFotosCheckpointsPromise; } catch (_) { return {}; }
+    const entry = _historialFotosCheckpointsPromise;
+    try {
+      const result = await entry.promise;
+      return entry === _historialFotosCheckpointsPromise && JSON.stringify(contexto()) === key ? result : {};
+    } catch (_) { return {}; }
   }
 
   function photoVaultDiagnosticoHabilitado() {
@@ -606,7 +617,7 @@
             const k = String(id), out = [];
             /* Prioridad: Yjs actual/historico; despues checkpoints locales
                validos, todos ligados al MISMO shelf id. Nunca escanear productos. */
-            (hist[k] || []).slice().reverse().concat(histCheckpoints[k] || []).forEach((h) => {
+            ((Object.prototype.hasOwnProperty.call(hist, k) && hist[k]) || []).slice().reverse().concat((Object.prototype.hasOwnProperty.call(histCheckpoints, k) && histCheckpoints[k]) || []).forEach((h) => {
               h = String(h || ''); if (h && out.indexOf(h) < 0) out.push(h);
             });
             return out;
