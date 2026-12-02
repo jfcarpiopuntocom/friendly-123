@@ -3806,6 +3806,26 @@ function _comisionBarraHtml(escalas){
     ${escalas.map(e => `<div style="flex:1;text-align:center;">≤${e.hasta}%</div>`).join('')}
   </div>`;
 }
+function _comisionTramosHtml(escalas, pad){
+  return `${pad}<div style="margin-top:14px;font-size:14px;font-weight:700;">${window.t("comm.ed.tiers")}</div>
+${pad}<div id="oc-com-barra">${_comisionBarraHtml(escalas)}</div>
+${pad}<div id="oc-com-filas">${escalas.map((e, i) => _comisionFilaHtml(e.hasta, e.comision, i)).join('')}</div>
+${pad}<button type="button" id="oc-com-agregar" style="margin-top:10px;font-size:14px;padding:6px 12px;">${window.t("comm.ed.addTier")}</button>`;
+}
+function _comisionFooterHtml(){
+  return `      <div id="oc-com-msg" style="font-size:14px;margin-top:10px;font-weight:700;"></div>
+      <div class="acciones-rapidas" style="margin-top:12px;">
+        <button class="vender" id="oc-com-guardar">${window.t("comm.ed.save")}</button>
+        <button type="button" onclick="cerrarEditorComision()">${window.t("comm.ed.cancel")}</button>
+      </div>`;
+}
+function _comisionAtarAgregar(caja, contador){
+  const agregarFila = () => {
+    caja.querySelector('#oc-com-filas').insertAdjacentHTML('beforeend', _comisionFilaHtml(100, 0, contador++));
+    _atarFilasComision(caja);
+  };
+  document.getElementById('oc-com-agregar').addEventListener('click', agregarFila);
+}
 function _comisionLeerFilas(caja){
   return [...caja.querySelectorAll('.oc-com-fila')].map(f => ({
     hasta: Number(f.querySelector('.oc-com-hasta').value) || 0,
@@ -3872,24 +3892,12 @@ async function abrirEditorComision(id, u){
             <p style="font-size:13px;color:var(--ink);margin:4px 0 0;">${es ? "El precio de lista no cambia: la rebaja se aplica al vender y cada venta guarda su precio. Today avisa 3 días antes." : "The list price never changes: the markdown applies at the sale and each sale keeps its price. Today warns 3 days before."}</p>`;
         })()}
         <div id="oc-com-modalidad" style="margin-top:12px;padding:10px;border-radius:6px;background:var(--paper-deep,#E2E8ED);font-size:14px;"></div>
-        <div style="margin-top:14px;font-size:14px;font-weight:700;">${window.t("comm.ed.tiers")}</div>
-        <div id="oc-com-barra">${_comisionBarraHtml(escalas)}</div>
-        <div id="oc-com-filas">${escalas.map((e, i) => _comisionFilaHtml(e.hasta, e.comision, i)).join('')}</div>
-        <button type="button" id="oc-com-agregar" style="margin-top:10px;font-size:14px;padding:6px 12px;">${window.t("comm.ed.addTier")}</button>
+${_comisionTramosHtml(escalas, '        ')}
       </div>
-      <div id="oc-com-msg" style="font-size:14px;margin-top:10px;font-weight:700;"></div>
-      <div class="acciones-rapidas" style="margin-top:12px;">
-        <button class="vender" id="oc-com-guardar">${window.t("comm.ed.save")}</button>
-        <button type="button" onclick="cerrarEditorComision()">${window.t("comm.ed.cancel")}</button>
-      </div>
+${_comisionFooterHtml()}
     </div>`;
   overlay.style.display = 'flex';
-  let contador = escalas.length;
-  const agregarFila = () => {
-    caja.querySelector('#oc-com-filas').insertAdjacentHTML('beforeend', _comisionFilaHtml(100, 0, contador++));
-    _atarFilasComision(caja);
-  };
-  document.getElementById('oc-com-agregar').addEventListener('click', agregarFila);
+  _comisionAtarAgregar(caja, escalas.length);
   (function () {
     const inAso = document.getElementById('oc-com-base');
     const inCasa = document.getElementById('oc-com-casa');
@@ -6587,23 +6595,11 @@ async function abrirEditorComisionista(id, pr){
       </div>
       <label style="display:block;margin-top:10px;font-size:14px;">${window.t("comm.g.address")}<br><input id="oc-com-direccion" type="text" value="${escHtml(pr.direccion||'')}" ${inp}></label>
       <label style="display:block;margin-top:10px;font-size:14px;">${window.t("comm.g.notesLabel")}<br><textarea id="oc-com-notas" style="width:100%;padding:8px;margin-top:4px;border:2px solid var(--azul-medio);border-radius:4px;min-height:50px;font-family:inherit;">${escHtml(pr.notas||'')}</textarea></label>
-      <div style="margin-top:14px;font-size:14px;font-weight:700;">${window.t("comm.ed.tiers")}</div>
-      <div id="oc-com-barra">${_comisionBarraHtml(escalas)}</div>
-      <div id="oc-com-filas">${escalas.map((e, i) => _comisionFilaHtml(e.hasta, e.comision, i)).join('')}</div>
-      <button type="button" id="oc-com-agregar" style="margin-top:10px;font-size:14px;padding:6px 12px;">${window.t("comm.ed.addTier")}</button>
-      <div id="oc-com-msg" style="font-size:14px;margin-top:10px;font-weight:700;"></div>
-      <div class="acciones-rapidas" style="margin-top:12px;">
-        <button class="vender" id="oc-com-guardar">${window.t("comm.ed.save")}</button>
-        <button type="button" onclick="cerrarEditorComision()">${window.t("comm.ed.cancel")}</button>
-      </div>
+${_comisionTramosHtml(escalas, '      ')}
+${_comisionFooterHtml()}
     </div>`;
   overlay.style.display = 'flex';
-  let contador = escalas.length;
-  const agregarFila = () => {
-    caja.querySelector('#oc-com-filas').insertAdjacentHTML('beforeend', _comisionFilaHtml(100, 0, contador++));
-    _atarFilasComision(caja);
-  };
-  document.getElementById('oc-com-agregar').addEventListener('click', agregarFila);
+  _comisionAtarAgregar(caja, escalas.length);
   document.getElementById('oc-com-guardar').addEventListener('click', async () => {
     const msg = document.getElementById('oc-com-msg');
     const filas = _comisionLeerFilas(caja);
