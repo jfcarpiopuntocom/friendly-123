@@ -210,7 +210,7 @@
     });
     return {
       allDates: true,
-      receiptConflicts: view.totals.conflicts,
+      reviewHtml: H.reviewHtml(view, ["dueno","admin"].includes(root.OCAuth?.rolActual?.())),
       people: Array.from(byPerson.values()).sort(function (a, b) { return a.name.localeCompare(b.name) || a.id.localeCompare(b.id); }),
       unverified: []
     };
@@ -238,9 +238,7 @@
       html += '<p style="font-size:13px;color:var(--ink-soft,#334E68);margin:0 0 10px;">' +
         esc(tx('Comisiones devengadas seg\u00fan los filtros activos. Para registrar pagos, elige un mes en Per\u00edodo.','Earned commissions matching active filters. Select a month in Period to record payments.')) + '</p>';
     }
-    if (state.grouped.receiptConflicts) {
-      html += '<p role="alert">' + esc(tx('Hay recibos con importes por verificar.', 'Some receipts have amounts that need review.')) + '</p>';
-    }
+    html += state.grouped.reviewHtml || '';
     function earnedMoney(value) {
       return state.grouped.allDates && value === null ? tx('Por verificar','Needs review') : money(value);
     }

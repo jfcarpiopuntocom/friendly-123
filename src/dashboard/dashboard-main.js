@@ -1304,7 +1304,7 @@
     var filtrosHtml=canRead?cmFiltrosBoxHtml(es):"";
     var report=canRead&&window.OCCommissionHistory
       ? window.OCCommissionHistory.render({sales:datos.ventas||[],from:cmDesde,to:cmHasta,group:cmGrupo,filtros:cmFiltros,
-          lang:es?"es":"en",zone:zonaNegocioDashboard()})
+          lang:es?"es":"en",zone:zonaNegocioDashboard(),canEdit:autorizado})
       : '<div class="cm-card" role="status">'+(es?"Ventas pendientes de sincronizar. No se muestra un cero incompleto.":"Sales awaiting synchronization; incomplete records never become zero.")+'</div>';
     // C243 (JFC 23 nov 2026, eligio «Pagar tambien en todas las fechas»): what is still owed this month stays visible
     // in All dates too (same cmSaldosPeriodo as the month view; payments are recorded in the current month).
@@ -1389,7 +1389,7 @@
       var extra = "";
       if(moneyReview){
         var reviewRows=liqs.filter(function(x){return x.needsReview && (l===x || g.ubicacionIds && g.ubicacionIds[x.ubicacionId]);});
-        extra += reviewRows.map(function(x){return '<div data-dashboard-money-review style="color:#19354B;border:2px solid #B0183E;border-radius:8px;padding:10px;margin:8px 0;font-size:15px;"><strong>' + (localStorage.getItem('f123_lang')==='es' ? 'Revisar pagos' : 'Review payments') + '</strong>' + (x.overpaid ? '<div>' + (localStorage.getItem('f123_lang')==='es' ? 'Pagado de más: ' : 'Overpaid: ') + money(x.overpaid) + '</div><div>' + (localStorage.getItem('f123_lang')==='es' ? 'Pagado registrado: ' : 'Recorded paid: ') + money(x.payoutBalances ? x.payoutBalances.reduce(function(n,p){return n+(Number(p.paid) || 0);},0) : x.paid) + '</div>' : '') + (x.paymentConflicts || []).map(function(c){return '<div>' + (localStorage.getItem('f123_lang')==='es' ? 'Comprobantes en conflicto: ' : 'Conflicting receipts: ') + c.records.map(function(p){return money(p.amountCents/100);}).join(' / ') + '</div>';}).join('') + '</div>';}).join('');
+        extra += reviewRows.map(function(x){return '<div data-dashboard-money-review style="color:#19354B;border:2px solid #B0183E;border-radius:8px;padding:10px;margin:8px 0;font-size:15px;"><strong>' + (localStorage.getItem('f123_lang')==='es' ? 'Revisar pagos' : 'Review payments') + '</strong>' + (x.overpaid ? '<div>' + (localStorage.getItem('f123_lang')==='es' ? 'Pagado de más: ' : 'Overpaid: ') + money(x.overpaid) + '</div><div>' + (localStorage.getItem('f123_lang')==='es' ? 'Pagado registrado: ' : 'Recorded paid: ') + money(x.payoutBalances ? x.payoutBalances.reduce(function(n,p){return n+(Number(p.paid) || 0);},0) : x.paid) + '</div>' : '') + (x.paymentConflicts || []).map(function(c){return '<div>' + (localStorage.getItem('f123_lang')==='es' ? 'Comprobantes en conflicto: ' : 'Conflicting receipts: ') + c.records.map(function(p){return [money(p.amountCents/100),esc(p.paidAt || p.createdAt || ''),esc(p.reference || p.opId || p.id || '')].filter(Boolean).join(' · ');}).join(' / ') + '</div>';}).join('') + '</div>';}).join('');
       }
       if (l) {
         if (l.metaMensual) extra += '<div class="cm-sub">Target ' + money(l.metaMensual) + " · " + (l.cumplimientoMeta != null ? l.cumplimientoMeta + "% met" : "") + (l.tieneEscalas ? " · goal-based tiers" : "") + "</div>";
