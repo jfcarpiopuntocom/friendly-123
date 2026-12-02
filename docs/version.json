@@ -1,10 +1,10 @@
 {
-  "version": "v0.9.57",
+  "version": "v0.9.58",
   "fecha": "2026-12-02",
-  "changelog": "v0.9.57: la caché de respaldos de fotos de perchas se aísla por cuaderno y tienda, descarta respuestas tardías y bloquea claves heredadas de Object.prototype.",
+  "changelog": "v0.9.58: la caché de historial Yjs de fotos de perchas se aísla por cuaderno/licencia/tienda, descarta respuestas tardías y pinta fotos con índice DOM O(N) sin cambiar la interfaz.",
   "requerida": false,
-  "shell": "f123-shell-v957",
+  "shell": "f123-shell-v958",
   "apagar": [],
-  "releaseName": "v0.9.57",
-  "cacheGeneration": "golden495"
+  "releaseName": "v0.9.58",
+  "cacheGeneration": "golden496"
 }
