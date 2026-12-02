@@ -1,10 +1,10 @@
 {
-  "version": "v0.9.62",
+  "version": "v0.9.63",
   "fecha": "2026-12-02",
-  "changelog": "v0.9.62: la deduplicación del historial de fotos de perchas usa Set en tiempo lineal conservando el mismo orden exacto y el aislamiento de claves heredadas.",
+  "changelog": "v0.9.63: los editores de tramos de comisión por percha y por persona comparten los mismos helpers internos conservando la interfaz exacta sin cambios visuales.",
   "requerida": false,
-  "shell": "f123-shell-v962",
+  "shell": "f123-shell-v963",
   "apagar": [],
-  "releaseName": "v0.9.62",
-  "cacheGeneration": "golden500"
+  "releaseName": "v0.9.63",
+  "cacheGeneration": "golden501"
 }
