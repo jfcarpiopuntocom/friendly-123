@@ -1,10 +1,10 @@
 {
-  "version": "v0.9.51",
+  "version": "v0.9.52",
   "fecha": "2026-12-01",
-  "changelog": "v0.9.51: la verificación de la cadena de hechos acota los hashes simultáneos en ventanas de 64.",
+  "changelog": "v0.9.52: las invariantes al arrancar indexan reparaciones de percha y aíslan claves heredadas.",
   "requerida": false,
-  "shell": "f123-shell-v951",
+  "shell": "f123-shell-v952",
   "apagar": [],
-  "releaseName": "v0.9.51",
-  "cacheGeneration": "golden489"
+  "releaseName": "v0.9.52",
+  "cacheGeneration": "golden490"
 }
