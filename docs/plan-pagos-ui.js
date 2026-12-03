@@ -403,6 +403,11 @@
     return a && b && a.opId === b.opId && _pagoSinRecibo(a) === _pagoSinRecibo(b) &&
       (!a.abonoId || !b.abonoId || a.abonoId === b.abonoId);
   }
+  function _pagoAsignacionIncompatible(pago, asignacion) {
+    if (!pago || !asignacion || asignacion.abonoId || pago.opId !== asignacion.paymentOpId) return false;
+    var p = Math.round(Number(pago.monto) * 100), a = Math.round(Number(asignacion.monto) * 100);
+    return Number.isSafeInteger(p) && p > 0 && Number.isSafeInteger(a) && a > 0 && p !== a;
+  }
   async function leerReferenciaDurable(clienteId, tipo, observacion) {
     var legacy = tipo === "payment" ? abonoPendiente(clienteId) : leerAsignacion(clienteId);
     var ctx = await _pagoIDB();
@@ -507,6 +512,8 @@
     _pagoMismaSesion(alcance);
     var key = claveAbono(clienteId), previo = await leerReferenciaDurable(clienteId, "payment", observacion);
     _pagoMismaSesion(alcance);
+    if (opciones && opciones.directResume && (!previo || previo.opId !== opciones.directResume))
+      throw new Error(es ? "La referencia anterior cambió; revisa el historial antes de cobrar." : "The previous reference changed; review history before recording another payment.");
     // A different allocation is still awaiting confirmation for this customer.
     // Direct/unassigned payments must not silently overtake that receipt.
     if (!(opciones && opciones.opId) && await leerReferenciaDurable(clienteId, "allocation"))
@@ -639,12 +646,13 @@
     // A stale/foreign legacy reference and an IDB reference are never merged by guess.
     // Observe the allocation generation at modal open so a simultaneous second tab
     // cannot issue a new payment after another tab finishes payment + allocation.
-    var observacionAsignacion = {};
+    var observacionAsignacion = {}, recuperacionOriginal = null;
     q("pp-ab-ok").disabled = true;
     var referenciasListas = Promise.all([leerReferenciaDurable(clienteId, "payment"),
       leerReferenciaDurable(clienteId, "allocation", observacionAsignacion)]).then(function (refs) {
       if (!referenciaLocalValida) throw new Error("La referencia anterior requiere revisión.");
       anterior = refs[0]; pendienteAsignacion = refs[1];
+      if (anterior) montoEditadoPorOperador = true; // Pending amount is not a chip suggestion.
       // An allocation intent alone is safe to replace only if the mandatory
       // PAYMENT write-ahead reference was never persisted. Once a payment
       // intent exists, its old opId must be reconciled, never changed to $10.
@@ -665,6 +673,17 @@
         q("pp-ab-msg").textContent = es ? "Pago anterior por confirmar; se usará su referencia." :
           "An earlier payment will use its original reference.";
       }
+      if (_pagoAsignacionIncompatible(anterior, pendienteAsignacion)) {
+        var ctxRecuperacion = observacionAsignacion.ctx;
+        var recuperable = ctxRecuperacion && ctxRecuperacion.store &&
+          typeof ctxRecuperacion.store.archiveIncompatibleAllocation === "function" &&
+          !localStorage.getItem(claveAbono(clienteId)) && !localStorage.getItem(claveAsignacion(clienteId));
+        q("pp-ab-msg").textContent = es ? "Los importes de las referencias anteriores no coinciden. Conserva el abono original; no registres otro." :
+          "Earlier reference amounts differ. Preserve the original payment; do not record another.";
+        if (!recuperable) return false; // unscoped legacy data needs review
+        q("pp-ab-change").style.display = "";
+        q("pp-ab-change").textContent = es ? "Recuperar referencia original" : "Recover original reference";
+      }
       q("pp-ab-ok").disabled = false;
       return true;
     }).catch(function (error) {
@@ -679,10 +698,46 @@
     m.addEventListener("click", function (ev) { if (ev.target === m) cerrar(); });
     q("pp-ab-cancel").addEventListener("click", cerrar);
     q("pp-ab-change").addEventListener("click", async function () {
-      var btn = q("pp-ab-change");
-      btn.disabled = true;
+      var btn = q("pp-ab-change"), btnPago = q("pp-ab-ok");
+      if (btn.disabled || btnPago.disabled) return;
+      btn.disabled = true; btnPago.disabled = true;
+      var recargaNecesaria = false;
       try {
         _pagoAutorizarCobro();
+        if (_pagoAsignacionIncompatible(anterior, pendienteAsignacion)) {
+          var contexto = observacionAsignacion.ctx;
+          _pagoMismaSesion(contexto);
+          if (!contexto || !contexto.store || localStorage.getItem(claveAbono(clienteId)) ||
+              localStorage.getItem(claveAsignacion(clienteId)))
+            throw new Error("Unscoped reference requires review; no payment changed.");
+          recargaNecesaria = true;
+          // In a single IDB transaction compare BOTH references and archive only
+          // the incompatible, unconfirmed allocation. The payment is untouched.
+          await contexto.store.archiveIncompatibleAllocation({clientId: clienteId,
+            payment: anterior, allocation: pendienteAsignacion});
+          _pagoMismaSesion(contexto);
+          var nuevaObservacion = {};
+          var refs = await Promise.all([leerReferenciaDurable(clienteId, "payment"),
+            leerReferenciaDurable(clienteId, "allocation", nuevaObservacion)]);
+          _pagoMismaSesion(contexto);
+          if (refs[1] || JSON.stringify(refs[0]) !== JSON.stringify(anterior))
+            throw new Error("References changed; reopen and review the original payment.");
+          observacionAsignacion = nuevaObservacion;
+          pendienteAsignacion = null;
+          recuperacionOriginal = anterior.opId;
+          elegidos.length = 0;
+          q("pp-ab-consumos").textContent = "";
+          q("pp-ab-consumos-wrap").style.display = "none";
+          q("pp-ab-monto").disabled = false;
+          q("pp-ab-monto").value = Number(anterior.monto).toFixed(2);
+          montoEditadoPorOperador = true;
+          q("pp-ab-ok").textContent = es ? "Reanudar abono original" : "Resume original payment";
+          q("pp-ab-msg").textContent = es ? "Referencia incompatible archivada. Revisa el importe original antes de reanudar. No se registró otro pago." :
+            "Incompatible reference archived. Review the original amount before resuming. No new payment recorded.";
+          btn.style.display = "none";
+          recargaNecesaria = false;
+          return;
+        }
         if (!pendienteAsignacion || pendienteAsignacion.abonoId ||
             await leerReferenciaDurable(clienteId, "payment"))
           throw new Error(es ? "El cobro anterior necesita revisión antes de cambiar su importe." :
@@ -706,7 +761,7 @@
       } catch (e) {
         q("pp-ab-msg").style.color = "#B0183E";
         q("pp-ab-msg").textContent = (e && e.message) || "Payment reference needs review.";
-      } finally { btn.disabled = false; }
+      } finally { btn.disabled = false; btnPago.disabled = recargaNecesaria; }
     });
 
     // Orden en que quien cobra toco los consumos: ese orden (elegido, no automatico) decide
@@ -730,7 +785,7 @@
         (excede ? (es ? ". El abono supera lo seleccionado." : ". Payment exceeds the selection.") : "");
     }
     function pintarConsumos(lista) {
-      if (pendienteAsignacion) return; // Se reintenta solo la intencion ya confirmada.
+      if (pendienteAsignacion || recuperacionOriginal) return; // Recover the original intent without a new allocation.
       lista = Array.isArray(lista) ? lista : [];
       if (!lista.length) return;
       q("pp-ab-consumos-wrap").style.display = "";
@@ -864,10 +919,18 @@
         return;
       }
       var partes = partesElegidas(monto);
+      if (recuperacionOriginal && partes.length) { btn.disabled = false; return; }
       var asignadoCentavos = partes.reduce(function (s, p) { return s + Math.round(p.monto * 100); }, 0);
       if (elegidos.length && asignadoCentavos !== centavos) {
         btn.disabled = false; msg.style.color = "#B0183E";
         msg.textContent = es ? "El abono supera los consumos elegidos. Corrige el importe." : "Payment exceeds the selected purchases. Adjust the amount.";
+        return;
+      }
+      // A pending payment reference cannot be changed by editing the amount.
+      // Validate before persisting an allocation against its immutable opId.
+      if (anterior && Math.round(Number(anterior.monto) * 100) !== centavos) {
+        btn.disabled = false; msg.style.color = "#B0183E";
+        msg.textContent = es ? "Hay un abono anterior por confirmar. Usa su importe original antes de registrar otro." : "An earlier payment needs confirmation. Use its original amount before recording another.";
         return;
       }
       var motivo = anterior ? anterior.motivo : "Abono";
@@ -890,7 +953,7 @@
             throw errorGuardar;
           });
       } else {
-        tarea = global.ocEnviarAbono(clienteId, monto, motivo); // Legitimate unassigned payment.
+        tarea = global.ocEnviarAbono(clienteId, monto, motivo, { contextoPago: observacionAsignacion.ctx, directResume: (anterior && anterior.opId) || recuperacionOriginal });
       }
       Promise.resolve(tarea).then(finalizar).catch(function (e) {
         if (e && e.codigo === "F123_REFERENCIA_PAGO_NO_GUARDADA") bloqueoAlmacenamiento = true;
