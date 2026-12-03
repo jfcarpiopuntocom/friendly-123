@@ -165,6 +165,52 @@ export function createPaymentIntentStore({indexedDB,namespace}={}){
         req.onerror=()=>fail(req.error||new Error('Payment intent read failed'));
       });
     },
+    // Recovery is deliberately narrower than deletion: a payment and an
+    // unconfirmed allocation with the SAME payment opId but different amounts.
+    // Archive the rejected intent and advance its generation atomically.
+    async archiveIncompatibleAllocation({clientId,payment,allocation}){
+      const p=safeValue(payment),a=safeValue(allocation);
+      const pc=Math.round(Number(p.monto)*100),ac=Math.round(Number(a.monto)*100);
+      if(a.abonoId || a.paymentOpId!==p.opId || !Number.isSafeInteger(pc) ||
+         !Number.isSafeInteger(ac) || pc<=0 || ac<=0 || pc===ac)
+        throw new Error('Not an incompatible unconfirmed allocation');
+      const pk=key({clientId,kind:'payment'}),ak=key({clientId,kind:'allocation'});
+      return transact('readwrite',(store,result,fail)=>{
+        const pr=store.get(pk);
+        pr.onerror=()=>fail(pr.error);
+        pr.onsuccess=()=>{
+          const ar=store.get(ak);
+          ar.onerror=()=>fail(ar.error);
+          ar.onsuccess=()=>{
+            if(!pr.result || !ar.result ||
+               JSON.stringify(pr.result.value)!==JSON.stringify(p) ||
+               JSON.stringify(ar.result.value)!==JSON.stringify(a)){
+              fail(new Error('Original payment or allocation changed'));return;
+            }
+            const gen=store.get(generationKey(ak));
+            gen.onerror=()=>fail(gen.error);
+            gen.onsuccess=()=>{
+              try{
+                const generation=generationOf(gen.result)+1;
+                if(!Number.isSafeInteger(generation))throw new Error('Payment generation overflow');
+                const archive=store.add({key:ak+':incompatible:'+generation,value:a,
+                  reason:'amount-mismatch',generation});
+                archive.onerror=()=>fail(archive.error);
+                archive.onsuccess=()=>{
+                  const mark=store.put({key:generationKey(ak),generation});
+                  mark.onerror=()=>fail(mark.error);
+                  mark.onsuccess=()=>{
+                    const del=store.delete(ak);
+                    del.onerror=()=>fail(del.error);
+                    del.onsuccess=()=>result(true);
+                  };
+                };
+              }catch(error){fail(error);}
+            };
+          };
+        };
+      });
+    },
     async removeIfOp(params){
       const k=key(params);
       ensureText(params.expectedOpId,'expected opId');
