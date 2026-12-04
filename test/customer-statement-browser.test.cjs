@@ -70,6 +70,11 @@ for (const engine of [chromium, webkit]) test(engine.name() + ' prints from the 
     assert.match(await popup.locator('body').innerText(), /Cliente de prueba/);
     assert.match(await popup.locator('dl').innerText(), /25[.,]00/);
     assert.equal(await page.evaluate(() => window.requested), '/api/clientes/carteras?id=client');
+    if (engine.name() === 'chromium') {
+      const pdf = await popup.pdf({ format: 'A4' });
+      assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
+      if (process.env.STATEMENT_TEST_PDF) fs.writeFileSync(process.env.STATEMENT_TEST_PDF, pdf);
+    }
     await popup.close();
     await page.evaluate(() => {
       const previousFetch = window.fetch;
