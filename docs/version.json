@@ -1,10 +1,10 @@
 {
-  "version": "v0.9.65",
+  "version": "v0.9.66",
   "fecha": "2026-12-04",
-  "changelog": "v0.9.65: al reanudar un abono, se conserva su motivo original aunque esté vacío.",
+  "changelog": "v0.9.66: estado de cuenta imprimible, redondeo de la última cuota y conciliación de comisiones históricas.",
   "requerida": false,
-  "shell": "f123-shell-v965",
+  "shell": "f123-shell-v966",
   "apagar": [],
-  "releaseName": "v0.9.65",
-  "cacheGeneration": "golden503"
+  "releaseName": "v0.9.66",
+  "cacheGeneration": "golden504"
 }

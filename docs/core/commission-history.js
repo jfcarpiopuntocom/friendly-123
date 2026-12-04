@@ -222,14 +222,21 @@
       // Match the sale's recorded commission to its explicit payout shares.
       // A mismatched/missing amount must NOT display exact money in either UI.
       var splitMismatch=false,hasShares=Array.isArray(v.reparto)&&v.reparto.length>0;
-      if(commission!==null&&hasShares){
+      if(hasShares){
         var shares=0;
         for(var si=0;si<v.reparto.length;si++){
           var part=cents(finite(v.reparto[si]&&v.reparto[si].monto));
           if(part===null||!Number.isSafeInteger(shares+part)){splitMismatch=true;break;}
           shares+=part;
         }
-        if(shares!==commission)splitMismatch=true;
+        if(commission===null){
+          var house=cents(finite(v.netoCasa));
+          if(!splitMismatch && !v.devuelta && !v.liquidada && !v.comisionPagada && !v.comisionAjusteRetroIncluido && v.direccionComision!=="asociadoPaga" && v.noCommission!==true &&
+            gross!==null && house!==null && shares>0 && gross-house===shares &&
+            v.reparto.every(function(r){return r && r.promotoraId && finite(r.monto)>0;}) &&
+            new Set(v.reparto.map(function(r){return String(r.promotoraId);})).size===v.reparto.length)
+            commission=shares;
+        }else if(shares!==commission)splitMismatch=true;
       }
       if(splitMismatch){tot.splitConflicts++;commission=null;}
       var badCustomer=conflictingCustomerIds.has(receiptId),badAssociate=conflictingAssociateIds.has(receiptId);

@@ -313,7 +313,8 @@
         }).reduce(function (a, h) { return a + (Number(_d(h).monto) || 0); }, 0);
 
         var vencidas = cuotasVencidasA(plan, hoy);
-        var esperado = +(vencidas * plan.montoCuota).toFixed(2);
+        var esperado = vencidas === plan.numCuotas ? plan.montoTotal :
+          Math.min(plan.montoTotal, +(vencidas * plan.montoCuota).toFixed(2));
         var diferencia = +(abonado - esperado).toFixed(2);
 
         // avisarDesdeDias corre desde el vencimiento de la cuota mas vieja
