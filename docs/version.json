@@ -1,10 +1,10 @@
 {
-  "version": "v0.9.64",
-  "fecha": "2026-12-03",
-  "changelog": "v0.9.64: los abonos pendientes conservan su importe y referencia original; permite recuperar una asignación incompatible sin duplicar pagos.",
+  "version": "v0.9.66",
+  "fecha": "2026-12-04",
+  "changelog": "v0.9.66: estado de cuenta imprimible, redondeo de la última cuota y conciliación de comisiones históricas.",
   "requerida": false,
-  "shell": "f123-shell-v964",
+  "shell": "f123-shell-v966",
   "apagar": [],
-  "releaseName": "v0.9.64",
-  "cacheGeneration": "golden502"
+  "releaseName": "v0.9.66",
+  "cacheGeneration": "golden504"
 }

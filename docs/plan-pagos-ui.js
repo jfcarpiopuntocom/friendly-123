@@ -578,7 +578,7 @@
     _pagoMismaSesion(contextoPago);
     if (!dato.abonoId) {
       if (!dato.paymentOpId) throw new Error("Missing original payment reference. Review history; do not pay again.");
-      var r = await global.ocEnviarAbono(clienteId, dato.monto, dato.motivo || "Abono",
+      var r = await global.ocEnviarAbono(clienteId, dato.monto, dato.motivo == null ? "Abono" : dato.motivo,
         { opId: dato.paymentOpId, conservarIntencion: true, contextoPago: contextoPago });
       if (!r || !r.movimientoId) throw new Error("Payment receipt not confirmed. Retry with the same reference.");
       dato.abonoId = String(r.movimientoId);
