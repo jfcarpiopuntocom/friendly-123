@@ -973,10 +973,19 @@ function canonicalPaymentJSON(dato){
     }
     function partesElegidas(monto) {
       var resto = Math.round(Number(monto) * 100), partes = [];
+      var porClave = typeof pendientePorClave !== "undefined" ? pendientePorClave : null;
+      if (!porClave) {
+        porClave = new Map();
+        var nodos = q("pp-ab-consumos").querySelectorAll(".pp-consumo");
+        for (var j = 0; j < nodos.length; j++) {
+          var nk = nodos[j].getAttribute("data-k");
+          if (nk) porClave.set(nk, Math.round(Number(nodos[j].getAttribute("data-p")) * 100) || 0);
+        }
+      }
       for (var i = 0; i < elegidos.length; i++) {
         if (resto <= 0) break;
         var k = elegidos[i];
-        var p = Math.min(resto, pendientePorClave.get(k) || 0);
+        var p = Math.min(resto, porClave.get(k) || 0);
         if (p > 0) { partes.push({ cargoKey: k, monto: p / 100 }); resto -= p; }
       }
       return partes;
