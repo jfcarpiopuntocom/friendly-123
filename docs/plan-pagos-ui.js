@@ -31,11 +31,13 @@
   "use strict";
 
   var COLORES = {
-    al_dia:     { bg: "#00C87A", txt: "on track" },
-    adelantado: { bg: "#00C87A", txt: "ahead" },
-    atrasado:   { bg: "#E86040", txt: "behind" },
+    al_dia:      { bg: "#00C87A", txt: "on track", txtEs: "al día" },
+    adelantado:  { bg: "#00C87A", txt: "ahead", txtEs: "adelantado" },
+    atrasado:    { bg: "#E86040", txt: "behind", txtEs: "atrasado" },
     /* The plan is done: nothing is owed. No more payments get announced. */
-    cumplido:   { bg: "#00C87A", txt: "paid off" }
+    cumplido:    { bg: "#00C87A", txt: "paid off", txtEs: "pagado" },
+    en_revision:   { bg: "#19354B", txt: "Verify balance", txtEs: "Verificar saldo", txtFecha: "Verify plan dates", txtFechaEs: "Verificar fechas" },
+    error_lectura: { bg: "#19354B", txt: "Retry read", txtEs: "Reintentar lectura" }
   };
 
   var css = document.createElement("style");
@@ -81,6 +83,60 @@
   /* Formateador PLANO, a proposito. El fmtMoney() de index.html devuelve un
      <span> con markup, y este modulo pinta con textContent: usarlo mostraria
      la etiqueta cruda en pantalla. */
+  // Pure EC (+593) / US (+1) / E.164 phone normalizer (<1 KB, 0 external deps)
+  function normalizarTelefonoWA(raw) {
+    var digits = String(raw == null ? "" : raw).replace(/[^\d]/g, "");
+    if (!digits) return "";
+    if (digits.startsWith("00")) digits = digits.slice(2);
+    if (digits.length === 10 && digits.startsWith("09")) return "593" + digits.slice(1);
+    if (digits.length === 9 && digits.startsWith("9")) return "593" + digits;
+    if (digits.length === 10 && /^[2-9]/.test(digits)) return "1" + digits;
+    if (digits.length >= 7 && digits.length <= 15) return digits;
+    return "";
+  }
+  function enlaceWhatsAppRecibo(telefono, mensaje) {
+    var num = normalizarTelefonoWA(telefono);
+    if (!num) return "";
+    return "https://wa.me/" + num + "?text=" + encodeURIComponent(String(mensaje || ""));
+  }
+  function mostrarReciboAbono(opts) {
+    try {
+      var prev = document.getElementById("pp-recibo-toast");
+      if (prev) prev.remove();
+      var es = global.OCI18n && global.OCI18n.locale && String(global.OCI18n.locale()).startsWith("es");
+      var caja = document.createElement("div");
+      caja.id = "pp-recibo-toast";
+      caja.setAttribute("role", "status");
+      caja.style.cssText = "position:fixed;bottom:20px;left:50%;transform:translateX(-50%);z-index:9999;background:#0F1923;color:#FFFFFF;padding:14px 16px;border-radius:14px;box-shadow:0 8px 24px rgba(0,0,0,.28);max-width:420px;width:calc(100% - 32px);font-size:14px;";
+      var texto = (es ? "Abono de " + fmt(opts.monto) + " registrado" : "Payment of " + fmt(opts.monto) + " recorded") +
+        (opts.saldoRestante != null ? (es ? " · Saldo restante: " + fmt(opts.saldoRestante) : " · Remaining: " + fmt(opts.saldoRestante)) : "");
+      var p = document.createElement("p");
+      p.style.cssText = "margin:0 0 10px;font-weight:700;color:#FFFFFF;";
+      p.textContent = texto;
+      caja.appendChild(p);
+      var fila = document.createElement("div");
+      fila.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;";
+      var waUrl = enlaceWhatsAppRecibo(opts.telefono, texto + (opts.nombre ? " (" + opts.nombre + ")" : ""));
+      if (waUrl) {
+        var a = document.createElement("a");
+        a.href = waUrl;
+        a.target = "_blank";
+        a.rel = "noopener noreferrer";
+        a.textContent = "WhatsApp";
+        a.style.cssText = "min-height:36px;padding:8px 14px;border-radius:10px;background:#00C87A;color:#0F1923;font-weight:800;text-decoration:none;display:inline-flex;align-items:center;";
+        fila.appendChild(a);
+      }
+      var cerrarBtn = document.createElement("button");
+      cerrarBtn.type = "button";
+      cerrarBtn.textContent = es ? "Cerrar" : "Close";
+      cerrarBtn.style.cssText = "min-height:36px;padding:8px 14px;border-radius:10px;border:1px solid rgba(255,255,255,.35);background:transparent;color:#FFFFFF;font-weight:700;cursor:pointer;";
+      cerrarBtn.addEventListener("click", function () { try { caja.remove(); } catch (_) {} });
+      fila.appendChild(cerrarBtn);
+      caja.appendChild(fila);
+      document.body.appendChild(caja);
+      setTimeout(function () { try { if (caja.parentNode) caja.remove(); } catch (_) {} }, 8000);
+    } catch (_) {}
+  }
   function fmt(n) {
     return "$" + (Number(n) || 0).toFixed(2);
   }
@@ -113,17 +169,25 @@
     var avisar = true;
     try { avisar = global.AMG.Cartera ? global.AMG.Cartera.alertaActiva(clienteId) : true; } catch (_) {}
     (estadoPrometido ? Promise.resolve(estadoPrometido) : global.AMG.PlanPagos.estadoDelPlan(clienteId)).then(function (e) {
-      if ((vigente && !vigente()) || document.getElementById("cartera-" + clienteId) !== el || !e || !e.hayPlan) return;
+      if ((vigente && !vigente()) || document.getElementById("cartera-" + clienteId) !== el || !e || (!e.hayPlan && e.estado !== "error_lectura")) return;
       if (document.getElementById("pp-chip-" + clienteId)) return;
-      var c = COLORES[e.estado] || COLORES.al_dia;
-      var extra = e.diferencia < 0 ? " " + fmt(-e.diferencia) : (e.diferencia > 0 ? " " + fmt(e.diferencia) : "");
+      var c = COLORES[e.estado] || COLORES.en_revision;
+      var esChip = global.OCI18n && global.OCI18n.locale && String(global.OCI18n.locale()).startsWith("es");
+      var esAmbigua = e.estado === "en_revision" && (e.fechaAmbigua || e.razonProvisional === "fecha_ambigua");
+      var etiqueta = esAmbigua ? (esChip ? c.txtFechaEs : c.txtFecha) : ((esChip && c.txtEs) ? c.txtEs : c.txt);
+      var extra = (e.estado === "en_revision" || e.estado === "error_lectura") ? "" : (e.diferencia < 0 ? " " + fmt(-e.diferencia) : (e.diferencia > 0 ? " " + fmt(e.diferencia) : ""));
       var s = document.createElement("span");
       if (avisar || e.estado !== "atrasado") {
         s.id = "pp-chip-" + clienteId;
         s.className = "pp-chip";
         s.style.background = c.bg;
         s.style.marginLeft = "8px";
-        s.textContent = c.txt + extra;
+        s.textContent = etiqueta + extra;
+        if (e.estado === "error_lectura") {
+          s.style.cursor = "pointer";
+          s.setAttribute("role", "button");
+          s.addEventListener("click", function () { try { s.remove(); } catch (_) {} adornar(clienteId); });
+        }
         el.appendChild(s);
       }
       if (e.proximoVencimiento) {
@@ -270,16 +334,48 @@
       }
 
       /* El cargo va PRIMERO y el plan despues, a proposito: si el plan falla,
-         la deuda igual quedo registrada. Al reves se perderia el dinero. */
+         la deuda igual quedo registrada. Al reves se perderia el dinero.
+         Custodia opId write-ahead: cada intento reutiliza el mismo opId al reintentar. */
+      var es = global.OCI18n && global.OCI18n.locale && String(global.OCI18n.locale()).startsWith("es");
+      var firmaFiar = JSON.stringify([String(clienteId), Math.round(monto * 100), String(motivo)]);
+      if (!m._intentoFiar || m._intentoFiar.firma !== firmaFiar) {
+        var opFiar = (global.crypto && typeof global.crypto.randomUUID === "function")
+          ? ("customer-credit:" + global.crypto.randomUUID())
+          : ("customer-credit:" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10));
+        m._intentoFiar = { opId: opFiar, firma: firmaFiar, monto: monto, motivo: motivo };
+      }
+      var intentoActual = m._intentoFiar;
       btn.disabled = true;
+      btn.textContent = es ? "Guardando..." : "Saving...";
       var cargoConfirmado = false;
-      fetch(API + "/clientes/" + clienteId + "/fiar", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ monto: monto, motivo: motivo })
-      }).then(async function (res) {
-        var r = await res.json();
-        if (!res.ok || (r && r.error)) throw new Error(r && r.error || "Credit response unavailable");
-        cargoConfirmado = true;
+      var persistirIntento = (typeof _pagoIDB === "function"
+        ? _pagoIDB().then(function (ctx) {
+            if (!ctx || !ctx.store) return null;
+            return ctx.store.get({ clientId: String(clienteId), kind: "credit" }).then(function (prev) {
+              if (prev && prev.firma === firmaFiar && prev.opId) {
+                intentoActual = prev;
+                m._intentoFiar = prev;
+                return ctx;
+              }
+              return ctx.store.putIfAbsent({ clientId: String(clienteId), kind: "credit", value: intentoActual })
+                .then(function () { return ctx; })
+                .catch(function () { return ctx; });
+            });
+          }).catch(function () { return null; })
+        : Promise.resolve(null));
+      persistirIntento.then(function (ctxIdb) {
+        return fetch(API + "/clientes/" + clienteId + "/fiar", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ monto: monto, motivo: motivo, opId: intentoActual.opId })
+        }).then(async function (res) {
+          var r = await res.json();
+          if (!res.ok || (r && r.error)) throw new Error(r && r.error || "Credit response unavailable");
+          cargoConfirmado = true;
+          if (ctxIdb && ctxIdb.store) {
+            try { await ctxIdb.store.delete({ clientId: String(clienteId), kind: "credit" }); } catch (_) {}
+          }
+          m._intentoFiar = null;
+        });
       }).then(function () {
         if (!conPlan) return null;
         return global.AMG.PlanPagos.crearPlan(clienteId, {
@@ -295,16 +391,21 @@
         if (global.pintarSaldoCartera) global.pintarSaldoCartera(clienteId);
         refrescarHoy();
       }).catch(function (e) {
-        // A failed response may follow a committed credit. Keep Record locked and let Cancel close.
         if (global.pintarSaldoCartera) global.pintarSaldoCartera(clienteId);
         refrescarHoy();
         msg.style.color = "#B0183E";
-        var es = global.OCI18n && String(global.OCI18n.locale()).startsWith("es");
-        msg.textContent = cargoConfirmado
-          ? "The credit was recorded, but the payment plan could not be saved. " +
-            "You can set it up later. (" + ((e && e.message) || "error") + ")"
-          : (es ? "No se pudo confirmar el fiado. Revisa el saldo del cliente antes de volver a intentarlo." :
-                  "Credit could not be confirmed. Check the customer's balance before trying again.");
+        if (cargoConfirmado) {
+          msg.textContent = es
+            ? "El fiado quedó guardado, pero no se pudo guardar el plan de pagos. Puedes crearlo luego. (" + ((e && e.message) || "error") + ")"
+            : "The credit was recorded, but the payment plan could not be saved. You can set it up later. (" + ((e && e.message) || "error") + ")";
+        } else {
+          // Idempotent opId stays locked to this attempt: retrying will never double-charge.
+          btn.disabled = false;
+          btn.textContent = es ? "Reintentar" : "Try again";
+          msg.textContent = es
+            ? "No se pudo confirmar el fiado. Puedes reintentar con seguridad (no se duplicará)."
+            : "Credit could not be confirmed. You can try again safely (it will not double-charge).";
+        }
       });
     });
 
@@ -369,24 +470,38 @@
       // an old reference cannot prove which shop owns it after a join/switch.
       legacyAmbiguo: licencia !== licenciaPropia };
   }
+  var _pagoIDBCache = null;
   async function _pagoIDB() {
-    _pagoAutorizarCobro(); // authorize BEFORE falling back to localStorage
+    _pagoAutorizarCobro(); // authorize BEFORE falling back to localStorage or cache
     var activo = _pagoIdentidad(), generacion = generacionSesionPlanes;
     if (!activo) {
       if (localStorage.getItem("f123_tienda_activa")) throw new Error("Payment intent conflict: active notebook identity unavailable.");
       return null; // historical/local-only installs retain their old path
     }
-    if (!global.indexedDB || !global.crypto || !global.crypto.subtle) {
-      if (activo.legacyAmbiguo) throw new Error("Payment intent conflict: durable storage required for a joined notebook.");
-      return { tienda: activo.identidad, rol: activo.rol, generacion: generacion, legacyAmbiguo: false, store: null };
+    if (_pagoIDBCache && _pagoIDBCache.tienda === activo.identidad &&
+        _pagoIDBCache.rol === activo.rol && _pagoIDBCache.generacion === generacion &&
+        _pagoIDBCache.legacyAmbiguo === activo.legacyAmbiguo) {
+      return _pagoIDBCache.promise;
     }
-    var bytes = new TextEncoder().encode("f123-credit-intent-v1:" + activo.identidad);
-    var hash = new Uint8Array(await global.crypto.subtle.digest("SHA-256", bytes));
-    var namespace = Array.from(hash, function (b) { return b.toString(16).padStart(2, "0"); }).join("");
-    var modulo = await import("./pago-intento-idb.mjs");
-    return { tienda: activo.identidad, rol: activo.rol, generacion: generacion,
-      legacyAmbiguo: activo.legacyAmbiguo,
-      store: modulo.createPaymentIntentStore({indexedDB: global.indexedDB, namespace: namespace}) };
+    var entrada = { tienda: activo.identidad, rol: activo.rol, generacion: generacion, legacyAmbiguo: activo.legacyAmbiguo, promise: null };
+    entrada.promise = (async function () {
+      if (!global.indexedDB || !global.crypto || !global.crypto.subtle) {
+        if (activo.legacyAmbiguo) throw new Error("Payment intent conflict: durable storage required for a joined notebook.");
+        return { tienda: activo.identidad, rol: activo.rol, generacion: generacion, legacyAmbiguo: false, store: null };
+      }
+      var bytes = new TextEncoder().encode("f123-credit-intent-v1:" + activo.identidad);
+      var hash = new Uint8Array(await global.crypto.subtle.digest("SHA-256", bytes));
+      var namespace = Array.from(hash, function (b) { return b.toString(16).padStart(2, "0"); }).join("");
+      var modulo = await import("./pago-intento-idb.mjs");
+      return { tienda: activo.identidad, rol: activo.rol, generacion: generacion,
+        legacyAmbiguo: activo.legacyAmbiguo,
+        store: modulo.createPaymentIntentStore({indexedDB: global.indexedDB, namespace: namespace}) };
+    })().catch(function (err) {
+      if (_pagoIDBCache === entrada) _pagoIDBCache = null;
+      throw err;
+    });
+    _pagoIDBCache = entrada;
+    return entrada.promise;
   }
   function _pagoMismaSesion(ctx) {
     if (!ctx) return;
@@ -394,10 +509,13 @@
     if (!ahora || ahora.identidad !== ctx.tienda || ahora.rol !== ctx.rol || generacionSesionPlanes !== ctx.generacion)
       throw new Error("La sesión de esta tienda cambió; no reintentes el cobro con otra identidad.");
   }
+function canonicalPaymentJSON(dato){
+ return JSON.stringify(dato,(_,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);
+}
   function _pagoSinRecibo(dato) {
     var copia = Object.assign({}, dato);
     delete copia.abonoId;
-    return JSON.stringify(copia);
+    return canonicalPaymentJSON(copia);
   }
   function _pagoCompatibles(a, b) {
     return a && b && a.opId === b.opId && _pagoSinRecibo(a) === _pagoSinRecibo(b) &&
@@ -453,7 +571,7 @@
         expectedGeneration: observacion && observacion.generation});
       else if (existente.opId !== dato.opId || !_pagoCompatibles(existente, dato))
         throw new Error("Payment intent conflict: original opId o recibo no coincide.");
-      else if (JSON.stringify(existente) !== JSON.stringify(dato)) {
+      else if (canonicalPaymentJSON(existente) !== canonicalPaymentJSON(dato)) {
         if (existente.abonoId && !dato.abonoId) {
           // Another tab already confirmed a receipt; never reverse that proof.
           throw new Error("Payment intent conflict: recibo confirmado en otra pestaña.");
@@ -462,7 +580,7 @@
           expectedOpId: dato.opId, value: dato});
       }
       var comprobado = await ctx.store.get({clientId: clienteId, kind: tipo});
-      if (!comprobado || JSON.stringify(comprobado) !== JSON.stringify(dato))
+      if (!comprobado || canonicalPaymentJSON(comprobado) !== canonicalPaymentJSON(dato))
         throw new Error("Payment intent conflict: no durable readback.");
       _pagoMismaSesion(ctx);
       return ctx;
@@ -527,6 +645,7 @@
     }
     if (!previo) {
       payload.opId = intencionId || ('customer-payment:' + (global.crypto && global.crypto.randomUUID ? global.crypto.randomUUID() : Date.now().toString(36) + '-' + Math.random().toString(36).slice(2)));
+      if (opciones && opciones.metodoPago) payload.metodoPago = String(opciones.metodoPago);
     } else payload = previo;
     // The intent MUST be readable from durable storage before a financial POST.
     var contextoPago = await guardarReferenciaPagoDurable(key, payload, false, clienteId, "payment", observacion);
@@ -596,21 +715,34 @@
     m.id = "pp-modal-abono";
     var es = global.OCI18n && String(global.OCI18n.locale()).startsWith('es');
     var tituloAbono = (es ? "Registrar abono" : "Record a payment") + (nombre ? " — " + esc(nombre) : "");
+    var metodoPagoElegido = "efectivo";
+    var permitirExcesoSinAsignar = false;
+    var clienteTelefono = "";
+    var saldoAntesDeAbonar = null;
     m.innerHTML =
       '<div class="pp-caja">' +
         '<h3>' + tituloAbono + '</h3>' +
-        '<p class="pp-resumen" id="pp-ab-ctx">Loading...</p>' +
+        '<p class="pp-resumen" id="pp-ab-ctx">' + (es ? "Cargando..." : "Loading...") + '</p>' +
         '<div id="pp-ab-atajos"></div>' +
-        '<div class="pp-fg"><label for="pp-ab-monto">Payment amount</label>' +
+        '<div class="pp-fg"><label for="pp-ab-monto">' + (es ? "Monto del abono" : "Payment amount") + '</label>' +
           '<input id="pp-ab-monto" type="number" inputmode="decimal" min="0.01" step="any">' +
-          '<p id="pp-ab-partial-hint" role="status" style="font-size:13px;margin:6px 0 0;">You can pay part of the amount owed, e.g. $10 of $35.</p>' +
-          '<button type="button" id="pp-ab-change" class="pp-anular" style="display:none;">Change amount before payment</button></div>' +
+          '<p id="pp-ab-partial-hint" role="status" style="font-size:13px;margin:6px 0 0;">' + (es ? "Puedes abonar una parte, por ejemplo $10 de $35." : "You can pay part of the amount owed, e.g. $10 of $35.") + '</p>' +
+          '<button type="button" id="pp-ab-change" class="pp-anular" style="display:none;">' + (es ? "Cambiar monto antes de cobrar" : "Change amount before payment") + '</button></div>' +
+        '<div class="pp-fg" id="pp-ab-metodo-wrap"><label>' + (es ? "Medio de pago" : "Payment method") + '</label>' +
+          '<div id="pp-ab-metodos" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;">' +
+            '<button type="button" class="pp-mp-chip pp-mp-on" data-mp="efectivo" style="min-height:40px;padding:6px 12px;border:2px solid #19354B;border-radius:18px;background:#19354B;color:#fff;font-size:14px;font-weight:700;cursor:pointer;">' + (es ? "Efectivo" : "Cash") + '</button>' +
+            '<button type="button" class="pp-mp-chip" data-mp="transferencia" style="min-height:40px;padding:6px 12px;border:2px solid #19354B;border-radius:18px;background:#fff;color:#19354B;font-size:14px;font-weight:700;cursor:pointer;">' + (es ? "Transferencia" : "Transfer") + '</button>' +
+            '<button type="button" class="pp-mp-chip" data-mp="tarjeta" style="min-height:40px;padding:6px 12px;border:2px solid #19354B;border-radius:18px;background:#fff;color:#19354B;font-size:14px;font-weight:700;cursor:pointer;">' + (es ? "Tarjeta" : "Card") + '</button>' +
+          '</div></div>' +
+        '<div class="pp-fg"><label for="pp-ab-nota">' + (es ? "Nota (opcional)" : "Note (optional)") + '</label>' +
+          '<input id="pp-ab-nota" type="text" autocomplete="off" maxlength="160" placeholder="' + (es ? "Ej. Transferencia Pichincha" : "e.g. Bank transfer") + '"></div>' +
         /* 2026-10-21 (fiados de Belen, decision JFC): quien cobra toca los consumos que se pagan.
            Sin seleccion, el pago queda «sin asignar» (nunca se reparte solo). */
         '<div class="pp-fg" id="pp-ab-consumos-wrap" style="display:none;"><label id="pp-ab-consumos-lbl"></label>' +
           '<div id="pp-ab-consumos" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;"></div></div>' +
-        '<button type="button" class="pp-btn" id="pp-ab-ok">Record payment</button>' +
-        '<button type="button" class="pp-btn gris" id="pp-ab-cancel">Cancel</button>' +
+        '<div id="pp-ab-exceso-acciones" style="display:none;margin:0 0 10px;gap:8px;flex-wrap:wrap;"></div>' +
+        '<button type="button" class="pp-btn" id="pp-ab-ok">' + (es ? "Registrar abono" : "Record payment") + '</button>' +
+        '<button type="button" class="pp-btn gris" id="pp-ab-cancel">' + (es ? "Cancelar" : "Cancel") + '</button>' +
         '<p class="pp-msg" id="pp-ab-msg"></p>' +
       '</div>';
     document.body.appendChild(m);
@@ -618,10 +750,31 @@
     var sugerenciaAbono = es ? "Puedes abonar una parte, por ejemplo $10 de $35." : "You can pay part of the balance, e.g. $10 of $35.";
     q("pp-ab-partial-hint").textContent = sugerenciaAbono;
     var montoEditadoPorOperador = false;
+    Array.prototype.forEach.call(m.querySelectorAll("#pp-ab-metodos button"), function (b) {
+      b.addEventListener("click", function () {
+        metodoPagoElegido = b.getAttribute("data-mp") || "efectivo";
+        Array.prototype.forEach.call(m.querySelectorAll("#pp-ab-metodos button"), function (x) {
+          var on = x === b;
+          x.classList.toggle("pp-mp-on", on);
+          x.style.background = on ? "#19354B" : "#fff";
+          x.style.color = on ? "#fff" : "#19354B";
+        });
+      });
+    });
     q("pp-ab-monto").addEventListener("input", function (ev) {
+      permitirExcesoSinAsignar = false;
+      var exBox = q("pp-ab-exceso-acciones");
+      if (exBox) { exBox.style.display = "none"; exBox.textContent = ""; }
       montoEditadoPorOperador = ev.currentTarget.value !== "" || ev.currentTarget.validity.badInput;
       actualizarResumenAbono(centavosElegidos());
     });
+    function onEnterAbono(ev) {
+      if (ev.key !== "Enter" || ev.isComposing || ev.repeat) return;
+      ev.preventDefault();
+      if (!q("pp-ab-ok").disabled) q("pp-ab-ok").click();
+    }
+    q("pp-ab-monto").addEventListener("keydown", onEnterAbono);
+    q("pp-ab-nota").addEventListener("keydown", onEnterAbono);
     var anterior = null, pendienteAsignacion = null, referenciaLocalValida = true;
     var consumosCargados = [];
     try { anterior = abonoPendiente(clienteId); } catch (_) { referenciaLocalValida = false; }
@@ -720,7 +873,7 @@
           var refs = await Promise.all([leerReferenciaDurable(clienteId, "payment"),
             leerReferenciaDurable(clienteId, "allocation", nuevaObservacion)]);
           _pagoMismaSesion(contexto);
-          if (refs[1] || JSON.stringify(refs[0]) !== JSON.stringify(anterior))
+          if (refs[1] || canonicalPaymentJSON(refs[0]) !== canonicalPaymentJSON(anterior))
             throw new Error("References changed; reopen and review the original payment.");
           observacionAsignacion = nuevaObservacion;
           pendienteAsignacion = null;
@@ -767,12 +920,13 @@
     // Orden en que quien cobra toco los consumos: ese orden (elegido, no automatico) decide
     // cual queda parcial si el pago no alcanza para todos.
     var elegidos = [];
+    var pendientePorClave = new Map();
     function centavosElegidos() {
-      var botones = q("pp-ab-consumos").querySelectorAll(".pp-chip");
-      return elegidos.reduce(function (s, k) {
-        var el = Array.prototype.find.call(botones, function (node) { return node.getAttribute("data-k") === k; });
-        return s + Math.round(Number(el && el.getAttribute("data-p")) * 100);
-      }, 0);
+      var total = 0;
+      for (var i = 0; i < elegidos.length; i++) {
+        total += pendientePorClave.get(elegidos[i]) || 0;
+      }
+      return total;
     }
     function actualizarResumenAbono(total) {
       var hint = q("pp-ab-partial-hint"), valor = q("pp-ab-monto").value;
@@ -787,6 +941,10 @@
     function pintarConsumos(lista) {
       if (pendienteAsignacion || recuperacionOriginal) return; // Recover the original intent without a new allocation.
       lista = Array.isArray(lista) ? lista : [];
+      pendientePorClave.clear();
+      for (var pi = 0; pi < lista.length; pi++) {
+        pendientePorClave.set(String(lista[pi].cargoKey), Math.round(Number(lista[pi].pendiente) * 100) || 0);
+      }
       if (!lista.length) return;
       q("pp-ab-consumos-wrap").style.display = "";
       q("pp-ab-consumos-lbl").textContent = es ? "¿Qué consumos paga? Toca los que se pagan." : "Which purchases does this pay? Tap the ones being paid.";
@@ -814,13 +972,13 @@
       });
     }
     function partesElegidas(monto) {
-      var box = q("pp-ab-consumos"), resto = Math.round(Number(monto) * 100), partes = [];
-      elegidos.forEach(function (k) {
-        if (resto <= 0) return;
-        var el = Array.prototype.find.call(box.querySelectorAll(".pp-chip"), function (node) { return node.getAttribute("data-k") === k; });
-        var p = Math.min(resto, Math.round(Number(el && el.getAttribute("data-p")) * 100));
+      var resto = Math.round(Number(monto) * 100), partes = [];
+      for (var i = 0; i < elegidos.length; i++) {
+        if (resto <= 0) break;
+        var k = elegidos[i];
+        var p = Math.min(resto, pendientePorClave.get(k) || 0);
         if (p > 0) { partes.push({ cargoKey: k, monto: p / 100 }); resto -= p; }
-      });
+      }
       return partes;
     }
 
@@ -847,15 +1005,30 @@
           return;
         }
         var debe = info && info.saldo < 0 ? -info.saldo : 0;
-        return Promise.all([global.AMG.PlanPagos.estadoDelPlan(clienteId), referenciasListas]).then(function (resultados) {
-          var e = resultados[0];
-          var t = debe > 0 ? "Owes " + fmt(debe) + "." : "No outstanding balance.";
-          if (e.hayPlan && e.diferencia < 0) {
+        saldoAntesDeAbonar = debe;
+        if (info && info.telefono) clienteTelefono = String(info.telefono);
+        var estadoSeguro = Promise.resolve().then(function () {
+          return global.AMG && global.AMG.PlanPagos && global.AMG.PlanPagos.estadoDelPlan
+            ? global.AMG.PlanPagos.estadoDelPlan(clienteId)
+            : { hayPlan: false, estado: "sin_plan" };
+        }).catch(function () { return { hayPlan: false, estado: "sin_plan" }; });
+        return Promise.all([estadoSeguro, referenciasListas]).then(function (resultados) {
+          var e = resultados[0] || { hayPlan: false, estado: "sin_plan" };
+          var t = debe > 0
+            ? (es ? "Debe " + fmt(debe) + "." : "Owes " + fmt(debe) + ".")
+            : (es ? "Sin deuda pendiente." : "No outstanding balance.");
+          if (e.hayPlan && e.estado === "en_revision") {
+            var porFecha = !!(e.fechaAmbigua || e.razonProvisional === "fecha_ambigua");
+            t += porFecha
+              ? (es ? " Revisa las fechas del historial antes de marcar el plan al día." : " Check payment dates in history before marking the plan current.")
+              : (es ? " Verifica el saldo en el historial antes de marcar el plan al día." : " Verify balance in history before marking the plan current.");
+          } else if (e.hayPlan && e.diferencia < 0) {
             var falta = -e.diferencia;
-            t += " " + fmt(falta) + " would bring them current.";
+            t += es ? (" Con " + fmt(falta) + " se pone al día.") : (" " + fmt(falta) + " would bring them current.");
             if (!anterior && !pendienteAsignacion && !elegidos.length && !q("pp-ab-monto").value) q("pp-ab-monto").value = falta.toFixed(2);
           } else if (e.hayPlan) {
-            t += " They are " + (e.diferencia > 0 ? "ahead of" : "on track with") + " their plan.";
+            t += es ? (e.diferencia > 0 ? " Está adelantado en su plan." : " Está al día con su plan.")
+                    : (" They are " + (e.diferencia > 0 ? "ahead of" : "on track with") + " their plan.");
           }
           q("pp-ab-ctx").textContent = t;
           if (!resultados[1] || anterior || pendienteAsignacion || (info && info.consumosEnRevision) ||
@@ -877,12 +1050,24 @@
             q("pp-ab-atajos").appendChild(boton);
           });
         });
-      }).catch(function () { q("pp-ab-ctx").textContent = ""; });
+      }).catch(function () {
+        var ctxBox = q("pp-ab-ctx");
+        ctxBox.textContent = (es ? "No se pudo leer el saldo. " : "Could not load balance. ");
+        var rBtn = document.createElement("button");
+        rBtn.type = "button";
+        rBtn.className = "pp-anular";
+        rBtn.style.marginTop = "6px";
+        rBtn.textContent = es ? "Reintentar lectura" : "Retry read";
+        rBtn.addEventListener("click", function () { cerrar(); modalAbonar(clienteId, nombre); });
+        ctxBox.appendChild(rBtn);
+      });
 
     q("pp-ab-ok").addEventListener("click", function (ev) {
       var btn = ev.currentTarget;
       if (btn.disabled) return;
+      var textoBtnOriginal = btn.textContent;
       btn.disabled = true;
+      btn.textContent = es ? "Guardando..." : "Saving...";
       var bloqueoAlmacenamiento = false;
       var msg = q("pp-ab-msg"), monto = Number(q("pp-ab-monto").value);
       var errorAsignacion = function (e) {
@@ -901,7 +1086,10 @@
           ? "Pago sin confirmar. Reanuda con la misma referencia." : "Payment unconfirmed. Resume with the same reference.";
       };
       function finalizar() {
+        var montoFinal = monto;
+        var saldoRest = saldoAntesDeAbonar != null ? Math.max(0, +(saldoAntesDeAbonar - montoFinal).toFixed(2)) : null;
         cerrar();
+        mostrarReciboAbono({ monto: montoFinal, saldoRestante: saldoRest, telefono: clienteTelefono, nombre: nombre });
         if (global.pintarSaldoCartera) global.pintarSaldoCartera(clienteId);
         refrescarHoy();
       }
@@ -921,9 +1109,43 @@
       var partes = partesElegidas(monto);
       if (recuperacionOriginal && partes.length) { btn.disabled = false; return; }
       var asignadoCentavos = partes.reduce(function (s, p) { return s + Math.round(p.monto * 100); }, 0);
-      if (elegidos.length && asignadoCentavos !== centavos) {
-        btn.disabled = false; msg.style.color = "#B0183E";
-        msg.textContent = es ? "El abono supera los consumos elegidos. Corrige el importe." : "Payment exceeds the selected purchases. Adjust the amount.";
+      if (elegidos.length && asignadoCentavos !== centavos && !permitirExcesoSinAsignar) {
+        btn.disabled = false;
+        btn.textContent = textoBtnOriginal;
+        msg.style.color = "#B0183E";
+        var sobraCents = centavos - asignadoCentavos;
+        msg.textContent = es
+          ? "El abono supera los consumos elegidos (" + fmt(asignadoCentavos / 100) + "). Elige qué hacer:"
+          : "Payment exceeds selected purchases (" + fmt(asignadoCentavos / 100) + "). Choose how to proceed:";
+        var exBox = q("pp-ab-exceso-acciones");
+        if (exBox && sobraCents > 0 && asignadoCentavos > 0) {
+          exBox.textContent = "";
+          exBox.style.display = "flex";
+          var bAjustar = document.createElement("button");
+          bAjustar.type = "button";
+          bAjustar.className = "pp-anular";
+          bAjustar.textContent = es ? ("Ajustar abono a " + fmt(asignadoCentavos / 100)) : ("Adjust payment to " + fmt(asignadoCentavos / 100));
+          bAjustar.addEventListener("click", function () {
+            q("pp-ab-monto").value = (asignadoCentavos / 100).toFixed(2);
+            exBox.style.display = "none";
+            msg.textContent = "";
+            actualizarResumenAbono(centavosElegidos());
+          });
+          var bDejar = document.createElement("button");
+          bDejar.type = "button";
+          bDejar.className = "pp-anular";
+          bDejar.textContent = es
+            ? ("Aplicar " + fmt(asignadoCentavos / 100) + " y dejar " + fmt(sobraCents / 100) + " sin asignar")
+            : ("Apply " + fmt(asignadoCentavos / 100) + " and leave " + fmt(sobraCents / 100) + " unassigned");
+          bDejar.addEventListener("click", function () {
+            permitirExcesoSinAsignar = true;
+            exBox.style.display = "none";
+            msg.textContent = "";
+            q("pp-ab-ok").click();
+          });
+          exBox.appendChild(bAjustar);
+          exBox.appendChild(bDejar);
+        }
         return;
       }
       // A pending payment reference cannot be changed by editing the amount.
@@ -933,7 +1155,8 @@
         msg.textContent = es ? "Hay un abono anterior por confirmar. Usa su importe original antes de registrar otro." : "An earlier payment needs confirmation. Use its original amount before recording another.";
         return;
       }
-      var motivo = anterior ? anterior.motivo : "Abono";
+      var notaUsuario = (q("pp-ab-nota") && q("pp-ab-nota").value || "").trim();
+      var motivo = anterior ? anterior.motivo : (notaUsuario || "Abono");
       var tarea;
       if (partes.length) {
         // Persist the entire intention BEFORE touching money. After a reload,
@@ -953,7 +1176,7 @@
             throw errorGuardar;
           });
       } else {
-        tarea = global.ocEnviarAbono(clienteId, monto, motivo, { contextoPago: observacionAsignacion.ctx, directResume: (anterior && anterior.opId) || recuperacionOriginal });
+        tarea = global.ocEnviarAbono(clienteId, monto, motivo, { contextoPago: observacionAsignacion.ctx, directResume: (anterior && anterior.opId) || recuperacionOriginal, metodoPago: metodoPagoElegido });
       }
       Promise.resolve(tarea).then(finalizar).catch(function (e) {
         if (e && e.codigo === "F123_REFERENCIA_PAGO_NO_GUARDADA") bloqueoAlmacenamiento = true;
@@ -963,9 +1186,9 @@
           errorAsignacion(e);
         } else {
           msg.style.color = "#B0183E";
-          msg.textContent = (e && e.message) || "Could not confirm the payment.";
+          msg.textContent = (e && e.message) || (es ? "No se pudo confirmar el abono." : "Could not confirm the payment.");
         }
-      }).finally(function () { btn.disabled = bloqueoAlmacenamiento; });
+      }).finally(function () { btn.disabled = bloqueoAlmacenamiento; if (!pendienteAsignacion && !bloqueoAlmacenamiento) btn.textContent = textoBtnOriginal; });
     });
 
     q("pp-ab-monto").focus();
@@ -1054,8 +1277,9 @@
   }
 
   var resumenEnCurso = null;
-  function refrescarHoy() {
-    var identidad = identidadPlanes();
+  var _debounceHoyTimer = null;
+  var _debounceHoyPendiente = null;
+  function _ejecutarRefrescarHoyAhora(identidad) {
     if (identidad === null || !esDueno()) { revisionResumenHoy++; limpiarResumenHoy(); return Promise.resolve(); }
     if (resumenEnCurso && resumenEnCurso.identidad === identidad) {
       resumenEnCurso.trailing = true;
@@ -1074,6 +1298,29 @@
       if (resumenEnCurso === trabajo) resumenEnCurso = null;
     });
     return trabajo.promise;
+  }
+  function refrescarHoy() {
+    var identidad = identidadPlanes();
+    if (identidad === null || !esDueno()) {
+      if (_debounceHoyTimer) { clearTimeout(_debounceHoyTimer); _debounceHoyTimer = null; }
+      if (_debounceHoyPendiente) { var r = _debounceHoyPendiente.resolve; _debounceHoyPendiente = null; r(); }
+      revisionResumenHoy++;
+      limpiarResumenHoy();
+      return Promise.resolve();
+    }
+    if (_debounceHoyTimer) { clearTimeout(_debounceHoyTimer); _debounceHoyTimer = null; }
+    if (!_debounceHoyPendiente || _debounceHoyPendiente.identidad !== identidad) {
+      var resFn;
+      var p = new Promise(function (resolve) { resFn = resolve; });
+      _debounceHoyPendiente = { identidad: identidad, promise: p, resolve: resFn };
+    }
+    var actual = _debounceHoyPendiente;
+    _debounceHoyTimer = setTimeout(function () {
+      _debounceHoyTimer = null;
+      if (_debounceHoyPendiente === actual) _debounceHoyPendiente = null;
+      _ejecutarRefrescarHoyAhora(identidadPlanes()).then(actual.resolve, actual.resolve);
+    }, 150);
+    return actual.promise;
   }
 
   function ejecutarResumenHoy() {
@@ -1201,5 +1448,5 @@
   });
 
   global.AMG = global.AMG || {};
-  global.AMG.PlanPagosUI = { VERSION: "1.0.0", refrescarHoy: refrescarHoy, aplicarFiltro: aplicarFiltro, montar: montar };
+  global.AMG.PlanPagosUI = { VERSION: "1.0.0", refrescarHoy: refrescarHoy, aplicarFiltro: aplicarFiltro, montar: montar, normalizarTelefonoWA: normalizarTelefonoWA, enlaceWhatsAppRecibo: enlaceWhatsAppRecibo };
 })(typeof window !== "undefined" ? window : this);

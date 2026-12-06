@@ -3878,6 +3878,29 @@
   }
   function publicarOpLocal(op) {
     if (!op || !op.opId || !API.opsMap) return;
+    // FIADO-FAILBACK-03: Self-contained cross-store provenance & CRDT custody fence.
+    // Never publish another device's or another shop's op onto legacy opsMap, and
+    // never re-emit an abono already authored by another instance in API.hechosMap.
+    // Brand-new local offline operations pass immediately without remote queries.
+    var _win = typeof window !== "undefined" ? window : null;
+    var _mioOp = String((API && API.deviceId) || (_win && _win.OCSyncControl && typeof _win.OCSyncControl.deviceIdActual === "function" && _win.OCSyncControl.deviceIdActual()) || "");
+    if (_mioOp && op.deviceId && String(op.deviceId) !== _mioOp) return;
+    var _salaActiva = String((API && API.codigoCuaderno) || "").trim().toUpperCase();
+    if (_salaActiva && op._salaOrigen && String(op._salaOrigen).trim().toUpperCase() !== _salaActiva) return;
+    if (op.tipo === "abono" && API.hechosMap && typeof API.hechosMap.forEach === "function") {
+      var _autorLocal = String((API && API.instanceId) || (_win && _win.AMG && _win.AMG.Hechos && typeof _win.AMG.Hechos.instanceId === "function" && _win.AMG.Hechos.instanceId()) || "");
+      var _custodiaAjena = false;
+      var _movId = op.payload && op.payload.movimientoId ? String(op.payload.movimientoId) : "";
+      API.hechosMap.forEach(function (h) {
+        if (_custodiaAjena || !h || h.tipo !== "cartera_abono") return;
+        var d = (h.datos && h.datos.payload) ? h.datos.payload : ((h.datos) || {});
+        var mismoOp = String(d.opId || "") === String(op.opId) || (_movId && String(h.id || "") === _movId);
+        if (mismoOp && _autorLocal && h.instanceId && String(h.instanceId) !== _autorLocal) {
+          _custodiaAjena = true;
+        }
+      });
+      if (_custodiaAjena) return;
+    }
     // C196: no 1.0 opsMap publication while the old transport is paused by
     // an active 2.0 writer. Close the certified writer first; its existing
     // onModeChange resumes the encrypted legacy transport. The durable opId
