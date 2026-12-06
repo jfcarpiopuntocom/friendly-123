@@ -34,11 +34,33 @@
      --------------------------------------------------------------------------- */
   function _d(h) { return (h && h.datos && h.datos.payload) ? h.datos.payload : ((h && h.datos) || {}); }
   function _anidado(h) { return !!(h && h.datos && h.datos.payload); }
+  function _rangoFechaHecho(h) {
+    var raw = h && (h.ts != null && h.ts !== "" ? h.ts : h.fecha);
+    if (raw == null || raw === "") return [0, 0];
+    if (typeof raw === "number") return Number.isFinite(raw) && raw > 0 ? [raw, raw] : [0, 0];
+    if (typeof raw === "string") {
+      var trimmed = raw.trim();
+      if (!trimmed) return [0, 0];
+      if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+        var p = trimmed.split("-").map(Number);
+        var ini = new Date(p[0], p[1] - 1, p[2], 0, 0, 0, 0).getTime();
+        var fin = new Date(p[0], p[1] - 1, p[2], 23, 59, 59, 999).getTime();
+        return Number.isFinite(ini) && Number.isFinite(fin) ? [ini, fin] : [0, 0];
+      }
+      var num = Number(trimmed);
+      if (Number.isFinite(num) && num > 0) return [num, num];
+      var parsed = Date.parse(trimmed);
+      return Number.isFinite(parsed) && parsed > 0 ? [parsed, parsed] : [0, 0];
+    }
+    var n = Number(raw);
+    return Number.isFinite(n) && n > 0 ? [n, n] : [0, 0];
+  }
+  function _fechaHecho(h) { return _rangoFechaHecho(h)[0]; }
   function _sinDuplicados(hs, campoDueno) {
     var grupos = {};
     hs.forEach(function (h) {
       var d = _d(h);
-      var k = [h.tipo, d[campoDueno], d.monto, d.motivo || "", Math.floor((Number(h.ts) || 0) / 2000)].join("|");
+      var k = [h.tipo, d[campoDueno], d.monto, d.motivo || "", Math.floor(_fechaHecho(h) / 2000)].join("|");
       if (h.tipo === "cartera_abono" && d.opId) k = JSON.stringify(["identified-payment", String(d.opId), String(h.id)]);
       (grupos[k] = grupos[k] || []).push(h);
     });
@@ -171,6 +193,9 @@
       payload.ventaId = String(relacion.ventaId);
     }
     if (relacion && relacion.opId) payload.opId = String(relacion.opId);
+    if (tipo === "abono" && relacion && relacion.metodoPago && METODOS_PAGO[String(relacion.metodoPago)]) {
+      payload.metodoPago = String(relacion.metodoPago);
+    }
 
     /* UN SOLO CAMINO DE ESCRITURA (fix 2026-08-13). Antes esto emitia
        ":completado" ANTES de registrar, y hechos.js lo persistia por su cuenta:
@@ -248,12 +273,33 @@
        si no "cargo:<id del hecho>". Deshacer = otro hecho "desaplicar" con el mismo par.
      - Lectores viejos filtran solo cartera_cargo/cartera_abono: este hecho no les afecta. */
   var APLICACION = "cartera_aplicacion";
+  var REVERSO_ABONO = "cartera_reverso_abono";
+  var METODOS_PAGO = { efectivo: true, transferencia: true, tarjeta: true, saldo_a_favor: true };
   /* v557 fast-track: proyectar aplicaciones en un orden comun, no sumar a ciegas.
      Los hechos incompatibles se CONSERVAN como evidencia; no se acreditan dos
      veces ni pueden hacer negativa la capacidad de un cargo o un abono.
      Se aceptan los hechos unitarios anteriores y el nuevo lote atomico. */
   function _partesAplicacion(d) {
     return Array.isArray(d.partes) ? d.partes : [{ cargoKey: d.cargoKey, monto: d.monto }];
+  }
+  function _firmaPartesAplicacion(partes) {
+    if (!Array.isArray(partes) || !partes.length) return null;
+    var vistos = Object.create(null), items = [];
+    for (var i = 0; i < partes.length; i++) {
+      var p = partes[i];
+      if (!p || typeof p !== "object" || Array.isArray(p)) return null;
+      var keys = Object.keys(p);
+      for (var j = 0; j < keys.length; j++) {
+        if (keys[j] !== "cargoKey" && keys[j] !== "monto") return null;
+      }
+      var ck = String(p.cargoKey || "");
+      var n = Number(p.monto), cent = Math.round(n * 100);
+      if (!ck || vistos[ck] || !Number.isFinite(n) || !Number.isSafeInteger(cent) || cent < 1 || Math.abs(cent / 100 - n) > 0.000001) return null;
+      vistos[ck] = true;
+      items.push(JSON.stringify([ck, cent]));
+    }
+    items.sort();
+    return "[" + items.join(",") + "]";
   }
   /* Un reloj civil atrasado NO puede deshacer la causalidad. Hechos.js graba
      un reloj vectorial por operacion; su suma aumenta estrictamente cuando un
@@ -283,6 +329,7 @@
       else limitesAbono[String(m.id)] = _centavos(m.monto);
     });
     var vigente = Object.create(null), porCargo = Object.create(null), porAbono = Object.create(null);
+    var aplicacionesActivas = Object.create(null);
     var conflictos = 0, opIds = Object.create(null), aceptadas = [];
     todos.filter(function (h) {
       return h.tipo === APLICACION && String(_d(h).clienteId || "") === String(clienteId);
@@ -290,18 +337,34 @@
       var d = _d(h), ab = String(d.abonoId || "");
       if (!ab || !Object.prototype.hasOwnProperty.call(limitesAbono, ab)) { conflictos++; return; }
       if (d.accion === "desaplicar") {
-        var undoKey = ab + "|" + String(d.cargoKey || ""), previo = vigente[undoKey] || 0;
-        if (previo > 0) {
-          porCargo[String(d.cargoKey)] -= previo;
+        var ckUndo = String(d.cargoKey || "");
+        if (!ckUndo) { conflictos++; return; }
+        var opIdUndo = String(d.opId || "");
+        var targetId = String(d.targetAplicacionId || "");
+        var sigUndo = JSON.stringify(["desaplicar", ab, ckUndo, targetId]);
+        if (opIdUndo && opIds[opIdUndo]) {
+          if (opIds[opIdUndo] !== sigUndo) conflictos++;
+          else aceptadas.push(String(h.id));
+          return;
+        }
+        var undoKey = ab + "|" + ckUndo, previo = vigente[undoKey] || 0;
+        var activas = aplicacionesActivas[undoKey] || [];
+        var objetivoCoincide = !targetId || activas.indexOf(targetId) !== -1;
+        if (previo > 0 && objetivoCoincide) {
+          porCargo[ckUndo] -= previo;
           porAbono[ab] -= previo;
           delete vigente[undoKey];
+          delete aplicacionesActivas[undoKey];
+          if (opIdUndo) opIds[opIdUndo] = sigUndo;
         }
+        aceptadas.push(String(h.id));
         return;
       }
       if (d.accion !== "aplicar") { conflictos++; return; }
       var opId = String(d.opId || "");
       if (opId && opIds[opId]) {
-        if (opIds[opId] !== JSON.stringify([ab, _partesAplicacion(d)])) conflictos++;
+        var firmaRep = _firmaPartesAplicacion(_partesAplicacion(d));
+        if (!firmaRep || opIds[opId] !== ab + "|" + firmaRep) conflictos++;
         else aceptadas.push(String(h.id)); // mismo comando remoto: un efecto, ambos ACK válidos
         return;
       }
@@ -326,8 +389,10 @@
         vigente[k] = (vigente[k] || 0) + cent;
         porCargo[ck] = (porCargo[ck] || 0) + cent;
         porAbono[ab] = (porAbono[ab] || 0) + cent;
+        if (!aplicacionesActivas[k]) aplicacionesActivas[k] = [];
+        aplicacionesActivas[k].push(String(h.id));
       });
-      if (opId) opIds[opId] = JSON.stringify([ab, partes]);
+      if (opId) opIds[opId] = ab + "|" + _firmaPartesAplicacion(partes);
       aceptadas.push(String(h.id));
     });
     return { vigente: vigente, conflictos: conflictos, aceptadas: aceptadas };
@@ -394,10 +459,11 @@
   }
   function _mismaAplicacion(h, clienteId, abonoId, partes) {
     var d = _d(h);
-    var prev = _partesAplicacion(d);
+    var fPrev = _firmaPartesAplicacion(_partesAplicacion(d));
+    var fNue = _firmaPartesAplicacion(partes);
     return h.tipo === APLICACION && d.accion === "aplicar" &&
       String(d.clienteId) === String(clienteId) && String(d.abonoId) === String(abonoId) &&
-      JSON.stringify(prev) === JSON.stringify(partes);
+      !!(fPrev && fPrev === fNue);
   }
   function aplicarAbono(clienteId, abonoId, partes, ventas, opId) {
     if (!global.AMG || !global.AMG.Hechos || !global.AMG.Hechos.todos ||
@@ -449,137 +515,407 @@
       });
     });
   }
-  function desaplicarAbono(clienteId, abonoId, cargoKey) {
-    return global.AMG.Hechos.registrar(APLICACION, { clienteId: String(clienteId), abonoId: String(abonoId),
-      cargoKey: String(cargoKey), monto: 0, accion: "desaplicar", quien: "Sistema" });
+  function desaplicarAbono(clienteId, abonoId, cargoKey, opciones) {
+    var cid = String(clienteId || ""), ab = String(abonoId || ""), ck = String(cargoKey || "");
+    if (!cid || !ab || !ck) return Promise.reject(new Error("cartera: faltan datos para desaplicar"));
+    var opts = (opciones && typeof opciones === "object") ? opciones : {};
+    var opId = opts.opId ? String(opts.opId).trim() : ("undo:" + ab + ":" + ck + ":" + Date.now() + ":" + Math.random().toString(36).slice(2, 8));
+    var targetId = opts.targetAplicacionId ? String(opts.targetAplicacionId).trim() : "";
+    var leerTodos = (global.AMG && global.AMG.Hechos && typeof global.AMG.Hechos.todos === "function")
+      ? global.AMG.Hechos.todos()
+      : Promise.resolve([]);
+    return leerTodos.then(function (todos) {
+      var previo = (todos || []).find(function (h) {
+        var d = _d(h);
+        return h.tipo === APLICACION && d.opId && String(d.opId) === opId;
+      });
+      if (previo) {
+        var dp = _d(previo);
+        var mismo = dp.accion === "desaplicar" &&
+          String(dp.clienteId || "") === cid &&
+          String(dp.abonoId || "") === ab &&
+          String(dp.cargoKey || "") === ck &&
+          String(dp.targetAplicacionId || "") === targetId;
+        if (mismo) return previo;
+        var err = new Error("cartera: la referencia de desaplicación pertenece a otro movimiento");
+        err.status = 409;
+        throw err;
+      }
+      var autor = "Sistema";
+      try {
+        var u = global.OCAuth && typeof global.OCAuth.usuarioActual === "function" ? global.OCAuth.usuarioActual() : null;
+        if (u && u.nombre) autor = String(u.nombre);
+      } catch (_) {}
+      var payload = {
+        clienteId: cid,
+        abonoId: ab,
+        cargoKey: ck,
+        monto: 0,
+        accion: "desaplicar",
+        opId: opId,
+        quien: autor
+      };
+      if (targetId) payload.targetAplicacionId = targetId;
+      if (opts.motivo) payload.motivo = String(opts.motivo);
+      return global.AMG.Hechos.registrar(APLICACION, payload).then(function (r) {
+        var eb = bus();
+        if (eb && typeof eb.emit === "function") eb.emit(APLICACION + ":registrado", { payload: payload });
+        return r;
+      });
+    });
+  }
+
+  function revertirAbono(clienteId, abonoId, motivo, opciones) {
+    var rol = "";
+    try { rol = (global.OCAuth && typeof global.OCAuth.rolActual === "function") ? String(global.OCAuth.rolActual() || "") : ""; } catch (_) {}
+    if (rol !== "dueno" && rol !== "admin") {
+      var errRol = new Error("cartera: solo el dueño puede revertir un abono");
+      errRol.status = 403;
+      return Promise.reject(errRol);
+    }
+    var cid = String(clienteId || ""), ab = String(abonoId || ""), mot = String(motivo || "").trim();
+    if (!cid || !ab) {
+      var errDat = new Error("cartera: faltan clienteId o abonoId para revertir");
+      errDat.status = 400;
+      return Promise.reject(errDat);
+    }
+    if (!mot) {
+      var errMot = new Error("cartera: el motivo es obligatorio para revertir un abono");
+      errMot.status = 400;
+      return Promise.reject(errMot);
+    }
+    if (!global.AMG || !global.AMG.Hechos || !global.AMG.Hechos.todos || !global.AMG.Hechos.registrar) {
+      return Promise.reject(new Error("cartera: AMG.Hechos no disponible"));
+    }
+    var opts = (opciones && typeof opciones === "object") ? opciones : {};
+    var opId = opts.opId ? String(opts.opId).trim() : ("reverso-abono:" + ab + ":" + Date.now() + ":" + Math.random().toString(36).slice(2, 8));
+    return global.AMG.Hechos.todos().then(function (todos) {
+      var previo = (todos || []).find(function (h) {
+        var d = _d(h);
+        return h.tipo === REVERSO_ABONO && d.opId && String(d.opId) === opId;
+      });
+      if (previo) {
+        var dp = _d(previo);
+        if (String(dp.clienteId || "") === cid && String(dp.abonoId || "") === ab) return previo;
+        var errDup = new Error("cartera: la referencia de reverso pertenece a otro abono");
+        errDup.status = 409;
+        throw errDup;
+      }
+      var proy = calcularSaldo(todos || [], cid, _ventasActuales());
+      var canonAb = (proy.aliasesAbonoExperimental && proy.aliasesAbonoExperimental.get(ab)) || ab;
+      var movAb = (proy.movimientos || []).find(function (m) { return m.tipo === "abono" && String(m.id) === String(canonAb); });
+      if (!movAb) {
+        var errNo = new Error("cartera: abono no encontrado para este cliente");
+        errNo.status = 404;
+        throw errNo;
+      }
+      if (movAb.revertido) {
+        var errYa = new Error("cartera: este abono ya fue revertido");
+        errYa.status = 409;
+        throw errYa;
+      }
+      var autor = "Sistema";
+      try {
+        var u = global.OCAuth && typeof global.OCAuth.usuarioActual === "function" ? global.OCAuth.usuarioActual() : null;
+        if (u && u.nombre) autor = String(u.nombre);
+      } catch (_) {}
+      var payload = {
+        clienteId: cid,
+        abonoId: String(canonAb),
+        monto: Number(movAb.monto),
+        motivo: mot.slice(0, 300),
+        etiqueta: "DEV ABONO",
+        opId: opId,
+        quien: autor
+      };
+      if (movAb.metodoPago) payload.metodoPago = movAb.metodoPago;
+      return global.AMG.Hechos.registrar(REVERSO_ABONO, payload).then(function (r) {
+        if (!r) throw new Error("cartera: no se pudo guardar el reverso del abono");
+        var eb = bus();
+        if (eb && typeof eb.emit === "function") eb.emit(REVERSO_ABONO + ":registrado", { payload: payload });
+        return r;
+      });
+    });
+  }
+
+  /* LedgerSnapshotIndex: single-pass O(F log F + S) snapshot cache keyed by (todos, ventas)
+     references + lengths so batch projections (e.g. 200 clients) sort todos ONCE and build the
+     sales restoration DAG ONCE while preserving 100% cent-for-cent parity with single-client calls. */
+  var _EMPTY_VENTAS_KEY = Object.freeze([]);
+  var _snapshotCache = typeof WeakMap === "function" ? new WeakMap() : null;
+  var _snapshotStats = { builds: 0, hits: 0, sorts: 0, dagBuilds: 0 };
+
+  function _obtenerIndiceSnapshot(todos, ventas) {
+    var vKey = Array.isArray(ventas) ? ventas : _EMPTY_VENTAS_KEY;
+    var tLen = Array.isArray(todos) ? todos.length : 0;
+    var vLen = Array.isArray(ventas) ? ventas.length : -1;
+    var tLastId = tLen > 0 && todos[tLen - 1] ? String(todos[tLen - 1].id || "") : "";
+    if (_snapshotCache && Array.isArray(todos)) {
+      var byVentas = _snapshotCache.get(todos);
+      if (byVentas) {
+        var cached = byVentas.get(vKey);
+        if (cached && cached.tLen === tLen && cached.vLen === vLen && cached.tLastId === tLastId) {
+          _snapshotStats.hits++;
+          return cached;
+        }
+      }
+    }
+    _snapshotStats.builds++;
+    _snapshotStats.sorts++;
+    var sorted = (todos || []).slice().sort(function (a, b) { return String(a.id).localeCompare(String(b.id)); });
+    var opGroups = new Map();
+    var opKeysByClient = new Map();
+    var cargosYAbonosByClient = new Map();
+    var aplicacionesByClient = new Map();
+    var vinculosFactsByClient = new Map();
+    var reversosByClient = new Map();
+    var recibidasGlobal = Object.create(null);
+
+    for (var i = 0; i < sorted.length; i++) {
+      var h = sorted[i];
+      if (!h) continue;
+      var d = _d(h);
+      var cid = String(d.clienteId || "");
+      if (h.tipo === TIPOS.abono || h.tipo === TIPOS.cargo) {
+        if (cid) {
+          var arr = cargosYAbonosByClient.get(cid);
+          if (!arr) { arr = []; cargosYAbonosByClient.set(cid, arr); }
+          arr.push(h);
+        }
+        if (d.opId) {
+          var opk = String(d.opId);
+          var g = opGroups.get(opk);
+          if (!g) { g = []; opGroups.set(opk, g); }
+          g.push(h);
+          if (cid) {
+            var ckSet = opKeysByClient.get(cid);
+            if (!ckSet) { ckSet = new Set(); opKeysByClient.set(cid, ckSet); }
+            ckSet.add(opk);
+          }
+        }
+        if (h.tipo === TIPOS.cargo && d.ventaId) {
+          recibidasGlobal[String(d.ventaId)] = true;
+        }
+      } else if (h.tipo === APLICACION) {
+        if (cid) {
+          var appArr = aplicacionesByClient.get(cid);
+          if (!appArr) { appArr = []; aplicacionesByClient.set(cid, appArr); }
+          appArr.push(h);
+        }
+      } else if (h.tipo === VINCULO) {
+        if (cid) {
+          var vArr = vinculosFactsByClient.get(cid);
+          if (!vArr) { vArr = []; vinculosFactsByClient.set(cid, vArr); }
+          vArr.push(h);
+        }
+      } else if (h.tipo === REVERSO_ABONO) {
+        if (cid) {
+          var rArr = reversosByClient.get(cid);
+          if (!rArr) { rArr = []; reversosByClient.set(cid, rArr); }
+          rArr.push(h);
+        }
+      }
+    }
+
+    _snapshotStats.dagBuilds++;
+    var porId = Object.create(null), restauradaDe = Object.create(null), restorationBranches = new Map();
+    var saleRows = new Map(), rejectedSaleIds = new Set();
+    var ambiguousByClient = new Map();
+    var ventasByClient = new Map();
+    function _incAmb(c) { if (c) ambiguousByClient.set(c, (ambiguousByClient.get(c) || 0) + 1); }
+    function owner(v) { return String(v && v.clienteId || ""); }
+    function relevant(v) {
+      return JSON.stringify([owner(v), String(v.restauracionDe || ""), !!v.anulada, !!v.devuelta,
+        Number(v.precioUnit) || 0, Number(v.cantidad) || 0, v.info && v.info.formaPago || "", !!(v.info && v.info.fiadoAtomico === true),
+        Number(new Date(v.fecha).getTime()) || 0]);
+    }
+    if (Array.isArray(ventas)) {
+      for (var vi = 0; vi < ventas.length; vi++) {
+        var v = ventas[vi];
+        if (!v || !v.id) continue;
+        var sid = String(v.id), sl = saleRows.get(sid);
+        if (!sl) { sl = []; saleRows.set(sid, sl); }
+        sl.push(v);
+      }
+      saleRows.forEach(function (list, id) {
+        var baseRel = relevant(list[0]);
+        if (list.some(function (v) { return relevant(v) !== baseRel; })) {
+          rejectedSaleIds.add(id);
+          var seenOwners = new Set();
+          list.forEach(function (v) { var o = owner(v); if (o && !seenOwners.has(o)) { seenOwners.add(o); _incAmb(o); } });
+          return;
+        }
+        porId[id] = list[0];
+        var ow = owner(list[0]);
+        if (ow) {
+          var vc = ventasByClient.get(ow);
+          if (!vc) { vc = []; ventasByClient.set(ow, vc); }
+          vc.push(list[0]);
+        }
+      });
+      var porIdKeys = Object.keys(porId);
+      for (var pi = 0; pi < porIdKeys.length; pi++) {
+        var id = porIdKeys[pi], vp = porId[id], parent = String(vp.restauracionDe || "");
+        if (!parent) continue;
+        var root = porId[parent];
+        if (rejectedSaleIds.has(parent) || (root && owner(root) && owner(vp) && owner(root) !== owner(vp))) {
+          var o1 = owner(vp), o2 = owner(root);
+          if (o1) _incAmb(o1);
+          if (o2 && o2 !== o1) _incAmb(o2);
+          continue;
+        }
+        var bl = restorationBranches.get(parent);
+        if (!bl) { bl = []; restorationBranches.set(parent, bl); }
+        bl.push(vp);
+      }
+      var remaining = new Map(), liveCount = new Map(), parents = new Map(), ready = [];
+      for (var ki = 0; ki < porIdKeys.length; ki++) {
+        var kid = porIdKeys[ki];
+        var deg = (restorationBranches.get(kid) || []).length;
+        remaining.set(kid, deg);
+        liveCount.set(kid, porId[kid].anulada ? 0 : 1);
+        if (!deg) ready.push(kid);
+      }
+      restorationBranches.forEach(function (list, parent) {
+        for (var li = 0; li < list.length; li++) parents.set(String(list[li].id), parent);
+      });
+      for (var ri = 0; ri < ready.length; ri++) {
+        var child = ready[ri], par = parents.get(child);
+        if (!remaining.has(par)) continue;
+        liveCount.set(par, Math.min(2, liveCount.get(par) + liveCount.get(child)));
+        var left = remaining.get(par) - 1;
+        remaining.set(par, left);
+        if (!left) ready.push(par);
+      }
+      restorationBranches.forEach(function (list, parent) {
+        var unknown = list.some(function (v) { return remaining.get(String(v.id)) !== 0; });
+        var viable = list.filter(function (v) { return liveCount.get(String(v.id)) > 0; });
+        if (!unknown && viable.length === 1) { restauradaDe[parent] = viable[0]; return; }
+        if (!unknown && !viable.length) { if (list.length === 1) restauradaDe[parent] = list[0]; return; }
+        var root = porId[parent], seenO = new Set();
+        if (owner(root)) { seenO.add(owner(root)); _incAmb(owner(root)); }
+        list.forEach(function (v) { var o = owner(v); if (o && !seenO.has(o)) { seenO.add(o); _incAmb(o); } });
+      });
+      var done = new Set();
+      for (var ci = 0; ci < porIdKeys.length; ci++) {
+        var cid0 = porIdKeys[ci];
+        var path = [], seen = new Map(), next = cid0;
+        while (next && !done.has(next) && porId[next] && restauradaDe[next]) {
+          if (seen.has(next)) {
+            var cycle = path.slice(seen.get(next)), seenCO = new Set();
+            cycle.forEach(function (k) {
+              var o = owner(porId[k]);
+              if (o && !seenCO.has(o)) { seenCO.add(o); _incAmb(o); }
+              delete restauradaDe[k];
+            });
+            break;
+          }
+          seen.set(next, path.length); path.push(next); next = String(restauradaDe[next].id);
+        }
+        for (var xi = 0; xi < path.length; xi++) done.add(path[xi]);
+      }
+    }
+
+    var recibidasEfectivasGlobal = Object.create(null);
+    if (Array.isArray(ventas)) {
+      var recKeys = Object.keys(recibidasGlobal);
+      for (var rki = 0; rki < recKeys.length; rki++) {
+        var rid = recKeys[rki], rv = porId[rid];
+        var ref = rv ? _ventaEfectiva(rv, restauradaDe, {}) : null;
+        recibidasEfectivasGlobal[String(ref && ref.id || rid)] = true;
+      }
+    }
+
+    var index = {
+      tLen: tLen, vLen: vLen, tLastId: tLastId,
+      opGroups: opGroups, opKeysByClient: opKeysByClient,
+      cargosYAbonosByClient: cargosYAbonosByClient,
+      aplicacionesByClient: aplicacionesByClient,
+      vinculosFactsByClient: vinculosFactsByClient,
+      reversosByClient: reversosByClient,
+      porId: porId, restauradaDe: restauradaDe,
+      ambiguousByClient: ambiguousByClient,
+      ventasByClient: ventasByClient,
+      recibidasEfectivasGlobal: recibidasEfectivasGlobal
+    };
+    if (_snapshotCache && Array.isArray(todos)) {
+      var mapV = _snapshotCache.get(todos);
+      if (!mapV) { mapV = new WeakMap(); _snapshotCache.set(todos, mapV); }
+      mapV.set(vKey, index);
+    }
+    return index;
   }
 
   /* Funcion PURA (sin storage): todos = hechos; ventas = ventas actuales o null (=> montos guardados). */
   function calcularSaldo(todos, clienteId, ventas) {
-    // EXPERIMENT: exact payment identities only. Never modify original facts.
-    var aliases = new Map(), groups = new Map(), ambiguous = 0;
-    var sorted = todos.slice().sort(function(a,b){return String(a.id).localeCompare(String(b.id));});
-    sorted.forEach(function(h){
-      var d=_d(h);
-      if((h.tipo!==TIPOS.abono&&h.tipo!==TIPOS.cargo)||!d.opId)return;
-      var key=String(d.opId);
-      var g=groups.get(key)||[];g.push(h);groups.set(key,g);
-    });
-    groups.forEach(function(g){
-      if(!g.some(function(h){return String(_d(h).clienteId)===String(clienteId);}))return;
-      function fingerprint(h){var d=_d(h);return JSON.stringify([h.tipo,String(d.clienteId),Number(d.monto),d.motivo||'',String(d.ventaId||'')]);}
-      if(g.some(function(h){return fingerprint(h)!==fingerprint(g[0]);})){ambiguous++;return;}
-      if(g[0].tipo===TIPOS.abono)g.slice(1).forEach(function(h){aliases.set(String(h.id),String(g[0].id));});
-    });
-    todos=todos.filter(function(h){return !aliases.has(String(h.id));}).map(function(h){
-      if(h.tipo!==APLICACION)return h;
-      var d=_d(h),canonical=aliases.get(String(d.abonoId));
-      if(!canonical||String(d.clienteId)!==String(clienteId))return h;
-      var copy=Object.assign({},d,{abonoId:canonical});
-      return Object.assign({},h,{datos:_anidado(h)?Object.assign({},h.datos,{payload:copy}):copy});
-    });
-    var mios = _sinDuplicados(todos.filter(function (h) {
-      return (h.tipo === TIPOS.cargo || h.tipo === TIPOS.abono) &&
-        String(_d(h).clienteId || "") === String(clienteId);
-    }), "clienteId");
-    var vinculos = _vinculosManuales(todos, clienteId);
-    var porId = Object.create(null), restauradaDe = Object.create(null), restorationBranches = new Map();
-    var saleRows=new Map(), rejectedSaleIds=new Set();
-    function owner(v){return String(v&&v.clienteId||"");}
-    function relevant(v){return JSON.stringify([owner(v),String(v.restauracionDe||""),!!v.anulada,!!v.devuelta,
-      Number(v.precioUnit)||0,Number(v.cantidad)||0,v.info&&v.info.formaPago||"",!!(v.info&&v.info.fiadoAtomico===true),
-      Number(new Date(v.fecha).getTime())||0]);}
-    (ventas||[]).forEach(function(v){
-      if(!v||!v.id)return;
-      var id=String(v.id),list=saleRows.get(id)||[];list.push(v);saleRows.set(id,list);
-    });
-    saleRows.forEach(function(list,id){
-      if(list.some(function(v){return relevant(v)!==relevant(list[0]);})){
-        rejectedSaleIds.add(id);
-        if(list.some(function(v){return owner(v)===String(clienteId);}))ambiguous++;
-        return;
-      }
-      porId[id]=list[0];
-    });
-    Object.keys(porId).forEach(function(id){
-      var v=porId[id],parent=String(v.restauracionDe||"");if(!parent)return;
-      var root=porId[parent];
-      if(rejectedSaleIds.has(parent)||(root&&owner(root)&&owner(v)&&owner(root)!==owner(v))){
-        if(owner(v)===String(clienteId)||owner(root)===String(clienteId))ambiguous++;
-        return;
-      }
-      var list=restorationBranches.get(parent)||[];list.push(v);restorationBranches.set(parent,list);
-    });
-    // Count live descendants bottom-up. A cancelled sibling without a live
-    // descendant cannot compete with a single effective restoration.
-    // Saturate at 2; unresolved nodes are cycles and stay ambiguous.
-    var remaining=new Map(), liveCount=new Map(), parents=new Map(), ready=[];
-    Object.keys(porId).forEach(function(id){
-      remaining.set(id,(restorationBranches.get(id)||[]).length);
-      liveCount.set(id,porId[id].anulada?0:1);
-      if(!remaining.get(id))ready.push(id);
-    });
-    restorationBranches.forEach(function(list,parent){
-      list.forEach(function(v){parents.set(String(v.id),parent);});
-    });
-    for(var ri=0;ri<ready.length;ri++){
-      var child=ready[ri], parent=parents.get(child);
-      if(!remaining.has(parent))continue;
-      liveCount.set(parent,Math.min(2,liveCount.get(parent)+liveCount.get(child)));
-      var left=remaining.get(parent)-1;remaining.set(parent,left);
-      if(!left)ready.push(parent);
-    }
-    restorationBranches.forEach(function(list,parent){
-      var unknown=list.some(function(v){return remaining.get(String(v.id))!==0;});
-      var viable=list.filter(function(v){return liveCount.get(String(v.id))>0;});
-      if(!unknown&&viable.length===1){restauradaDe[parent]=viable[0];return;}
-      if(!unknown&&!viable.length){if(list.length===1)restauradaDe[parent]=list[0];return;}
-      var root=porId[parent];
-      if(owner(root)===String(clienteId)||list.some(function(v){return owner(v)===String(clienteId);}))ambiguous++;
-    });
-    var done=new Set();
-    Object.keys(porId).forEach(function(id){
-      var path=[],seen=new Map(),next=id;
-      while(next&&!done.has(next)&&porId[next]&&restauradaDe[next]){
-        if(seen.has(next)){
-          var cycle=path.slice(seen.get(next));
-          if(cycle.some(function(k){return owner(porId[k])===String(clienteId);}))ambiguous++;
-          cycle.forEach(function(k){delete restauradaDe[k];});
-          break;
+    var cidStr = String(clienteId);
+    var idx = _obtenerIndiceSnapshot(todos, ventas);
+    var aliases = new Map(), ambiguous = idx.ambiguousByClient.get(cidStr) || 0;
+    var hasAliasFecha = typeof _rangoFechaHecho === "function";
+    var aliasFechaRango = hasAliasFecha ? new Map() : null;
+    var clientOpKeys = idx.opKeysByClient.get(cidStr);
+    if (clientOpKeys) {
+      clientOpKeys.forEach(function (opk) {
+        var g = idx.opGroups.get(opk);
+        if (!g || !g.length) return;
+        function fingerprint(h) { var d = _d(h); return JSON.stringify([h.tipo, String(d.clienteId), Number(d.monto), d.motivo || "", String(d.ventaId || "")]); }
+        var fp0 = fingerprint(g[0]);
+        if (g.some(function (h) { return fingerprint(h) !== fp0; })) { ambiguous++; return; }
+        if (g[0].tipo === TIPOS.abono) {
+          for (var gi = 1; gi < g.length; gi++) aliases.set(String(g[gi].id), String(g[0].id));
+          if (hasAliasFecha && g.length > 1) {
+            var minT = Infinity, maxT = -Infinity;
+            for (var fi = 0; fi < g.length; fi++) {
+              var rg = _rangoFechaHecho(g[fi]);
+              if (rg[0] < minT) minT = rg[0];
+              if (rg[1] > maxT) maxT = rg[1];
+            }
+            if (minT !== maxT) aliasFechaRango.set(String(g[0].id), [minT, maxT]);
+          }
         }
-        seen.set(next,path.length);path.push(next);next=String(restauradaDe[next].id);
-      }
-      path.forEach(function(k){done.add(k);});
-    });
-    // Workshop: known direct sale receipts describe one full obligation, not partial charges.
-    // Keep all immutable facts; collapse only matching stored values within a verified sale.
+      });
+    }
+
+    var rawClientFacts = idx.cargosYAbonosByClient.get(cidStr) || [];
+    var mios = _sinDuplicados(
+      aliases.size ? rawClientFacts.filter(function (h) { return !aliases.has(String(h.id)); }) : rawClientFacts,
+      "clienteId"
+    );
+    var rawVinculos = idx.vinculosFactsByClient.get(cidStr) || [];
+    var vinculos = rawVinculos.length ? _vinculosManuales(rawVinculos, clienteId) : Object.create(null);
+    var porId = idx.porId, restauradaDe = idx.restauradaDe;
+
     var saleGroups = new Map(), saleAliases = new Map(), suppressed = new Set();
-    mios.forEach(function(h){
-      var d=_d(h), v=porId[String(d.ventaId||"")];
-      if(h.tipo!==TIPOS.cargo||!v||String(v.clienteId||"")!==String(clienteId))return;
-      var effective=_ventaEfectiva(v,restauradaDe,{});
-      if(!effective||effective.anulada||effective.devuelta||!effective.info||effective.info.formaPago!=="fiado"||
-        String(effective.clienteId||"")!==String(clienteId))return;
-      var key=String(effective.id), g=saleGroups.get(key)||[];
-      g.push(h);saleGroups.set(key,g);
-    });
+    for (var mi = 0; mi < mios.length; mi++) {
+      var mh = mios[mi], md = _d(mh), mv = porId[String(md.ventaId || "")];
+      if (mh.tipo !== TIPOS.cargo || !mv || String(mv.clienteId || "") !== cidStr) continue;
+      var effective = _ventaEfectiva(mv, restauradaDe, {});
+      if (!effective || effective.anulada || effective.devuelta || !effective.info || effective.info.formaPago !== "fiado" ||
+          String(effective.clienteId || "") !== cidStr) continue;
+      var skey = String(effective.id), sg = saleGroups.get(skey);
+      if (!sg) { sg = []; saleGroups.set(skey, sg); }
+      sg.push(mh);
+    }
     var manualEffective = new Set();
-    mios.forEach(function(h){
-      var d=_d(h), id=vinculos[String(h.id)], v=porId[id];
-      if(h.tipo!==TIPOS.cargo||d.ventaId||!id||!v||String(v.clienteId||"")!==String(clienteId))return;
-      var effective=_ventaEfectiva(v,restauradaDe,{});
-      if(effective&& !effective.anulada && !effective.devuelta && effective.info && effective.info.formaPago==="fiado" && String(effective.clienteId||"")===String(clienteId))manualEffective.add(String(effective.id));
+    for (var mj = 0; mj < mios.length; mj++) {
+      var mhj = mios[mj], mdj = _d(mhj), midj = vinculos[String(mhj.id)], mvj = porId[midj];
+      if (mhj.tipo !== TIPOS.cargo || mdj.ventaId || !midj || !mvj || String(mvj.clienteId || "") !== cidStr) continue;
+      var effj = _ventaEfectiva(mvj, restauradaDe, {});
+      if (effj && !effj.anulada && !effj.devuelta && effj.info && effj.info.formaPago === "fiado" && String(effj.clienteId || "") === cidStr) {
+        manualEffective.add(String(effj.id));
+      }
+    }
+    saleGroups.forEach(function (g, key) {
+      if (manualEffective.has(key)) { ambiguous++; return; }
+      if (g.length < 2) return;
+      var cents = _centavos(_d(g[0]).monto);
+      if (cents <= 0 || g.some(function (h) { return _centavos(_d(h).monto) !== cents; })) { ambiguous++; return; }
+      g.sort(function (a, b) { return String(a.id).localeCompare(String(b.id)); });
+      var canonical = "venta:" + String(_d(g[0]).ventaId);
+      g.forEach(function (h, i) { saleAliases.set("venta:" + String(_d(h).ventaId), canonical); if (i) suppressed.add(String(h.id)); });
     });
-    saleGroups.forEach(function(g,key){
-      if(manualEffective.has(key)){ambiguous++;return;}
-      if(g.length<2)return;
-      var cents=_centavos(_d(g[0]).monto);
-      if(cents<=0||g.some(function(h){return _centavos(_d(h).monto)!==cents;})){ambiguous++;return;}
-      g.sort(function(a,b){return String(a.id).localeCompare(String(b.id));});
-      var canonical="venta:"+String(_d(g[0]).ventaId);
-      g.forEach(function(h,i){saleAliases.set("venta:"+String(_d(h).ventaId),canonical);if(i)suppressed.add(String(h.id));});
-    });
-    mios=mios.filter(function(h){return !suppressed.has(String(h.id));});
+    if (suppressed.size) mios = mios.filter(function (h) { return !suppressed.has(String(h.id)); });
+
     var centavos = 0;
     var movimientos = mios.map(function (h) {
       var esCargo = h.tipo === TIPOS.cargo;
@@ -592,54 +928,49 @@
         ventaId = propio || manualId;
         manual = !propio && !!manualId;
         var v = ventas && ventaId ? porId[ventaId] : null;
-        // v490 (2026-10-13): a walk-in sale (no customer) also follows the sale,
-        // so a receipt left by a failed walk-in -> on-account save adds 0 while
-        // the sale is still cash. Sales of ANOTHER customer keep the stored amount.
-        if (v && (String(v.clienteId || "") === String(clienteId) || !v.clienteId)) {
+        if (v && (String(v.clienteId || "") === cidStr || !v.clienteId)) {
           aporta = _centavosVenta(_ventaEfectiva(v, restauradaDe, {}));
         }
       }
       centavos += (esCargo ? -1 : 1) * aporta;
+      var fechaMov = h.ts, rango = null;
+      if (hasAliasFecha) {
+        var rgFecha = _rangoFechaHecho(h);
+        fechaMov = (h.ts != null && h.ts !== "") ? h.ts : (rgFecha[0] > 0 ? rgFecha[0] : h.ts);
+        rango = aliasFechaRango.get(String(h.id)) || (rgFecha[0] !== rgFecha[1] ? rgFecha : null);
+      }
       var mov = { id: h.id, tipo: esCargo ? "cargo" : "abono", monto: aporta / 100,
-        motivo: d.motivo || "", quien: d.quien || "", fecha: h.ts };
+        motivo: d.motivo || "", quien: d.quien || "", fecha: fechaMov };
+      if (!esCargo && d.metodoPago) mov.metodoPago = String(d.metodoPago);
+      if (!esCargo && rango) mov.fechaRango = rango;
       if (esCargo) { mov.montoOriginal = guardado / 100; mov.ventaId = ventaId; mov.vinculoManual = manual; }
       return mov;
     });
-    /* New fiado sales carry a durable obligation with their sale record.
-       If the second-stage receipt was interrupted, derive it here. If the
-       receipt was saved, it wins and the synthetic charge disappears.
-       Legacy (unmarked) sales retain the receipt-only behavior. */
+
     if (Array.isArray(ventas)) {
-      var recibidas = Object.create(null);
-      todos.forEach(function (h) {
-        if (h.tipo !== TIPOS.cargo) return;
-        var d = _d(h);
-        if (d.ventaId) recibidas[String(d.ventaId)] = true;
-      });
-      mios.forEach(function (h) {
-        if (h.tipo !== TIPOS.cargo) return;
-        var mid = vinculos[String(h.id)];
-        if (mid) recibidas[String(mid)] = true;
-      });
-      // An annulled sale and its restored copy are ONE effective debt.
-      // Dedupe by effective ID, not by the historical sale ID being traversed.
-      var recibidasEfectivas = Object.create(null), vistasEfectivas = Object.create(null);
-      Object.keys(recibidas).forEach(function (id) {
-        var v = porId[id];
-        var efectiva = v ? _ventaEfectiva(v, restauradaDe, {}) : null;
-        recibidasEfectivas[String(efectiva && efectiva.id || id)] = true;
-      });
-      Object.keys(porId).forEach(function (id) {
-        var v = porId[id];
-        if (!v || !v.info || v.info.fiadoAtomico !== true ||
-            v.info.formaPago !== "fiado" || String(v.clienteId || "") !== String(clienteId)) return;
-        var efectiva = _ventaEfectiva(v, restauradaDe, {});
-        if (!efectiva || !efectiva.id) return;
+      var recibidasEfectivas = Object.assign(Object.create(null), idx.recibidasEfectivasGlobal);
+      for (var mk = 0; mk < mios.length; mk++) {
+        var mhk = mios[mk];
+        if (mhk.tipo !== TIPOS.cargo) continue;
+        var midk = vinculos[String(mhk.id)];
+        if (midk) {
+          var vk = porId[midk];
+          var effk = vk ? _ventaEfectiva(vk, restauradaDe, {}) : null;
+          recibidasEfectivas[String(effk && effk.id || midk)] = true;
+        }
+      }
+      var vistasEfectivas = Object.create(null);
+      var clientSales = idx.ventasByClient.get(cidStr) || [];
+      for (var si = 0; si < clientSales.length; si++) {
+        var sv = clientSales[si];
+        if (!sv || !sv.info || sv.info.fiadoAtomico !== true || sv.info.formaPago !== "fiado") continue;
+        var efectiva = _ventaEfectiva(sv, restauradaDe, {});
+        if (!efectiva || !efectiva.id) continue;
         var vigenteId = String(efectiva.id);
-        if (vistasEfectivas[vigenteId] || recibidasEfectivas[vigenteId]) return;
+        if (vistasEfectivas[vigenteId] || recibidasEfectivas[vigenteId]) continue;
         vistasEfectivas[vigenteId] = true;
         var importe = _centavosVenta(efectiva);
-        if (importe <= 0) return;
+        if (importe <= 0) continue;
         centavos -= importe;
         movimientos.push({
           id: "fiado-venta-" + vigenteId, tipo: "cargo", monto: importe / 100,
@@ -647,37 +978,99 @@
           quien: "", fecha: Number(new Date(efectiva.fecha).getTime()) || 0,
           ventaId: vigenteId, vinculoManual: false, fiadoAtomico: true
         });
+      }
+    }
+    movimientos.sort(function (a, b) { return (Number(a.fecha) || 0) - (Number(b.fecha) || 0); });
+
+    var effectiveClaims = new Map();
+    for (var ei = 0; ei < movimientos.length; ei++) {
+      var em = movimientos[ei];
+      if (em.tipo !== "cargo" || !em.ventaId) continue;
+      var ev = porId[String(em.ventaId)];
+      if (!ev || String(ev.clienteId || "") !== cidStr) continue;
+      var ee = _ventaEfectiva(ev, restauradaDe, {});
+      if (!ee || ee.anulada || ee.devuelta || !ee.info || ee.info.formaPago !== "fiado" || String(ee.clienteId || "") !== cidStr) continue;
+      var eid = String(ee.id), elist = effectiveClaims.get(eid);
+      if (!elist) { elist = []; effectiveClaims.set(eid, elist); }
+      elist.push(em);
+    }
+    var clientSales2 = idx.ventasByClient.get(cidStr) || [];
+    for (var s2 = 0; s2 < clientSales2.length; s2++) {
+      var sv2 = clientSales2[s2];
+      var se2 = _ventaEfectiva(sv2, restauradaDe, {});
+      var claims = se2 && effectiveClaims.get(String(se2.id));
+      if (claims && claims.length === 1 && !claims[0].vinculoManual) saleAliases.set("venta:" + String(sv2.id), claveCargo(claims[0]));
+    }
+
+    var clientApps = idx.aplicacionesByClient.get(cidStr) || [];
+    if (aliases.size || saleAliases.size) {
+      clientApps = clientApps.map(function (h) {
+        var d = _d(h);
+        var copy = Object.assign({}, d);
+        var changed = false;
+        if (aliases.size) {
+          var canon = aliases.get(String(d.abonoId));
+          if (canon) { copy.abonoId = canon; changed = true; }
+        }
+        if (saleAliases.size) {
+          if (Array.isArray(d.partes)) {
+            copy.partes = d.partes.map(function (p) {
+              var remapped = saleAliases.get(String(p.cargoKey));
+              return remapped ? Object.assign({}, p, { cargoKey: remapped }) : p;
+            });
+            changed = true;
+          }
+          if (d.cargoKey && saleAliases.has(String(d.cargoKey))) {
+            copy.cargoKey = saleAliases.get(String(d.cargoKey));
+            changed = true;
+          }
+        }
+        return changed ? Object.assign({}, h, { datos: _anidado(h) ? Object.assign({}, h.datos, { payload: copy }) : copy }) : h;
       });
     }
-    movimientos.sort(function (a, b) { return a.fecha - b.fecha; });
-    // Map historical keys to the sole known effective obligation, including synthetic receipts.
-    // One pass over projected debts and one pass over sales; never merge ambiguous claims.
-    var effectiveClaims=new Map();
-    movimientos.forEach(function(m){
-      if(m.tipo!=="cargo"||!m.ventaId)return;
-      var v=porId[String(m.ventaId)];
-      if(!v||String(v.clienteId||"")!==String(clienteId))return;
-      var e=_ventaEfectiva(v,restauradaDe,{});
-      if(!e||e.anulada||e.devuelta||!e.info||e.info.formaPago!=="fiado"||String(e.clienteId||"")!==String(clienteId))return;
-      var id=String(e.id),list=effectiveClaims.get(id)||[];list.push(m);effectiveClaims.set(id,list);
-    });
-    Object.keys(porId).forEach(function(id){
-      var v=porId[id];
-      if(String(v.clienteId||"")!==String(clienteId))return;
-      var e=_ventaEfectiva(v,restauradaDe,{});
-      var claims=e&&effectiveClaims.get(String(e.id));
-      if(claims&&claims.length===1&&!claims[0].vinculoManual) saleAliases.set("venta:"+id,claveCargo(claims[0]));
-    });
-    todos=todos.map(function(h){
-      var d=_d(h);
-      if(h.tipo!==APLICACION||String(d.clienteId)!==String(clienteId))return h;
-      function remap(k){return saleAliases.get(String(k))||k;}
-      var copy=Object.assign({},d);
-      if(Array.isArray(d.partes))copy.partes=d.partes.map(function(p){return Object.assign({},p,{cargoKey:remap(p.cargoKey)});});
-      if(d.cargoKey)copy.cargoKey=remap(d.cargoKey);
-      return Object.assign({},h,{datos:_anidado(h)?Object.assign({},h.datos,{payload:copy}):copy});
-    });
-    _marcarConsumos(movimientos, todos, clienteId);
+    var rawReversos = idx.reversosByClient.get(cidStr) || [];
+    var abonosRevertidos = Object.create(null);
+    if (rawReversos.length) {
+      var abonosPorId = Object.create(null);
+      for (var ai = 0; ai < movimientos.length; ai++) {
+        if (movimientos[ai].tipo === "abono") abonosPorId[String(movimientos[ai].id)] = movimientos[ai];
+      }
+      var revOpVistos = Object.create(null);
+      for (var rvi = 0; rvi < rawReversos.length; rvi++) {
+        var rh = rawReversos[rvi], rd = _d(rh);
+        var rop = rd.opId ? String(rd.opId) : "";
+        if (rop && revOpVistos[rop]) continue;
+        var origAbId = String(rd.abonoId || "");
+        var canonAbId = aliases.get(origAbId) || origAbId;
+        var abOrig = abonosPorId[canonAbId];
+        if (!abOrig || abonosRevertidos[canonAbId]) continue;
+        var revCent = _centavos(rd.monto || abOrig.monto);
+        if (revCent <= 0 || revCent > _centavos(abOrig.monto)) continue;
+        if (rop) revOpVistos[rop] = true;
+        abonosRevertidos[canonAbId] = true;
+        centavos -= revCent;
+        abOrig.revertido = true;
+        var revFecha = (rh.ts != null && rh.ts !== "") ? rh.ts : (hasAliasFecha ? _rangoFechaHecho(rh)[0] : 0);
+        movimientos.push({
+          id: rh.id,
+          tipo: "reverso_abono",
+          monto: revCent / 100,
+          motivo: "DEV ABONO" + (rd.motivo ? " · " + String(rd.motivo) : ""),
+          quien: rd.quien || "",
+          fecha: revFecha,
+          abonoId: canonAbId,
+          metodoPago: rd.metodoPago || abOrig.metodoPago || ""
+        });
+      }
+      if (Object.keys(abonosRevertidos).length) {
+        movimientos.sort(function (a, b) { return (Number(a.fecha) || 0) - (Number(b.fecha) || 0); });
+        clientApps = clientApps.filter(function (h) {
+          var d = _d(h), ab = aliases.get(String(d.abonoId || "")) || String(d.abonoId || "");
+          return !abonosRevertidos[ab];
+        });
+      }
+    }
+    _marcarConsumos(movimientos, clientApps, clienteId);
     return { saldo: +(centavos / 100).toFixed(2), movimientos: movimientos,
       conflictosAplicacion: movimientos.conflictosAplicacion || 0,
       conflictosIdentidadExperimental: ambiguous,
@@ -870,12 +1263,15 @@
     vincularCargo: vincularCargo,
     aplicarAbono: aplicarAbono,
     desaplicarAbono: desaplicarAbono,
+    revertirAbono: revertirAbono,
     claveCargo: claveCargo,
     desvincularCargo: desvincularCargo,
     opcionesVinculo: opcionesVinculo,
     contarVinculos: contarVinculos,
     vistaCarteraSegunRol: vistaCarteraSegunRol,
     alertaActiva: alertaActiva,
+    _ventasActuales: _ventasActuales,
+    _snapshotStats: _snapshotStats,
     fijarAlerta: fijarAlerta
   };
 })(typeof window !== "undefined" ? window : this);

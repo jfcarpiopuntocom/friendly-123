@@ -1633,13 +1633,14 @@ async function pintarSaldoCartera(clienteId, datoPrometido) {
     // JFC 2026-09-02: credit/abono (saldo a favor) = VERDE; debt/fiado (debe) = ROJO.
     // Paleta semáforo exacta: verde #00C87A, rojo #E8365D.
     const debe = info.saldo < 0;
-    const color = debe ? "#E8365D" : "#00704A";
+    const color = debe ? "#E8365D" : (integridadPendiente ? "#19354B" : "#00704A");
     // BUG FIX (JFC 2026-09-02): esta línea se borró por accidente en v1.7.79, así
     // que `texto` quedaba indefinido → ReferenceError → el saldo NO se pintaba
     // (ni crédito a favor ni deuda). Restaurada.
     const texto = info.saldo === 0
       ? (integridadPendiente ? `${es ? 'Saldo registrado' : 'Recorded balance'} ${fmtMoney(0)}` : `${es ? 'Cuenta saldada · Pagado' : 'Account settled · Paid'} · ${fmtMoney(0)}`)
-      : debe ? `${es ? "Deuda" : "Debt"} ${fmtMoney(-info.saldo)}` : `${es ? "Pagado · Saldo a favor" : "Paid · Credit balance"} ${fmtMoney(info.saldo)}`;
+      : debe ? `${es ? "Deuda" : "Debt"} ${fmtMoney(-info.saldo)}`
+      : (integridadPendiente ? `${es ? 'Saldo registrado' : 'Recorded balance'} ${fmtMoney(info.saldo)}` : `${es ? "Pagado · Saldo a favor" : "Paid · Credit balance"} ${fmtMoney(info.saldo)}`);
     // #3 (JFC 2026-09-02): fecha coherente con el idioma activo en toda la app.
     const fmtFechaLoc = (ymd) => { try { const p = ymd.split("-").map(Number); return new Date(p[0], p[1] - 1, p[2]).toLocaleDateString((window.OCI18n && window.OCI18n.locale()) || "en-US"); } catch (_) { return ymd; } };
     // Ítems y expiración del crédito (abono): "el credit solo se puede gastar en

@@ -60,23 +60,14 @@
      --------------------------------------------------------------------------- */
   function _d(h) { return (h && h.datos && h.datos.payload) ? h.datos.payload : ((h && h.datos) || {}); }
   function _anidado(h) { return !!(h && h.datos && h.datos.payload); }
-  function _sinDuplicados(hs, campoDueno) {
-    var grupos = {};
-    hs.forEach(function (h) {
-      var d = _d(h);
-      var k = [h.tipo, d[campoDueno], d.monto, d.motivo || "", Math.floor((Number(h.ts) || 0) / 2000)].join("|");
-      (grupos[k] = grupos[k] || []).push(h);
-    });
-    var out = [];
-    Object.keys(grupos).forEach(function (k) {
-      var g = grupos[k];
-      var an = g.filter(_anidado);
-      var pl = g.filter(function (h) { return !_anidado(h); });
-      /* Un anidado + un plano en la misma ventana = el par que dejo el bug.
-         Se cuenta una sola vez. Si son todos de la misma forma, son
-         movimientos distintos de verdad y van todos. */
-      if (an.length && pl.length) out = out.concat(an.length >= pl.length ? an : pl);
-      else out = out.concat(g);
+  function _dedupPorId(hs) {
+    var vistos = Object.create(null), out = [];
+    (hs || []).forEach(function (h) {
+      if (!h) return;
+      var k = h.id != null ? String(h.id) : "";
+      if (k && vistos[k]) return;
+      if (k) vistos[k] = true;
+      out.push(h);
     });
     return out;
   }
@@ -136,25 +127,51 @@
   // ---------------------------------------------------------------------------
 
   function hechosDe(clienteId, contexto) {
-    if (contexto) return Promise.resolve(_sinDuplicados(contexto.todos.filter(function (h) { return String(_d(h).clienteId || "") === String(clienteId); }), "clienteId"));
+    if (contexto) {
+      var listaCtx = contexto.porCliente ? (contexto.porCliente.get(String(clienteId)) || []) : contexto.todos.filter(function (h) { return String(_d(h).clienteId || "") === String(clienteId); });
+      return Promise.resolve(_dedupPorId(listaCtx));
+    }
     if (!global.AMG || !global.AMG.Hechos || !global.AMG.Hechos.todos) {
       return Promise.resolve([]);
     }
     return global.AMG.Hechos.todos().then(function (todos) {
-      return _sinDuplicados((todos || []).filter(function (h) {
+      return _dedupPorId((todos || []).filter(function (h) {
         return String(_d(h).clienteId || "") === String(clienteId);
-      }), "clienteId");
+      }));
     }).catch(function (e) {
       try { console.error("plan-pagos: no se pudieron leer los hechos", e); } catch (_) {}
-      return [];
+      var err = e instanceof Error ? e : new Error(String(e || "No se pudo leer el historial"));
+      err._planLecturaError = true;
+      throw err;
     });
   }
 
   /* hechos.js sella con ts, no con fecha. Leer h.fecha daba 0 para TODOS los
      hechos, y el orden y el corte "abonos desde que existe el plan" quedaban
      al azar. Se deja h.fecha como respaldo por si algun hecho viejo lo trae. */
+  function rangoFechaDe(h) {
+    var raw = h && (h.ts != null && h.ts !== "" ? h.ts : h.fecha);
+    if (raw == null || raw === "") return [0, 0];
+    if (typeof raw === "number") return Number.isFinite(raw) && raw > 0 ? [raw, raw] : [0, 0];
+    if (typeof raw === "string") {
+      var trimmed = raw.trim();
+      if (!trimmed) return [0, 0];
+      if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+        var p = trimmed.split("-").map(Number);
+        var ini = new Date(p[0], p[1] - 1, p[2], 0, 0, 0, 0).getTime();
+        var fin = new Date(p[0], p[1] - 1, p[2], 23, 59, 59, 999).getTime();
+        return Number.isFinite(ini) && Number.isFinite(fin) ? [ini, fin] : [0, 0];
+      }
+      var num = Number(trimmed);
+      if (Number.isFinite(num) && num > 0) return [num, num];
+      var parsed = Date.parse(trimmed);
+      return Number.isFinite(parsed) && parsed > 0 ? [parsed, parsed] : [0, 0];
+    }
+    var n = Number(raw);
+    return Number.isFinite(n) && n > 0 ? [n, n] : [0, 0];
+  }
   function fechaDe(h) {
-    return Number(h && (h.ts || h.fecha)) || 0;
+    return rangoFechaDe(h)[0];
   }
 
   /* Devuelve el plan vigente, o null. Un plan_pago_anulado posterior lo mata.
@@ -284,7 +301,7 @@
     try {
       if (global.AMG && global.AMG.Cartera && global.AMG.Cartera.saldoDeCliente) {
         var C = global.AMG.Cartera;
-        return (contexto && C.saldoDesdeHechos ? C.saldoDesdeHechos(contexto.todos, duenoId, undefined, contexto.verificar) : C.saldoDeCliente(duenoId)).then(function (s) { return s.saldo; });
+        return Promise.resolve(contexto && C.saldoDesdeHechos ? C.saldoDesdeHechos(contexto.todos, duenoId, contexto.ventas, contexto.verificar) : C.saldoDeCliente(duenoId)).catch(function () { return { saldo: null, saldoProvisional: false, integridad: { ok: false, razon: "balance unavailable" } }; });
       }
       /* SOLO Cartera. Ver el comentario gemelo en consultorio-123: cada app
          consulta su propio modulo de saldo, nunca el primero que exista. */
@@ -294,11 +311,44 @@
 
   function estadoDelPlan(clienteId, ahora, contexto) {
     var hoy = aDia(ahora || Date.now());
+    var H = global.AMG && global.AMG.Hechos, C = global.AMG && global.AMG.Cartera;
+    if (!contexto && H && H.todos && C && C.saldoDesdeHechos) {
+      return H.todos().then(function(todos) {
+        return estadoDelPlan(clienteId, hoy, {todos:todos});
+      }).catch(function(e) { try { console.error('plan-pagos: no se pudieron leer los hechos',e); } catch (_) {} return {hayPlan:null,estado:'error_lectura',error:(e&&e.message)||'No se pudo leer el historial de pagos'}; });
+    }
     return planActivo(clienteId, contexto).then(function (plan) {
       if (!plan) return { hayPlan: false, estado: "sin_plan" };
-      return saldoActual(clienteId, contexto).then(function (saldo) {
-        /* saldo >= 0 significa que no debe nada: el plan esta cumplido.
-           null = no se pudo consultar, y entonces se sigue de largo. */
+      return saldoActual(clienteId, contexto).then(function (cartera) {
+        var saldo = cartera ? cartera.saldo : null;
+        var saldoProvisional = !!(cartera && cartera.saldoProvisional);
+        var integridadPendiente = !!(cartera && cartera.integridad && cartera.integridad.ok === false);
+        var vencidas = cuotasVencidasA(plan, hoy);
+        var esperado = vencidas === plan.numCuotas ? plan.montoTotal :
+          Math.min(plan.montoTotal, +(vencidas * plan.montoCuota).toFixed(2));
+        if (saldoProvisional || integridadPendiente) {
+          return {
+            hayPlan: true,
+            montoCuota: plan.montoCuota,
+            numCuotas: plan.numCuotas,
+            montoTotal: plan.montoTotal,
+            frecuencia: plan.frecuencia,
+            cuotasVencidas: vencidas,
+            esperadoAHoy: esperado,
+            abonadoDesdeElPlan: null,
+            diferencia: null,
+            estado: "en_revision",
+            provisional: true,
+            saldoProvisional: saldoProvisional,
+            integridadPendiente: integridadPendiente,
+            fechaAmbigua: false,
+            razonProvisional: saldoProvisional ? "saldo_provisional" : "integridad_pendiente",
+            proximoVencimiento: proximoVencimiento(plan, hoy),
+            avisarDesdeDias: plan.avisarDesdeDias
+          };
+        }
+        /* saldo >= 0 (verified, non-provisional) means nothing is owed: plan is fulfilled.
+           null = Cartera unavailable; continue with local facts. */
         if (saldo !== null && saldo >= 0) {
           return { hayPlan: true, estado: "cumplido", montoCuota: plan.montoCuota,
                    numCuotas: plan.numCuotas, montoTotal: plan.montoTotal,
@@ -307,13 +357,53 @@
                    diferencia: 0, proximoVencimiento: null,
                    avisarDesdeDias: plan.avisarDesdeDias };
         }
-        return hechosDe(clienteId, contexto).then(function (hs) {
-        var abonado = hs.filter(function (h) {
-          return h.tipo === "cartera_abono" && fechaDe(h) >= plan.creadoEn;
-        }).reduce(function (a, h) { return a + (Number(_d(h).monto) || 0); }, 0);
+        var fechaAmbigua = false;
+        var lecturaAbonos = cartera && Array.isArray(cartera.movimientos)
+          ? Promise.resolve(cartera.movimientos.filter(function (m) {
+              if (m.tipo !== "abono") return false;
+              if (Array.isArray(m.fechaRango)) {
+                if (m.fechaRango[0] < plan.creadoEn && m.fechaRango[1] >= plan.creadoEn) {
+                  fechaAmbigua = true;
+                  return false;
+                }
+                return m.fechaRango[0] >= plan.creadoEn;
+              }
+              return Number(m.fecha) >= plan.creadoEn;
+            }).reduce(function (a, m) { return a + Math.round(m.monto * 100); }, 0) / 100)
+          : hechosDe(clienteId, contexto).then(function (hs) {
+              return hs.filter(function (h) {
+                if (h.tipo !== "cartera_abono") return false;
+                var rg = rangoFechaDe(h);
+                if (rg[0] !== rg[1] && rg[0] < plan.creadoEn && rg[1] >= plan.creadoEn) {
+                  fechaAmbigua = true;
+                  return false;
+                }
+                return rg[0] >= plan.creadoEn;
+              }).reduce(function (a, h) { return a + (Number(_d(h).monto) || 0); }, 0);
+            });
+        return lecturaAbonos.then(function (abonado) {
+        if (fechaAmbigua) {
+          return {
+            hayPlan: true,
+            montoCuota: plan.montoCuota,
+            numCuotas: plan.numCuotas,
+            montoTotal: plan.montoTotal,
+            frecuencia: plan.frecuencia,
+            cuotasVencidas: vencidas,
+            esperadoAHoy: esperado,
+            abonadoDesdeElPlan: null,
+            diferencia: null,
+            estado: "en_revision",
+            provisional: true,
+            saldoProvisional: false,
+            integridadPendiente: false,
+            fechaAmbigua: true,
+            razonProvisional: "fecha_ambigua",
+            proximoVencimiento: proximoVencimiento(plan, hoy),
+            avisarDesdeDias: plan.avisarDesdeDias
+          };
+        }
 
-        var vencidas = cuotasVencidasA(plan, hoy);
-        var esperado = +(vencidas * plan.montoCuota).toFixed(2);
         var diferencia = +(abonado - esperado).toFixed(2);
 
         // avisarDesdeDias corre desde el vencimiento de la cuota mas vieja
@@ -347,7 +437,7 @@
       });
     }).catch(function (e) {
       try { console.error("plan-pagos: no se pudo derivar el estado", e); } catch (_) {}
-      return { hayPlan: false, estado: "sin_plan" };
+      return { hayPlan: null, estado: "error_lectura", error: (e && e.message) || "No se pudo leer el historial de pagos" };
     });
   }
 
@@ -358,8 +448,18 @@
     if (!H || typeof H.todos !== "function") return Promise.reject(new Error("Plan ledger unavailable"));
     return H.todos().then(function (todos) {
       if (!Array.isArray(todos)) throw new Error("Plan ledger unavailable");
+      var porCliente = new Map();
+      for (var i = 0; i < todos.length; i++) {
+        var h = todos[i], cid = String(_d(h).clienteId || "");
+        if (!cid) continue;
+        var arr = porCliente.get(cid);
+        if (!arr) { arr = []; porCliente.set(cid, arr); }
+        arr.push(h);
+      }
+      var C = global.AMG && global.AMG.Cartera;
+      var ventasSnap = C && typeof C._ventasActuales === "function" ? C._ventasActuales() : undefined;
       var verificacion;
-      var contexto = { todos: todos, verificar: function () {
+      var contexto = { todos: todos, porCliente: porCliente, ventas: ventasSnap, verificar: function () {
         if (!verificacion) verificacion = Promise.resolve().then(function () { return H.verificarCadenas(todos); });
         return verificacion;
       } };
@@ -368,14 +468,17 @@
     });
   }
 
-  /* Fecha en palabras: "15 de septiembre". Nunca 2026-09-15 en pantalla. */
-  var MESES = ["January", "February", "March", "April", "May", "June",
-               "July", "August", "September", "October", "November", "December"];
+  /* Fecha en palabras localizada: "15 de septiembre" (ES) o "September 15" (EN). */
+  var MESES_EN = ["January", "February", "March", "April", "May", "June",
+                  "July", "August", "September", "October", "November", "December"];
+  var MESES_ES = ["enero", "febrero", "marzo", "abril", "mayo", "junio",
+                  "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
   function fechaEnPalabras(iso) {
     if (!iso) return "";
     var d = new Date(iso);
     if (isNaN(d)) return "";
-    return MESES[d.getMonth()] + " " + d.getDate();
+    var es = global.OCI18n && global.OCI18n.locale && String(global.OCI18n.locale()).startsWith("es");
+    return es ? (d.getDate() + " de " + MESES_ES[d.getMonth()]) : (MESES_EN[d.getMonth()] + " " + d.getDate());
   }
 
   global.AMG = global.AMG || {};

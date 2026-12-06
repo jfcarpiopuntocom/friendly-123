@@ -1,3 +1,11 @@
+function equalJSON(a,b){
+ if(a===b)return true;
+ if(a===null||b===null||typeof a!=='object'||typeof b!=='object')return false;
+ if(Array.isArray(a)!==Array.isArray(b))return false;
+ if(Array.isArray(a))return a.length===b.length&&a.every((v,i)=>equalJSON(v,b[i]));
+ const ak=Object.keys(a),bk=Object.keys(b);
+ return ak.length===bk.length&&ak.every(k=>Object.hasOwn(b,k)&&equalJSON(a[k],b[k]));
+}
 // P0 idiomARTE · Belén Safari credit payment intent journal (QA-only source).
 // Atomic IndexedDB receipt references, NOT a payment executor or ACK authority.
 // Caller supplies SHA-256 namespace for the active business; never a raw PIN.
@@ -27,7 +35,7 @@ export function createPaymentIntentStore({indexedDB,namespace}={}){
   if(!/^[a-f0-9]{64}$/.test(namespace||''))
     throw new TypeError('SHA-256 business namespace required');
   function key({kind,clientId}){
-    if(!['payment','allocation'].includes(kind))throw new TypeError('Invalid intent kind');
+    if(!['payment','allocation','credit'].includes(kind))throw new TypeError('Invalid intent kind');
     return JSON.stringify([namespace,ensureText(clientId,'clientId') ,kind]);
   }
   function open(){
@@ -116,7 +124,7 @@ export function createPaymentIntentStore({indexedDB,namespace}={}){
           const existing=req.result;
           if(existing){
             if(existing.value.opId!==value.opId||
-                JSON.stringify(existing.value)!==JSON.stringify(value)){
+                !equalJSON(existing.value,value)){
               fail(new Error('Payment intent conflict: original opId must be resumed'));return;
             }
             result({created:false,value:existing.value});return;
@@ -152,9 +160,8 @@ export function createPaymentIntentStore({indexedDB,namespace}={}){
           // A receipt is monotonic: a stale tab must not erase or change a
           // business-confirmed abonoId, nor silently mutate its allocation.
           const previous=req.result.value;
-          const invariant=(x)=>JSON.stringify(Object.fromEntries(
-            Object.entries(x).filter(([k])=>k!=='abonoId')));
-          if(invariant(previous)!==invariant(value) ||
+          const invariant=(x)=>Object.fromEntries(Object.entries(x).filter(([k])=>k!=='abonoId'));
+          if(!equalJSON(invariant(previous),invariant(value)) ||
              (previous.abonoId && previous.abonoId!==value.abonoId)){
             fail(new Error('Payment intent conflict: receipt or allocation changed'));return;
           }
@@ -183,8 +190,8 @@ export function createPaymentIntentStore({indexedDB,namespace}={}){
           ar.onerror=()=>fail(ar.error);
           ar.onsuccess=()=>{
             if(!pr.result || !ar.result ||
-               JSON.stringify(pr.result.value)!==JSON.stringify(p) ||
-               JSON.stringify(ar.result.value)!==JSON.stringify(a)){
+               !equalJSON(pr.result.value,p) ||
+               !equalJSON(ar.result.value,a)){
               fail(new Error('Original payment or allocation changed'));return;
             }
             const gen=store.get(generationKey(ak));

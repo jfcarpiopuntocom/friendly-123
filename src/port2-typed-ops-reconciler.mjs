@@ -408,12 +408,13 @@ export function createTypedOpsReconciler({
     }
 
     // 4. Already latched same-do-only, and a retry hit auth/precondition failure -> pause, NEVER legacy fallback.
-    if (lockedBefore && !needsSameDo && res.fallbackLegacy === true) {
+    if ((lockedBefore && !needsSameDo && res.fallbackLegacy === true) ||
+        res.stage === 'auth-denied-post-send') {
       clearTimer(opId);
-      existingEntry.sameDoLocked = true;
-      existingEntry.state = 'paused-auth-required';
-      existingEntry.updatedAt = now();
-      try { await persist(existingEntry); }
+      prepared.sameDoLocked = true;
+      prepared.state = 'paused-auth-required';
+      prepared.updatedAt = now();
+      try { await persist(prepared); }
       catch (_) { return makeOutcome({stage:'durable-store-unavailable',
         fallbackLegacy:false,reconcileRequired:true,retryTarget:'same-do-only'}); }
       return makeOutcome({

@@ -9780,6 +9780,9 @@
           }
           relacion = { opId: body.opId };
         }
+        if (tipo === "abono" && typeof body.metodoPago === "string" && ["efectivo","transferencia","tarjeta","saldo_a_favor"].includes(body.metodoPago)) {
+          relacion = Object.assign(relacion || {}, { metodoPago: body.metodoPago });
+        }
         if (body.ventaId !== undefined) {
           const origen = typeof body.ventaId === "string" && ventas.find((v) => v.id === body.ventaId);
           if (tipo !== "cargo" || !origen || origen.anulada || origen.devuelta || origen.clienteId !== c.id || !origen.info || origen.info.formaPago !== "fiado") {
@@ -9790,13 +9793,23 @@
           }
           relacion = Object.assign(relacion || {}, { ventaId: origen.id });
         }
+        const _yaExistiaOpEnHechos = !!(relacion && relacion.opId && window.AMG.Hechos && typeof window.AMG.Hechos.todos === "function" &&
+          (await window.AMG.Hechos.todos().catch(() => [])).some((h) => {
+            const d = (h && h.datos && h.datos.payload) ? h.datos.payload : ((h && h.datos) || {});
+            return String(d.opId || "") === String(relacion.opId);
+          }));
         let recibo;
         try {
           recibo = await window.AMG.Cartera.registrarMovimiento(c.id, tipo, monto, body.motivo || "", relacion);
         } catch (e) {
           return J({ error: (e && e.message) || "No se pudo registrar el movimiento." }, e && e.status === 409 ? 409 : 400);
         }
+        const _autorLocalHecho = (window.AMG.Hechos && typeof window.AMG.Hechos.instanceId === "function")
+          ? String(window.AMG.Hechos.instanceId() || "") : "";
+        const _reciboEsNuevoLocal = !_yaExistiaOpEnHechos &&
+          (!_autorLocalHecho || !recibo || !recibo.instanceId || String(recibo.instanceId) === _autorLocalHecho);
         if (!movimientos.some(m=>m.detalle && m.detalle.movimientoId===recibo.id)) {
+          if (_reciboEsNuevoLocal) {
           mov(tipo === "cargo" ? "cartera-fiado" : "cartera-abono", { cliente: c.nombre, monto, movimientoId:recibo.id });
           if (tipo === "abono" && typeof window.OCSyncEmit === "function") {
             const _rawCustPayOpId = (typeof body.opId === "string" && /^customer-payment:[A-Za-z0-9_-]{8,79}$/.test(body.opId.trim()))
@@ -9815,12 +9828,33 @@
               });
             } catch (_) {}
           }
+          }
         }
         const info = await window.AMG.Cartera.saldoDeCliente(c.id, ventas);
         const rol = (window.OCAuth && window.OCAuth.rolActual && window.OCAuth.rolActual()) || "empleado";
         return J(Object.assign(await _vistaCarteraConVinculos(c.id, info, rol), {movimientoId: recibo.id, opId: body.opId || null}));
       }
 
+      const mCliRev = path.match(/^\/api\/clientes\/([^/]+)\/revertir-abono$/);
+      if (mCliRev && opts && opts.method === "POST") {
+        const rolRev = _rolLocal();
+        if (rolRev !== "dueno" && rolRev !== "admin") {
+          return J({ error: "Solo el dueño puede revertir un abono." }, 403);
+        }
+        const c = clientes.find((x) => x.id === mCliRev[1]);
+        if (!c) return J({ error: "Customer not found." }, 404);
+        if (!window.AMG || !window.AMG.Cartera || typeof window.AMG.Cartera.revertirAbono !== "function") {
+          return J({ error: "Reverso no disponible." }, 500);
+        }
+        try {
+          const rev = await window.AMG.Cartera.revertirAbono(c.id, body.abonoId, body.motivo, { opId: body.opId });
+          mov("cartera-reverso-abono", { cliente: c.nombre, abonoId: body.abonoId, monto: rev && rev.datos && rev.datos.monto, motivo: body.motivo, reversoId: rev && rev.id });
+          const info = await _vistaCarteraConVinculos(c.id, await window.AMG.Cartera.saldoDeCliente(c.id, ventas));
+          return J(Object.assign({ ok: true, reversoId: rev && rev.id }, info));
+        } catch (e) {
+          return J({ error: (e && e.message) || "No se pudo revertir el abono." }, (e && e.status) || 400);
+        }
+      }
       // POST /api/clientes/:id/despedir — excluye al cliente de la operación activa.
       // POST /api/clientes/:id/reactivar — lo devuelve.
       const mCliAct = path.match(/^\/api\/clientes\/([^/]+)\/(despedir|reactivar)$/);

@@ -63,7 +63,7 @@ jobs:
           assert.equal(m.version,v.version);assert.equal(m.shell,v.shell);
           const vendor=fs.readFileSync('docs/vendor/yparty-piloto.min.js');
           const sha=crypto.createHash('sha256').update(vendor).digest('hex');
-          assert.equal(sha,'6d8de35545d6248b2038513b9b348db0b69a9b6a5e79b97edb4bcfee62926b83');
+          assert.equal(sha,'74ff8dfadaf9fc0a97f1dc7e2677d7a691b09e8f31539894b85ab828fc0f9434');
           assert.equal(m.files['./vendor/yparty-piloto.min.js'],'sha256-'+sha);
           const sw=fs.readFileSync('docs/sw.js','utf8');
           assert.ok(sw.includes('const CACHE = "'+v.shell+'";'),'SW must match exact released shell');

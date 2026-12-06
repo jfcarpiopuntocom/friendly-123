@@ -293,10 +293,14 @@ export async function dispatchTypedCommercialCommand({
     });
   }
   if (status === 401 || status === 403) {
+    // A browser/network retry can consume the one-use ticket after a committed
+    // first POST whose response was lost. A rejection cannot disprove that commit.
     return outcome({
       committed: false,
-      stage: 'auth-denied',
-      fallbackLegacy: true,
+      stage: 'auth-denied-post-send',
+      fallbackLegacy: false,
+      reconcileRequired: true,
+      retryTarget: 'same-do-only',
       retryable: false,
       status
     });
