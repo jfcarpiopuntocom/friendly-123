@@ -628,7 +628,8 @@
       ventas.filter((v) => String(v.id).startsWith("vs-")).sort((a, b) => (a.fecha < b.fecha ? -1 : 1)).forEach((v) => {
         const u = ubicaciones.find((x) => x.id === v.ubicacionId);
         const impaga = !!v._demoImpaga; delete v._demoImpaga;
-        if (!u || !u.tipo || u.tipo === "propio" || v.modoComision === "counter") return;
+        if (!u || !u.tipo) return;
+        if (u.tipo === "propio" || v.modoComision === "counter") { v.noCommission = true; return; }
         const mes = mesDe(v.fecha), k = u.id + "|" + mes;
         const bruto = (Number(v.precioUnit) || 0) * (Number(v.cantidad) || 1);
         const split = repartir(resolverTrato(u), bruto, acum[k] || 0, (Number(v.costoUnit) || 0) * (Number(v.cantidad) || 1));
@@ -643,6 +644,16 @@
   // interceptor — sin el, la app abre sin backend (pantallas vacias). Si la
   // siembra falla, se arranca sin historial; el error queda en consola.
   try { sembrarVentasDemo(); } catch (e) { console.error("Seed de ventas fallo (la app arranca sin historial):", e); }
+  // Only exact generated zero-commission demo sales, in an unactivated demo.
+  // This index is captured before any saved state loads; never use current deals.
+  const _demoZeroSeed = new Map(ventas.filter(v => v.noCommission === true && !v.split).map(v =>
+    [v.id, [v.productoId, v.ubicacionId, v.cantidad, v.precioUnit, v.clienteId || null, v.modoComision || null]]));
+  function _demoZeroForReport(v) {
+    if (!_esAparatoDemo() || v.split || v.noCommission === true || v.devuelta || v.anulada || v.borrado ||
+        v.promotoraId || v.asistenteId || v.direccionComision === "asociadoPaga") return false;
+    const expected = _demoZeroSeed.get(v.id);
+    return !!expected && JSON.stringify(expected) === JSON.stringify([v.productoId, v.ubicacionId, v.cantidad, v.precioUnit, v.clienteId || null, v.modoComision || null]);
+  }
   const gastosMensuales = {"galeria":900,"consigna":0,"bar":1500,"eventos":350};
   /* CONFIGURACIÓN DE CATEGORÍAS QUE VIAJA (JFC 2026-09-22, hallazgo #2 de Codex).
      borradores.js guarda en localStorage las categorías PROPIAS (aunque estén
@@ -6755,6 +6766,7 @@
         const pr = _pid ? _perPorId.get(_pid) : null;
         const _rt = !v.split ? _retroPorVenta.get(String(v.id)) : null;
         const _prRt = _rt && _rt.payeeId ? _perPorId.get(_rt.payeeId) : null;
+        if (!_rt && String(v.id).startsWith("vs-") && _demoZeroForReport(v)) v = Object.assign({}, v, {noCommission:true});
         return {
           id: v.id, fecha: v.fecha, impuesto: v.impuesto || null, noCommission: v.noCommission === true,
           productoId: v.productoId,
