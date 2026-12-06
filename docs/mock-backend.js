@@ -9808,7 +9808,8 @@
           ? String(window.AMG.Hechos.instanceId() || "") : "";
         const _reciboEsNuevoLocal = !_yaExistiaOpEnHechos &&
           (!_autorLocalHecho || !recibo || !recibo.instanceId || String(recibo.instanceId) === _autorLocalHecho);
-        if (_reciboEsNuevoLocal && !movimientos.some(m=>m.detalle && m.detalle.movimientoId===recibo.id)) {
+        if (!movimientos.some(m=>m.detalle && m.detalle.movimientoId===recibo.id)) {
+          if (_reciboEsNuevoLocal) {
           mov(tipo === "cargo" ? "cartera-fiado" : "cartera-abono", { cliente: c.nombre, monto, movimientoId:recibo.id });
           if (tipo === "abono" && typeof window.OCSyncEmit === "function") {
             const _rawCustPayOpId = (typeof body.opId === "string" && /^customer-payment:[A-Za-z0-9_-]{8,79}$/.test(body.opId.trim()))
@@ -9826,6 +9827,7 @@
                 monto
               });
             } catch (_) {}
+          }
           }
         }
         const info = await window.AMG.Cartera.saldoDeCliente(c.id, ventas);
