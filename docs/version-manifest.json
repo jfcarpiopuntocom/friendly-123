@@ -1,6 +1,6 @@
 {
-  "version": "v0.9.65",
-  "shell": "f123-shell-v965",
+  "version": "v0.9.66",
+  "shell": "f123-shell-v966",
   "algoritmo": "sha256",
   "files": {
     "./index.html": "sha256-d55e6cef569762bbddd86df9e05bdc44146bb4e9f2fc7a14524de44bfc33ec3d",
@@ -25,7 +25,7 @@
     "./pocketbase-client.min.js": "sha256-b2be57dded143ea02946eecff6ada2f5c6ff6ed6636e54bc890aed08b20312d6",
     "./estado-ab.min.js": "sha256-b3e80615e17f82a38da2715052e98e7579251de16323afd5cd92d7bd74a9e489",
     "./estado-idb.min.js": "sha256-6c1a83ad5e09813b1d5f67db60fab0357a359ff2e83856d734b7ac8c99e28bfc",
-    "./mock-backend.min.js": "sha256-0436641ecdeee04936be2ab5ac55ad66f2b1876caee917817a71cadff17dc1a8",
+    "./mock-backend.min.js": "sha256-97a29a96d6c15978e79a3e6661f55ef5df485e76cac8ffb05b3bc7b85d21b8bd",
     "./red-segura.js": "sha256-f90162f8f1ffc000e19c5180f9fe431387f8f630f4630e35bf6c6e8a571899e8",
     "./device-identity.js": "sha256-2b069aacbb111d4893adad42c227749d641b098e79df604a3d7b574142e6c088",
     "./storage-durabilidad.js": "sha256-214aa4d841a69b044184991bffaad26d89fbe3ea0ec863335217f9ddb731e852",
@@ -136,7 +136,7 @@
     "./dashboard-main.min.css": "sha256-d44b57a8dcb2b87a88c5a99d2ed716c1c0bf8f4f23f28627b84fb92d6349c3ca",
     "./dashboard-main.min.js": "sha256-1cc4ac74ca0a0719c5c372e9b28adb7faac9f443965e04514a998edc738920ef",
     "./core/hechos-chain-readonly.js": "sha256-8cdf915ea42e4fb2ae4ab1e4fd19feae1f203110d2ce91964fba8990b32938c0",
-    "./core/commission-history.js": "sha256-718aa2ac5aff1f0e572db71cde2afb917e717a97d7bc5c83c5a17d55b4fc7d03",
+    "./core/commission-history.js": "sha256-06c376770b1e674028c47638ec506946d1da788ac00a20dd5af8f779b293037b",
     "./core/business-read-model.js": "sha256-ad99bf6a0c7fb3a4bcf7b956395b1bfbf736a81ca7e7b87468630af0fe8b7b49",
     "./core/demo-huellas.js": "sha256-c7091f4114f78cc8948b01bc80093940d4a69d071948c4622840b9bc2bf8d735",
     "./core/payout-ledger.js": "sha256-dfdcb8626206d8a9366e145cbba79c1edb8db2bb87017321a39ff85ccead1bc7",

@@ -523,7 +523,7 @@
           real las purga al activarse, asi que su estado nunca las tiene;
        3) version de semilla guardada < DEMO_SEED_VERSION.
      Para forzar otro refresco en el futuro: subir DEMO_SEED_VERSION. */
-  const DEMO_SEED_VERSION = 375;
+  const DEMO_SEED_VERSION = 376;
   // Version con la que ARRANCO este aparato (antes de marcarla): la usa tambien el
   // rescate asincrono de IndexedDB para no resucitar un demo de semilla vieja.
   let _demoSeedVAlArrancar = 0;
@@ -628,12 +628,12 @@
       ventas.filter((v) => String(v.id).startsWith("vs-")).sort((a, b) => (a.fecha < b.fecha ? -1 : 1)).forEach((v) => {
         const u = ubicaciones.find((x) => x.id === v.ubicacionId);
         const impaga = !!v._demoImpaga; delete v._demoImpaga;
-        if (!u || !u.tipo || u.tipo === "propio" || v.modoComision === "counter") return;
+        if (!u || !u.tipo || u.tipo === "propio" || v.modoComision === "counter") { v.noCommission = true; return; }
         const mes = mesDe(v.fecha), k = u.id + "|" + mes;
         const bruto = (Number(v.precioUnit) || 0) * (Number(v.cantidad) || 1);
         const split = repartir(resolverTrato(u), bruto, acum[k] || 0, (Number(v.costoUnit) || 0) * (Number(v.cantidad) || 1));
         acum[k] = (acum[k] || 0) + bruto;
-        if (!split) return;
+        if (!split) { v.noCommission = true; return; }
         v.split = split; v.modoComision = "acuerdo";
         v.liquidada = mes < pasado || (mes === pasado && !impaga);
       });
