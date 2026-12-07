@@ -1572,7 +1572,7 @@ async function guardarContactoCliente(id) {
   if(cuencaEl && cuencaEl.dataset.touched==='true') body.resideCuenca=cuencaEl.checked;
   if(generoEl && generoEl.value!==generoEl.dataset.original) body.genero=generoEl.value;
   const res = await fetch(`${API}/clientes/${id}/contacto`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  if (!res.ok) { const r = await res.json().catch(() => ({})); alert(r.error || "Could not save the contact."); return; }
+  if (!res.ok) { const r = await res.json().catch(() => ({})); const _msgC = r.error || (document.documentElement.lang === "es" ? "No se pudo guardar el contacto." : "Could not save the contact."); if (typeof ocAlert === "function") await ocAlert(_msgC); else alert(_msgC); return; }
   cargarClientes();
 }
 // Pinta el saldo derivado (nunca un numero guardado) en el placeholder de la
@@ -2737,7 +2737,8 @@ if (elLogoHeader) elLogoHeader.addEventListener("click", () => {
     try {
       if (estado) estado.style.display = "none";
       const actual = span.textContent.trim();
-      const nuevo = (prompt(window.t("header.bizNamePrompt"), esDefecto() ? "" : actual) || "").trim();
+      const _bizVal = typeof ocPrompt === "function" ? await ocPrompt(window.t("header.bizNamePrompt"), esDefecto() ? "" : actual) : prompt(window.t("header.bizNamePrompt"), esDefecto() ? "" : actual);
+      const nuevo = (_bizVal || "").trim();
       if (!nuevo) return;
       const res = await fetch(`${API}/instancia/nombre`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ nombre: nuevo }) });
       const d = await res.json();
@@ -2791,10 +2792,10 @@ if (elLogoHeader) elLogoHeader.addEventListener("click", () => {
   }
   const apodoBtn = document.getElementById("oc-header-apodo-btn");
   if (apodoBtn) {
-    apodoBtn.addEventListener("click", () => {
+    apodoBtn.addEventListener("click", async () => {
       let actual = "";
       try { actual = (window.OCMicelio && window.OCMicelio.miApodo) ? (window.OCMicelio.miApodo() || "") : ""; } catch (_) {}
-      const v = prompt(window.t("device.namePrompt"), actual);
+      const v = typeof ocPrompt === "function" ? await ocPrompt(window.t("device.namePrompt"), actual) : prompt(window.t("device.namePrompt"), actual);
       if (v === null) return;
       try { if (window.OCMicelio && window.OCMicelio.ponerApodo) window.OCMicelio.ponerApodo(v); } catch (_) {}
       pintarApodoHeader();
@@ -7411,7 +7412,9 @@ async function girarFlechaComision(btn){
   const pid = btn.getAttribute("data-flecha-producto");
   const pinta = (d) => { btn.setAttribute("data-flecha-dir", d); btn.textContent = flechaComisionTexto(d === "asociadoPaga"); btn.style.background = d === "asociadoPaga" ? "#E6F4EC" : "#FFFFFF"; };
   if (!pid) { pinta(nueva); return; }
-  if (!confirm(window.tf("flecha.confirmar", { prod: btn.getAttribute("data-flecha-nombre") || "" }))) return;
+  const _confirmMsg = window.tf("flecha.confirmar", { prod: btn.getAttribute("data-flecha-nombre") || "" });
+  const _okDir = typeof ocConfirm === "function" ? await ocConfirm(_confirmMsg) : confirm(_confirmMsg);
+  if (!_okDir) return;
   btn.disabled = true;
   try {
     const quien = (window.OCAuth && window.OCAuth.nombreActual && window.OCAuth.nombreActual()) || (window.OCAuth && window.OCAuth.rolActual && window.OCAuth.rolActual()) || "";
@@ -7419,11 +7422,12 @@ async function girarFlechaComision(btn){
     const r = await res.json();
     if (!res.ok || !r || !r.ok) throw new Error((r && r.error) || "direction");
     pinta(nueva);
-    alert(window.tf("flecha.hecho", { n: r.cambiadas, dir: t(nueva === "asociadoPaga" ? "flecha.asociadoPaga" : "flecha.casaPaga") }) + (r.pagadasARevisar ? "\n" + window.tf("flecha.revisar", { n: r.pagadasARevisar }) : ""));
+    const _hechoMsg = window.tf("flecha.hecho", { n: r.cambiadas, dir: t(nueva === "asociadoPaga" ? "flecha.asociadoPaga" : "flecha.casaPaga") }) + (r.pagadasARevisar ? "\n" + window.tf("flecha.revisar", { n: r.pagadasARevisar }) : "");
+    if (typeof ocAlert === "function") await ocAlert(_hechoMsg); else alert(_hechoMsg);
     try { window.OCReactivo && window.OCReactivo.emitir("ventas"); } catch (_) {}
     if (typeof cargarComisiones === "function") cargarComisiones();
     if (typeof cargarGastos === "function") cargarGastos();
-  } catch (_) { alert(t("flecha.fallo")); }
+  } catch (_) { if (typeof ocAlert === "function") await ocAlert(t("flecha.fallo")); else alert(t("flecha.fallo")); }
   finally { btn.disabled = false; }
 }
 function resumenComisionPorProductoHtml(prods, cuadre, zeroOnly){
@@ -8667,9 +8671,10 @@ async function exportarComisionesTotalCSV(){
   if (_ocMesComisiones) return exportarComisionesCSV();
   const from=window._ocComHistoryFrom||"",to=window._ocComHistoryTo||"";
   if(from&&to&&from>to){
-    alert(document.documentElement.lang==="es"
+    const _rangeMsg = document.documentElement.lang==="es"
       ?"Rango de fechas inválido: «Desde» debe ser anterior o igual a «Hasta»."
-      :"Invalid date range: From must be on or before To.");
+      :"Invalid date range: From must be on or before To.";
+    if (typeof ocAlert === "function") await ocAlert(_rangeMsg); else alert(_rangeMsg);
     return; // Never download an apparently empty or zero-value financial CSV.
   }
   try {
@@ -8696,7 +8701,7 @@ async function exportarComisionesTotalCSV(){
     const blob=new Blob(["\uFEFF"+rows.map(r=>r.map(csvValue).join(",")).join("\n")],{type:"text/csv;charset=utf-8;"});
     const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="comisiones-todas-fechas.csv";
     document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
-  } catch(_) { alert(document.documentElement.lang==="es"?"No se pudo exportar el historial.":"Could not export full history."); }
+  } catch(_) { const _expErr = document.documentElement.lang==="es"?"No se pudo exportar el historial.":"Could not export full history."; if (typeof ocAlert === "function") await ocAlert(_expErr); else alert(_expErr); }
 }
 // Rec 03: arma el resumen del día y lo abre en WhatsApp (wa.me, sin servidor).
 // Ventas de hoy + comisiones pendientes + stock crítico. El dueño solo elige
@@ -8712,10 +8717,10 @@ async function exportarComisionesCSV(){
       fetch(`${API}/ventas/todas?ubicacionId=todas`).then(r => r.json()).catch(() => []),
     ]);
   }
-  catch (_) { alert("Could not load commissions to export."); return; }
+  catch (_) { const _loadErr = document.documentElement.lang==="es"?"No se pudieron cargar las comisiones para exportar.":"Could not load commissions to export."; if (typeof ocAlert === "function") await ocAlert(_loadErr); else alert(_loadErr); return; }
   // Shell 371: el CSV exporta el MISMO mes que se esta viendo.
   const porProducto = agruparVentasPorProducto(ventasTodas, true, _ocMesComisiones, true);
-  if ((!Array.isArray(filas) || !filas.length) && !porProducto.length) { alert("No commissions to export yet."); return; }
+  if ((!Array.isArray(filas) || !filas.length) && !porProducto.length) { const _emptyErr = document.documentElement.lang==="es"?"Aún no hay comisiones para exportar.":"No commissions to export yet."; if (typeof ocAlert === "function") await ocAlert(_emptyErr); else alert(_emptyErr); return; }
   const esc = (s) => {
     s=String(s==null?"":s);
     // Monthly CSV also contains externally named products, racks and payees.
