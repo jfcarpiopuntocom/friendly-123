@@ -1,10 +1,10 @@
 {
-  "version": "v0.9.68",
+  "version": "v0.9.69",
   "fecha": "2026-12-07",
-  "changelog": "v0.9.68: pulido UX P2 — usa modales ocAlert/ocConfirm/ocPrompt en acciones secundarias y localiza EN/ES los avisos de exportación de comisiones.",
+  "changelog": "v0.9.69: corrige 4 fail points de Chrome en vivo — título claro en modal de fiado, botones táctiles >=44px en Clientes, oculta QR sin src en Avanzado y añade type=button/aria-label en el teclado PIN.",
   "requerida": false,
-  "shell": "f123-shell-v968",
+  "shell": "f123-shell-v969",
   "apagar": [],
-  "releaseName": "v0.9.68",
-  "cacheGeneration": "golden506"
+  "releaseName": "v0.9.69",
+  "cacheGeneration": "golden507"
 }

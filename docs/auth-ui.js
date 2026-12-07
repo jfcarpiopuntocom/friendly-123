@@ -633,6 +633,7 @@ var _ocEp = "=YXZk5ycyV2ay92du8WawJXYjZmauMXYpNmblNWas1yMyETesRmbllmcm9yL6MHc0RH
     padEl.innerHTML = "";
     for (let d = 0; d <= 9; d++) {
       const b = document.createElement("button");
+      b.type = "button";
       b.dataset.d = String(d);
       b.innerHTML = `<span class="dig">${d}</span>`;
       padEl.appendChild(b);
@@ -713,8 +714,8 @@ var _ocEp = "=YXZk5ycyV2ay92du8WawJXYjZmauMXYpNmblNWas1yMyETesRmbllmcm9yL6MHc0RH
       <div class="oc-slots" id="oc-slots"><div class="slot"></div><div class="slot"></div><div class="slot"></div></div>
       <div class="oc-pad" id="oc-pad"></div>
       <div class="oc-acciones">
-        <button id="oc-borrar">${window.t("auth.gate.clear")}</button>
-        <button id="oc-recuperar">${window.t("auth.gate.forgot")}</button>
+        <button type="button" id="oc-borrar">${window.t("auth.gate.clear")}</button>
+        <button type="button" id="oc-recuperar">${window.t("auth.gate.forgot")}</button>
       </div>
       <!-- C216 (JFC 22 nov 2026: "no recuerdo haber pedido un boton ADICIONAL amarillo de reenganche cuando siempre
            ha habido el EMERGENCY RECOVERY ABAJO Y A ESO ME REFERIA"): boton amarillo oc-reenganche-btn RETIRADO.
@@ -764,7 +765,7 @@ var _ocEp = "=YXZk5ycyV2ay92du8WawJXYjZmauMXYpNmblNWas1yMyETesRmbllmcm9yL6MHc0RH
            ============================================================ -->
       <details id="oc-gate-purge" style="margin:20px 0 0;padding-top:16px;border-top:1px solid rgba(156,122,53,.35);text-align:center;">
         <summary id="oc-recovery-summary" style="font-size:15px;font-weight:700;color:var(--ink,#211c14);cursor:pointer;padding:8px;">Emergency recovery</summary>
-        <button type="button" id="oc-purge-btn" style="display:inline-block;background:var(--sim-naranja,#F97316);color:#0A0A0F !important;-webkit-text-fill-color:#0A0A0F !important;opacity:1;border:2px solid #0A0A0F;border-radius:8px;padding:12px 22px;font-size:15px;font-weight:700;letter-spacing:.02em;cursor:pointer;box-shadow:0 3px 0 #0A0A0F;">Repair app loading</button>
+        <button type="button" id="oc-purge-btn" aria-label="Repair app loading" style="display:inline-block;background:var(--sim-naranja,#F97316);color:#0A0A0F !important;-webkit-text-fill-color:#0A0A0F !important;opacity:1;border:2px solid #0A0A0F;border-radius:8px;padding:12px 22px;font-size:15px;font-weight:700;letter-spacing:.02em;cursor:pointer;box-shadow:0 3px 0 #0A0A0F;">Repair app loading</button>
         <p id="oc-purge-help" style="margin:10px 0 0;font-size:13px;line-height:1.5;color:var(--ink,#211c14) !important;-webkit-text-fill-color:var(--ink,#211c14) !important;">Updates arrive automatically. Use this only if the app fails to open, with an internet connection. It repairs cached app files without deleting your notebook data.</p>
         <div id="oc-purge-log" style="display:none;margin:10px auto 0;max-width:320px;font-size:13px;line-height:1.5;text-align:left;color:var(--ink,#211c14) !important;-webkit-text-fill-color:var(--ink,#211c14) !important;background:#FFFFFF;border:1.5px solid #0A0A0F;border-radius:6px;padding:10px;"></div>
       </details>

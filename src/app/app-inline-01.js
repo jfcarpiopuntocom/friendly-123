@@ -1442,7 +1442,7 @@ function tarjetaCliente(c, esDueno){
      corazones en rojo; ahora dueno/admin lo tienen siempre en la tarjeta. El backend
      tambien exige dueno/admin. */
   const btnDespedir = esDueno
-    ? `<button style="margin-top:8px;font-size:13px;padding:4px 12px;background:#FDECEA;border:1.5px solid #C0392B;border-radius:6px;color:#C0392B !important;-webkit-text-fill-color:#C0392B !important;cursor:pointer;"
+    ? `<button type="button" style="margin-top:10px;min-height:44px;display:inline-flex;align-items:center;font-size:13px;padding:8px 14px;background:#FDECEA;border:1.5px solid #C0392B;border-radius:6px;color:#C0392B !important;-webkit-text-fill-color:#C0392B !important;cursor:pointer;"
         data-despedir-id="${c.id}" data-despedir-nombre="${escHtml(c.nombre)}"
         onclick="despedirCliente(this.dataset.despedirId, this.dataset.despedirNombre)">Fire client 🚪</button>` : "";
   // Cartera (fiado/abono) — Fase 1 del roadmap. El saldo se pide async
@@ -1458,10 +1458,10 @@ function tarjetaCliente(c, esDueno){
     </label>` : "";
   const carteraHtml = `
     <div id="cartera-${c.id}" data-cliente-nombre="${escHtml(c.nombre)}" style="margin-top:8px;"></div>
-    <div style="display:flex;gap:8px;margin-top:6px;">
-      <button style="font-size:13px;padding:4px 12px;background:#FDECEA;border:1.5px solid #E8365D;border-radius:6px;color:#B8123C !important;-webkit-text-fill-color:#B8123C !important;cursor:pointer;"
+    <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:6px;">
+      <button type="button" style="min-height:44px;display:inline-flex;align-items:center;font-size:13px;padding:8px 14px;background:#FDECEA;border:1.5px solid #E8365D;border-radius:6px;color:#B8123C !important;-webkit-text-fill-color:#B8123C !important;cursor:pointer;"
         onclick="fiarCliente(${argHtml(c.id)},${argHtml(c.nombre)})">Record debt (fiado)</button>
-      <button style="font-size:13px;padding:4px 12px;background:#EDFAF4;border:1.5px solid #00C87A;border-radius:6px;color:#00704A !important;-webkit-text-fill-color:#00704A !important;cursor:pointer;"
+      <button type="button" style="min-height:44px;display:inline-flex;align-items:center;font-size:13px;padding:8px 14px;background:#EDFAF4;border:1.5px solid #00C87A;border-radius:6px;color:#00704A !important;-webkit-text-fill-color:#00704A !important;cursor:pointer;"
         onclick="ocRegistrarCredito(${argHtml(c.id)},${argHtml(c.nombre)})">${t("cust.recordCredit")}</button>
     </div>${toggleAlerta}`;
   /* #8 (JFC 2026-09-10, claridad de Belén): "fiaron una copa y la app dice 2
