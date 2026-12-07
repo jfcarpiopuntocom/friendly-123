@@ -234,12 +234,13 @@
      nadie lo use. */
   function modalFiar(clienteId, nombre) {
     if (document.getElementById("pp-modal-fiar")) return;
+    var es = !!(global.OCI18n && global.OCI18n.locale && String(global.OCI18n.locale()).startsWith("es"));
     var m = document.createElement("div");
     m.className = "pp-modal";
     m.id = "pp-modal-fiar";
     m.innerHTML =
       '<div class="pp-caja">' +
-        '<h3>Record credit for ' + esc(nombre) + '</h3>' +
+        '<h3>' + (es ? 'Anotar fiado para ' : 'Record debt (fiado) for ') + esc(nombre) + '</h3>' +
         '<div class="pp-fg"><label for="pp-monto">How much</label>' +
           '<input id="pp-monto" type="number" inputmode="decimal" min="0" step="any"></div>' +
         '<div class="pp-fg"><label for="pp-motivo">Reason (optional)</label>' +

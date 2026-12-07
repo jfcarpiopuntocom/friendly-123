@@ -594,7 +594,7 @@ var _avxEsDefer = !!(document.currentScript && document.currentScript.defer);
           <div id="oc-pair-wrap" style="display:none;margin-top:12px;">
             <button id="oc-pair-btn" class="ir" style="min-height:44px;">${window.t("pair.button")}</button>
             <div id="oc-pair-out" style="display:none;margin-top:10px;">
-              <img id="oc-pair-img" alt="QR" width="200" height="200" style="background:#FFFFFF;padding:6px;border-radius:6px;">
+              <img id="oc-pair-img" hidden alt="QR" width="200" height="200" style="background:#FFFFFF;padding:6px;border-radius:6px;">
               <p style="font-size:14px;line-height:1.5;color:#0F1923;margin:8px 0 0;">${window.t("pair.caption")}</p>
             </div>
           </div>
@@ -1249,9 +1249,10 @@ var _avxEsDefer = !!(document.currentScript && document.currentScript.defer);
             var q = window.qrcode(0, "M");
             q.addData("https://friendly123.com/app/?join=" + encodeURIComponent(lic) + "#vincular=" + c.tokenId + "." + c.keyB64);
             q.make();
-            document.getElementById("oc-pair-img").src = q.createDataURL(4, 4);
+            var pairImg = document.getElementById("oc-pair-img");
+            if (pairImg) { pairImg.src = q.createDataURL(4, 4); pairImg.hidden = false; }
             var out = document.getElementById("oc-pair-out"); out.style.display = "block";
-            clearTimeout(timer); timer = setTimeout(function () { out.style.display = "none"; document.getElementById("oc-pair-img").removeAttribute("src"); }, 600000);
+            clearTimeout(timer); timer = setTimeout(function () { out.style.display = "none"; var pImg = document.getElementById("oc-pair-img"); if (pImg) { pImg.hidden = true; pImg.removeAttribute("src"); } }, 600000);
           } catch (e) { try { console.warn("pair: no se pudo crear el codigo", e && e.message); } catch (_) {} }
           finally { btn.disabled = false; }
         });
