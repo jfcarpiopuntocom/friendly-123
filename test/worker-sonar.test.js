@@ -103,6 +103,9 @@ test('JFC writer health allowlist discards money, PII, PIN and forged extra fiel
   assert.ok(!JSON.stringify(row.salud).includes('Secret customer'));
   assert.ok(!JSON.stringify(row.salud).includes('123456'));
   assert.ok(!JSON.stringify(row.salud).includes('Product XYZ'));
-  assert.ok(!JSON.stringify(row.salud).includes('999'));
+  // Match the complete JSON string value, not a substring of a legitimate timestamp.
+  assert.ok(!JSON.stringify(row.salud).includes(JSON.stringify('999')));
+  assert.ok(!Object.hasOwn(row.salud, 'PIN'));
+  assert.ok(!Object.hasOwn(row.salud.escritor, 'PIN'));
   assert.ok(!JSON.stringify(row.salud).includes('DO-NOT-LEAK'));
 });

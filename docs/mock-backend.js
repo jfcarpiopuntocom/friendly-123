@@ -523,7 +523,7 @@
           real las purga al activarse, asi que su estado nunca las tiene;
        3) version de semilla guardada < DEMO_SEED_VERSION.
      Para forzar otro refresco en el futuro: subir DEMO_SEED_VERSION. */
-  const DEMO_SEED_VERSION = 375;
+  const DEMO_SEED_VERSION = 376;
   // Version con la que ARRANCO este aparato (antes de marcarla): la usa tambien el
   // rescate asincrono de IndexedDB para no resucitar un demo de semilla vieja.
   let _demoSeedVAlArrancar = 0;
@@ -628,12 +628,12 @@
       ventas.filter((v) => String(v.id).startsWith("vs-")).sort((a, b) => (a.fecha < b.fecha ? -1 : 1)).forEach((v) => {
         const u = ubicaciones.find((x) => x.id === v.ubicacionId);
         const impaga = !!v._demoImpaga; delete v._demoImpaga;
-        if (!u || !u.tipo || u.tipo === "propio" || v.modoComision === "counter") return;
+        if (!u || !u.tipo || u.tipo === "propio" || v.modoComision === "counter") { v.noCommission = true; return; }
         const mes = mesDe(v.fecha), k = u.id + "|" + mes;
         const bruto = (Number(v.precioUnit) || 0) * (Number(v.cantidad) || 1);
         const split = repartir(resolverTrato(u), bruto, acum[k] || 0, (Number(v.costoUnit) || 0) * (Number(v.cantidad) || 1));
         acum[k] = (acum[k] || 0) + bruto;
-        if (!split) return;
+        if (!split) { v.noCommission = true; return; }
         v.split = split; v.modoComision = "acuerdo";
         v.liquidada = mes < pasado || (mes === pasado && !impaga);
       });
@@ -1086,7 +1086,6 @@
     // Toda percha debe existir en gastosMensuales (mismo bug fix 2026-07-03
     // de las perchas creadas en runtime).
     ubicaciones.forEach((u) => { if (!(u.id in gastosMensuales)) gastosMensuales[u.id] = 0; });
-    cacheUltimaVenta = { n: -1, map: null }; // el respaldo trae OTRAS ventas: cache fuera
     /* Categorías: un respaldo viejo no trae categoriasMeta y entonces NO se toca
        nada (las listas locales siguen como estaban). Si lo trae, se carga y se
        reflejan sus registros en las listas: es lo que hace que restaurar un
@@ -2602,7 +2601,11 @@
       t = { pct: pp, pctCasa: +(100 - pp).toFixed(2), lectura: "asociado", modalidad: pp >= 50 ? "artista" : "vendedor",
         origen: "producto", fuenteId: u.id, contribFija: 0, escalas: [], metaMensual: 0, minimoGarantizado: 0, base: "bruto", avisos: [] };
     }
-    return repartir(t, montoBruto, acumuladoPrevio, costoTotal);
+    // Only active goal tiers consume monthly history; ordinary sales do not.
+    const acumulado = typeof acumuladoPrevio === "function"
+      ? (t && t.escalas.length && t.metaMensual ? acumuladoPrevio() : 0)
+      : acumuladoPrevio;
+    return repartir(t, montoBruto, acumulado, costoTotal);
   }
   /* B3 (corrida Hugo/Paco/Luis, 2026-09-24). REGLA DURA de JFC: la comision se
      sella en la venta el dia que se hace; cambiar el trato despues NUNCA
@@ -2697,6 +2700,11 @@
       if ((prior.payeeId || null) !== pid) return false;
     }
     if (body && body.amountCents != null && Number(body.amountCents) !== Number(prior.amountCents)) return false;
+    if (body && body.medioPago != null && body.medioPago !== "") {
+      const raw = String(body.medioPago);
+      const method = ["efectivo", "transferencia", "cheque", "credito-tienda", "otro"].includes(raw) ? raw : "otro";
+      if (method !== prior.method) return false;
+    }
     return true;
   }
   /* opts.dryRun (auditoria 2026-10-07, punto 4): valida y planea TODO sin escribir nada.
@@ -3276,12 +3284,13 @@
 
     let valorCosto = 0, valorVenta = 0, unidades = 0;
     const porEstado = { rojo: 0, naranja: 0, amarillo: 0, verde: 0, negro: 0, azul: 0 };
+    const ultimas = ultimasVentasPorConsulta();
     prods.forEach((p) => {
       const st = Number(p.stockActual) || 0;
       unidades += st;
       valorCosto += (Number(p.costo) || 0) * st;
       valorVenta += (Number(p.precio) || 0) * st;
-      const e = estadoDe(p).estado;
+      const e = estadoDe(p, ultimas).estado;
       if (porEstado[e] === undefined) porEstado[e] = 0;
       porEstado[e]++;
     });
@@ -3344,16 +3353,18 @@
   function getHermanosPercha(productoId) {
     const p = productos.find((x) => x.id === productoId);
     if (!p) return [];
-    return productos.filter((x) => x.sku === p.sku && x.id !== p.id).map((x) => ({ id: x.id, ubicacionId: x.ubicacionId, ubicacionNombre: nombreUbic(x.ubicacionId), stockActual: x.stockActual, estado: estadoDe(x).estado, precio: x.precio }));
+    const ultimas = ultimasVentasPorConsulta();
+    return productos.filter((x) => x.sku === p.sku && x.id !== p.id).map((x) => ({ id: x.id, ubicacionId: x.ubicacionId, ubicacionNombre: nombreUbic(x.ubicacionId), stockActual: x.stockActual, estado: estadoDe(x, ultimas).estado, precio: x.precio }));
   }
   function getSugerenciasTransferencia(productoId) {
     const p = productos.find((x) => x.id === productoId);
     // BUG FIX (2026-07-03): estadoSimple() ignoraba perecibles; un producto a
     // punto de vencer (rojo por vencimiento) se sugeria como origen de
     // transferencia aunque su stock fuera alto. Reemplazado por estadoDe().
-    if (!p || !["naranja", "rojo"].includes(estadoDe(p).estado)) return [];
+    const ultimas = ultimasVentasPorConsulta();
+    if (!p || !["naranja", "rojo"].includes(estadoDe(p, ultimas).estado)) return [];
     const activasIds = new Set(ubicaciones.filter((u) => u.activa !== false).map((u) => u.id));
-    return productos.filter((x) => x.sku === p.sku && x.id !== p.id && activasIds.has(x.ubicacionId) && estadoDe(x).estado !== "rojo" && x.stockActual > x.umbralAmarillo)
+    return productos.filter((x) => x.sku === p.sku && x.id !== p.id && activasIds.has(x.ubicacionId) && estadoDe(x, ultimas).estado !== "rojo" && x.stockActual > x.umbralAmarillo)
       .map((x) => ({ productoDestinoId: p.id, productoOrigenId: x.id, sku: p.sku, nombre: p.nombre, desde: x.ubicacionId, desdeNombre: nombreUbic(x.ubicacionId), hacia: p.ubicacionId, haciaNombre: nombreUbic(p.ubicacionId), stockOrigen: x.stockActual, cantidadSugerida: Math.min(Math.floor(x.stockActual / 2), x.stockActual - x.umbralAmarillo) }))
       .filter((s) => s.cantidadSugerida > 0);
   }
@@ -3373,21 +3384,18 @@
   // Días sin venta de un producto. Si nunca se vendió: usa p.dormidoDesde
   // (fecha ISO opcional, para seed/vitrina o carga manual) o null — un
   // producto recién creado sin historial NO se castiga con negro.
-  // FIX de rendimiento 2026-07-07: antes cada producto recorria TODAS las
-  // ventas en cada render (O(productos x ventas)); con meses de historial el
-  // inventario se arrastraria. Mapa "ultima venta por producto" cacheado e
-  // invalidado por cantidad de ventas (venta/anulacion la cambian siempre).
-  let cacheUltimaVenta = { n: -1, map: null };
   function ultimaVentaMapa() {
-    if (cacheUltimaVenta.n !== ventas.length) {
-      const map = {};
-      for (const v of ventasActivas()) { if (!map[v.productoId] || v.fecha > map[v.productoId]) map[v.productoId] = v.fecha; }
-      cacheUltimaVenta = { n: ventas.length, map };
-    }
-    return cacheUltimaVenta.map;
+    const map = {};
+    for (const v of ventasActivas()) { if (!map[v.productoId] || v.fecha > map[v.productoId]) map[v.productoId] = v.fecha; }
+    return map;
   }
-  function diasSinVentaDe(p) {
-    const ultima = ultimaVentaMapa()[p.id] || "";
+  function ultimasVentasPorConsulta() {
+    // Anular o recibir una corrección puede cambiar ventas sin cambiar su cantidad.
+    let map;
+    return () => map ??= ultimaVentaMapa();
+  }
+  function diasSinVentaDe(p, ultimas) {
+    const ultima = ultimas()[p.id] || "";
     if (ultima) return Math.floor((Date.now() - new Date(ultima).getTime()) / 86400000);
     if (p.dormidoDesde) {
       const d = Math.floor((Date.now() - new Date(p.dormidoDesde + "T00:00:00").getTime()) / 86400000);
@@ -3404,31 +3412,44 @@
     return null;
   }
   // ---- RFM -> estacion del cliente (ver nota grande junto al seed) ----
-  function datosRFM(c) {
-    /* A sale with a stable clienteId belongs to that ID, never to an unrelated
-       customer with the same name. Legacy name-only sales can be attributed
-       only when exactly one active customer has that name. A partial or invalid
-       date cannot manufacture a recent purchase (Belén, 2026-10-14). */
-    const nombre = String(c.nombre || "").trim().toLocaleLowerCase();
-    const unico = !!nombre && clientes.filter((x) => !x.borrado && String(x.nombre || "").trim().toLocaleLowerCase() === nombre).length === 1;
-    const vc = ventasActivas().filter((v) =>
-      String(v.clienteId || "") === String(c.id) ||
-      (!v.clienteId && unico && String(v.clienteNombre || "").trim().toLocaleLowerCase() === nombre));
-    const ahora = Date.now();
-    const fechas = vc.map((v) => Date.parse(v.fecha)).filter((t) => Number.isFinite(t) && t <= ahora + 300000);
-    const ultima = fechas.length ? fechas.reduce((a, b) => Math.max(a, b), 0) : null;
-    const recencia = ultima === null ? null : Math.max(0, Math.floor((ahora - ultima) / 86400000));
-    const v90 = vc.filter((v) => { const d = ahora - Date.parse(v.fecha); return Number.isFinite(d) && d >= -300000 && d <= 90 * 86400000; });
-    const monto = +v90.reduce((a, v) => a + (Number(v.precioUnit) || 0) * (Number(v.cantidad) || 0), 0).toFixed(2);
-    return { recencia, frecuencia: v90.length, monto };
+  function contextoRFM(extra) {
+    const ahora = Date.now(), porId = new Map(), porNombre = new Map(), cuentaNombre = new Map(), resultados = new Map();
+    const nombreDe = s => String(s || "").trim().toLocaleLowerCase();
+    for (const c of clientes) {
+      const n = nombreDe(c.nombre);
+      if (!c.borrado && n) cuentaNombre.set(n, (cuentaNombre.get(n) || 0) + 1);
+    }
+    const todos = extra && !clientes.includes(extra) ? [...clientes, extra] : clientes;
+    for (const c of todos) {
+      const id = String(c.id), n = nombreDe(c.nombre);
+      if (!porId.has(id)) porId.set(id, []);
+      porId.get(id).push(c);
+      if (n && cuentaNombre.get(n) === 1) {
+        if (!porNombre.has(n)) porNombre.set(n, []);
+        porNombre.get(n).push(c);
+      }
+      resultados.set(c, { ultima: null, frecuencia: 0, monto: 0 });
+    }
+    for (const v of ventasActivas()) {
+      const targets = new Set(porId.get(String(v.clienteId || "")) || []);
+      if (!v.clienteId) for (const c of porNombre.get(nombreDe(v.clienteNombre)) || []) targets.add(c);
+      const fecha = Date.parse(v.fecha);
+      if (!Number.isFinite(fecha) || fecha > ahora + 300000) continue;
+      const d = ahora - fecha;
+      for (const c of targets) {
+        const r = resultados.get(c);
+        r.ultima = Math.max(r.ultima === null ? 0 : r.ultima, fecha);
+        if (d >= -300000 && d <= 90 * 86400000) { r.frecuencia++; r.monto += (Number(v.precioUnit) || 0) * (Number(v.cantidad) || 0); }
+      }
+    }
+    for (const [c,r] of resultados) resultados.set(c, {recencia:r.ultima === null ? null : Math.max(0, Math.floor((ahora-r.ultima)/86400000)),frecuencia:r.frecuencia,monto:+r.monto.toFixed(2)});
+    return resultados;
   }
-  // Umbral de "valor alto": la MITAD del promedio de los clientes que si
-  // compran. (La mediana partia siempre en dos mitades exactas y dejaba a
-  // los clientes de otono justo debajo del corte — umbral inestable.)
-  function medianaMontos() {
-    const ms = clientes.map((c) => datosRFM(c).monto).filter((m) => m > 0);
-    if (!ms.length) return 0;
-    return ms.reduce((a, b) => a + b, 0) / ms.length / 2;
+  function datosRFM(c, contexto) { return (contexto || contextoRFM(c)).get(c); }
+  function medianaMontos(contexto) {
+    const rfms = contexto || contextoRFM();
+    const ms = clientes.map(c => datosRFM(c, rfms).monto).filter(m => m > 0);
+    return ms.length ? ms.reduce((a,b) => a+b,0)/ms.length/2 : 0;
   }
   function estacionDe(rfm, mediana) {
     const reciente = rfm.recencia != null && rfm.recencia <= 20;
@@ -3461,13 +3482,14 @@
     if (Object.prototype.hasOwnProperty.call(body, "genero") && !["male", "female", "unknown"].includes(body.genero)) return "Choose male, female or unknown.";
     return null;
   }
-  function fichaCliente(c, mediana) {
-    const rfm = datosRFM(c);
+  function fichaCliente(c, mediana, contexto) {
+    const rfms = contexto || contextoRFM(c);
+    const rfm = datosRFM(c, rfms);
     // evaluacion: retrocompat con backups sin el campo (default neutro 0,0)
     const ev = c.evaluacion || { trato: 0, confiabilidad: 0, historial: [] };
     return { id: c.id, codigo: c.codigo, nombre: c.nombre, telefono: c.telefono || "", email: c.email || "", notas: c.notas || "",
       rangoEdad: c.rangoEdad || "", pais: c.pais || "", ...perfilCliente(c),
-      ...rfm, estacion: estacionDe(rfm, mediana == null ? medianaMontos() : mediana),
+      ...rfm, estacion: estacionDe(rfm, mediana == null ? medianaMontos(rfms) : mediana),
       evaluacion: { trato: Number(ev.trato)||0, confiabilidad: Number(ev.confiabilidad)||0, historial: ev.historial||[] },
       despedido: !!c.despedido };
   }
@@ -3483,8 +3505,15 @@
   function matrizBCG(uid) {
     const ps = filtrar(uid);
     const ahora = Date.now();
-    const rev = (p, d1, d2) => ventasActivas().filter((v) => { if (v.productoId !== p.id) return false; const d = (ahora - new Date(v.fecha).getTime()) / 86400000; return d >= d1 && d < d2; }).reduce((a, v) => a + v.precioUnit * v.cantidad, 0);
-    const items = ps.map((p) => { const r0 = rev(p, 0, 30), r1 = rev(p, 30, 60); return { nombre: p.nombre, total: +(r0 + r1).toFixed(2), tendencia: +(r0 - r1).toFixed(2) }; });
+    const sumas = new Map(ps.filter(p => p.id === p.id).map(p => [p.id, [0, 0]]));
+    for (const v of ventasActivas()) {
+      const r = sumas.get(v.productoId);
+      if (!r) continue;
+      const d = (ahora - new Date(v.fecha).getTime()) / 86400000;
+      if (d >= 0 && d < 30) r[0] += v.precioUnit * v.cantidad;
+      else if (d >= 30 && d < 60) r[1] += v.precioUnit * v.cantidad;
+    }
+    const items = ps.map((p) => { const [r0, r1] = sumas.get(p.id) || [0, 0]; return { nombre: p.nombre, total: +(r0 + r1).toFixed(2), tendencia: +(r0 - r1).toFixed(2) }; });
     const conVentas = items.filter((i) => i.total > 0);
     const promedio = conVentas.length ? conVentas.reduce((a, i) => a + i.total, 0) / conVentas.length : 0;
     const q = { estrellas: [], vacas: [], promesas: [], pesosMuertos: [] };
@@ -3524,7 +3553,7 @@
      === false lo devuelve a las alertas normales; null/ausente = inferido (no perecedero => plegado).
      Los perecederos (comida, bebida) conservan SIEMPRE la logica normal de reposicion y de vencimiento. */
   function avisoPlegable(p) { return !p.perecible && p.piezaUnica !== false; }
-  function estadoDe(p) {
+  function estadoDe(p, ultimas = ultimaVentaMapa) {
     const margen = p.precio > 0 ? (p.precio - p.costo) / p.precio : 0;
     const dias = p.perecible ? diasParaVencer(p.fechaCaducidad) : null;
     let porStock;
@@ -3536,7 +3565,7 @@
       const diff = p.stockActual - p.umbralRojo;
       porStock = { estado: "naranja", nivel: diff <= 1 ? 3 : diff <= 3 ? 2 : 1, mensaje: _t("alert.lowOrange", { n: p.stockActual }) };
     } else {
-      const sinVenta = diasSinVentaDe(p);
+      const sinVenta = diasSinVentaDe(p, ultimas);
       if (sinVenta != null && sinVenta >= 45) {
         porStock = { estado: "negro", nivel: sinVenta >= 120 ? 3 : sinVenta >= 60 ? 2 : 1, mensaje: _t("alert.dormant", { n: sinVenta }) };
       } else if (margen >= 0.5) {
@@ -4339,7 +4368,8 @@
 
   /* Claude 2026-10-07: vista de cartera + (solo dueno/admin) marca de cada cargo sin venta: `vinculables`
      = cuantas ventas fiadas del cliente podria elegir la persona. Sin candidatas, la UI no ofrece el boton. */
-  async function _vistaCarteraConVinculos(clienteId, info, rol) {
+  async function _vistaCarteraConVinculos(clienteId, info, rol, contexto) {
+    const ventasVista = contexto ? contexto.ventas : ventas;
     const vista = window.AMG.Cartera.vistaCarteraSegunRol(info, rol);
     // A historical credit receipt can reference a sale assigned to a different
     // customer. Preserve its accounting history, but NEVER offer it for payment
@@ -4348,17 +4378,37 @@
     vista.consumosPendientes = (vista.consumosPendientes || []).filter((cargo) => {
       const key = String(cargo && cargo.cargoKey || "");
       if (!key.startsWith("venta:")) return true;
-      const v = ventas.find((x) => x && String(x.id) === key.slice(6));
+      const v = ventasVista.find((x) => x && String(x.id) === key.slice(6));
       const cruzado = v && v.clienteId && String(v.clienteId) !== String(clienteId);
       if (cruzado) enRevision++;
       return !cruzado;
     });
     if (enRevision) vista.consumosEnRevision = enRevision;
     if ((rol === "dueno" || rol === "admin") && Array.isArray(vista.historial)) {
-      for (const m of vista.historial) {
-        if (m.tipo !== "cargo" || m.ventaId) continue;
-        const r = await window.AMG.Cartera.opcionesVinculo(clienteId, m.id, ventas);
-        m.vinculables = r ? r.opciones.length : 0;
+      const titulares = new Map();
+      for (const sale of ventasVista) {
+        if (!sale || !sale.id || !sale.clienteId) continue;
+        const key = String(sale.id);
+        const owners = titulares.get(key) || new Set();
+        owners.add(String(sale.clienteId));
+        titulares.set(key, owners);
+      }
+      const historialCruzado = vista.historial.some(m => {
+        const owners = m.tipo === "cargo" && m.ventaId && titulares.get(String(m.ventaId));
+        return owners && (owners.size !== 1 || !owners.has(String(clienteId)));
+      });
+      if (historialCruzado) vista.historialEnConflicto = true;
+      const pendientes = vista.historial.filter(m => m.tipo === "cargo" && !m.ventaId);
+      if (pendientes.length) {
+        if (typeof window.AMG.Cartera.contarVinculos === "function") {
+          const counts = await window.AMG.Cartera.contarVinculos(clienteId, pendientes.map(m => m.id), ventasVista, contexto && {todos:contexto.todos,info});
+          pendientes.forEach((m, i) => { m.vinculables = counts[i]; });
+        } else {
+          for (const m of pendientes) {
+            const r = await window.AMG.Cartera.opcionesVinculo(clienteId, m.id, ventasVista);
+            m.vinculables = r ? r.opciones.length : 0;
+          }
+        }
       }
     }
     return vista;
@@ -5865,6 +5915,14 @@
     try { if (f && f.pinsRol && f.ownerPinTs && window.OCSecure && window.OCSecure.adoptarPinOwnerDeFoto) Promise.resolve(window.OCSecure.adoptarPinOwnerDeFoto(f.pinsRol.owner, f.ownerPinTs)).catch(() => {}); } catch (_) {}
   }
   window.OCSync = {
+    // Recovery must retry from Yjs, never enqueue work behind a business commit.
+    aplicarCatalogoParcialSeguro(remoto, rolRemoto, nombreCanonicoYjs) {
+      const auth = window.OCAuth;
+      if (_ventaConfirmando || _retencionConfirmando || _payoutConfirmando ||
+          !auth || typeof auth.rolActual !== "function" || !auth.rolActual() ||
+          (typeof auth.esDemo === "function" && auth.esDemo())) return { ok: false, ocupado: true };
+      return this.aplicarCatalogo(remoto, rolRemoto, nombreCanonicoYjs);
+    },
     conflictosEquipo: () => conflictosEquipo.map((x) => ({ id: x.id, nombre: x.nombre, fecha: x.fecha })),
     /* FOTO DE PRODUCTO POR HASH (JFC 2026-09-16). Antes solo las PERCHAS
        sincronizaban foto (por hash). Los productos guardaban la foto INLINE
@@ -6618,6 +6676,48 @@
 
   // One canonical sales adapter, reused by legacy reads and the atomic reporting cut.
   // No await: sales, expense records and revision are serialized in one JS turn.
+  // H14/H23: selectors need identities, not the commission obligations ledger.
+  function _claveEventoVenta(v) {
+    const i=v&&v.info||{};
+    return window.OCBusinessReadModel.eventKey({id:v.id,eventoNombre:i.nombreEvento,eventoFecha:i.fechaEvento,eventoId:i.eventoId||i.eventOccurrenceId||i.ocurrenciaId,eventoClave:i.eventoClave},ZONA);
+  }
+  // New clients distinguish the date selected for an active event from an
+  // explicit date entered for a ticket. Old callers keep their original API.
+  function _fechaEventoVenta(p,info,esTicket) {
+    const activa=typeof info.eventoFechaSeleccionada==="string";
+    const fecha=esTicket&&activa?(info.fechaEventoTicket||p.fechaEvento||""):(info.fechaEvento||p.fechaEvento||"");
+    return String(fecha).trim().slice(0,20);
+  }
+  function _asignarIdentidadEvento(infoVenta, infoBody, esTicket) {
+    if (!infoVenta.nombreEvento) return;
+    const fechaActiva=typeof infoBody.eventoFechaSeleccionada==="string"?infoBody.eventoFechaSeleccionada:infoBody.fechaEvento;
+    const coincideEvento = !esTicket || (infoVenta.nombreEvento === String(infoBody.nombreEvento || "").trim() &&
+      window.OCBusinessReadModel.day(infoVenta.fechaEvento,ZONA) === window.OCBusinessReadModel.day(fechaActiva,ZONA));
+    if (!coincideEvento) return;
+    if (typeof infoBody.eventoId === "string" && /^[a-zA-Z0-9:_-]{1,180}$/.test(infoBody.eventoId)) infoVenta.eventoId=infoBody.eventoId;
+    else if (typeof infoBody.eventoClave === "string" && /^(dia:|sin-dia:)/.test(infoBody.eventoClave)) {
+      const existe=ventasActivas().some(v=>v.info&&_claveEventoVenta(v)===infoBody.eventoClave&&
+        String(v.info.nombreEvento||"").trim()===infoVenta.nombreEvento&&
+        window.OCBusinessReadModel.day(v.info.fechaEvento,ZONA)===window.OCBusinessReadModel.day(infoVenta.fechaEvento,ZONA));
+      if(existe)infoVenta.eventoClave=infoBody.eventoClave;
+    }
+  }
+  function ventasParaDestinos(uid) {
+    const porId = new Map();
+    for (const p of productos) if (p && !porId.has(p.id)) porId.set(p.id, p);
+    return ventasActivas().filter(v => !uid || uid === "todas" || v.ubicacionId === uid).map(v => {
+      const p = porId.get(v.productoId);
+      return {
+        id: v.id, productoNombre: p ? p.nombre : "(deleted product)",
+        ubicacionId: v.ubicacionId, ubicacionNombre: nombreUbic(v.ubicacionId),
+        tipoProducto: p ? (p.tipoProducto || "normal") : "normal",
+        eventoNombre: (v.info && v.info.nombreEvento) || "",
+        eventoId: (v.info && (v.info.eventoId || v.info.eventOccurrenceId || v.info.ocurrenciaId)) || null,
+        ...(v.info && v.info.eventoClave ? {eventoClave:v.info.eventoClave} : {}),
+        eventoFecha: (v.info && v.info.fechaEvento) || ""
+      };
+    });
+  }
   function ventasParaReportes(uid) {
       const _coreVentas = _payoutCore();
       const _obsVentas = _coreVentas ? _coreVentas.buildObligations({ sales:ventasActivas(), adjustments:ajustesComision, locations:ubicaciones, payouts, payoutConflicts, holdDays:ajusteRetencion ? ajusteRetencion.dias : 0, asOf:new Date().toISOString() }) : [];
@@ -6658,6 +6758,8 @@
         const i = Math.min(i1, i2); return i === Infinity ? undefined : ajustesComision[i];
       };
       return ventasActivas().filter((v) => !uid || uid === "todas" || v.ubicacionId === uid).map((v) => {
+        // Read-only: the recorded retro adjustment replaces an empty zero split, never a real split.
+        if (_retroPorVenta.has(String(v.id)) && v.noCommission !== true && v.split && v.split.montoComisionSocio === 0 && !(Array.isArray(v.split.reparto) && v.split.reparto.some(Boolean))) v = Object.assign({}, v, {split:null});
         const p = _prodPorId.get(v.productoId);
         const c = _cliPorId.get(v.clienteId);
         const u = _ubiPorId.get(v.ubicacionId);
@@ -6682,6 +6784,7 @@
           tipoProducto: p ? (p.tipoProducto || "normal") : "normal",
           eventoNombre: (v.info && v.info.nombreEvento) || "",
           eventoId: (v.info && (v.info.eventoId || v.info.eventOccurrenceId || v.info.ocurrenciaId)) || null,
+          ...(v.info && v.info.eventoClave ? {eventoClave:v.info.eventoClave} : {}),
           eventoFecha: (v.info && v.info.fechaEvento) || "",
           eventoPersonas: (v.info && v.info.numPersonas) || null,
           pagador: (v.info && v.info.nombrePagador) || "",
@@ -6802,6 +6905,13 @@
           !(Number.isInteger(body.stockFisico) && body.stockFisico >= 0);
       } catch (_) { return false; }
     })();
+    const altaPerchaConcurrente = (() => {
+      try {
+        const path = new URL(typeof url === "string" ? url : url.url, window.location.origin).pathname;
+        return path === "/api/ubicaciones" && ((opts && opts.method) || (url && url.method) || "GET").toUpperCase() === "POST";
+      } catch (_) { return false; }
+    })();
+    const admiteRebase = ventaConcurrente || ajusteDeltaConcurrente || altaPerchaConcurrente;
     const ejecutar=async()=>{
       // C118: every commercial write shares the same live notebook. When a
       // remote PN CAS is in flight, wait for its ACK/rollback BEFORE reading or
@@ -6905,18 +7015,19 @@
         try { _rechazoReintentable = (await primero.clone().json()).code !== "SALE_STORAGE_QUOTA"; }
         catch (_) { _rechazoReintentable = true; }
       }
-      if ((ventaConcurrente || ajusteDeltaConcurrente) && primero.status === 503) {
+      if (admiteRebase && primero.status === 503) {
         try {
           const codigo = (await primero.clone().json()).code;
           _rechazoReintentable = ventaConcurrente
             ? codigo === "SALE_DURABILITY_UNCONFIRMED"
+            : altaPerchaConcurrente ? codigo === "SHELF_DURABILITY_UNCONFIRMED"
             : codigo === "STOCK_DURABILITY_UNCONFIRMED";
         } catch (_) { _rechazoReintentable = false; }
       }
       // Only an explicit non-quota stock CAS refusal may be replayed. 507 from
       // genuine storage quota is NEVER retried here. The handler has rolled back.
       if (ajusteDeltaConcurrente && primero.status !== 503) _rechazoReintentable = false;
-      if (!(ventaConcurrente || ajusteDeltaConcurrente) || !_rechazoReintentable || _estadoLecturaBloqueada ||
+      if (!admiteRebase || !_rechazoReintentable || _estadoLecturaBloqueada ||
           _ventaConfirmando || _retencionConfirmando || _payoutConfirmando) return primero;
       // A local mirror may still be settling after the first durable ACK.
       // Wait for it only on this failed path, before replacing any in-memory copy.
@@ -7201,18 +7312,43 @@
         return J(soloActivas ? ubicaciones.filter((u) => !u.borrado && u.activa !== false && !_demoOculto("ubicaciones", u)) : ubicaciones.filter((u) => !u.borrado && !_demoOculto("ubicaciones", u)));
       }
       if (path === "/api/ubicaciones" && opts && opts.method === "POST") {
+        debePersistir = false; // A shelf ACK must follow the revision-checked commit.
         if (!body.nombre || !body.nombre.trim()) return J({ error: "The location name is required." }, 400);
         const nueva = { id: uuid("u"), nombre: body.nombre.trim(), tipo: body.tipo || "propio", activa: true, comisionSocio: Number(body.comisionSocio) || 0, metaMensual: Number(body.metaMensual) || 0, escalasComision: Array.isArray(body.escalasComision) ? body.escalasComision : [], sucursalId: body.sucursalId || null, esFeria: !!body.esFeria, lecturaPreferida: body.lecturaPreferida === "casa" ? "casa" : "asociado", minimoGarantizado: Math.max(0, Number(body.minimoGarantizado) || 0), contribFija: Math.max(0, Number(body.contribFija) || 0), baseComision: _baseComisionValida(body.baseComision) || null };
-        nueva.rev = _revNueva();
-        nueva.estadoRev = nueva.rev;
-        ubicaciones.push(nueva);
-        // BUG FIX (2026-07-03): las perchas creadas en runtime no existian en
-        // gastosMensuales, por lo que la suma "todas" las excluia hasta que se
-        // guardara algun gasto para ellas. Se inicializa en 0 al crearlas.
-        gastosMensuales[nueva.id] = 0;
-        mov("ubicacion-alta", { ubicacion: nueva.nombre });
-        avisarCatalogoCambiado(); // la percha nueva viaja al resto del negocio
-        return J(nueva);
+        const movLen = movimientos.length, selloAnterior = selloUltimo;
+        let guardada = false, liberar;
+        _ventaConfirmando = true;
+        _ventaPendiente = new Promise(resolve => { liberar = resolve; });
+        try {
+          nueva.rev = _revNueva();
+          nueva.estadoRev = nueva.rev;
+          ubicaciones.push(nueva);
+          gastosMensuales[nueva.id] = 0; // Aggregate expense views include new shelves.
+          mov("ubicacion-alta", { ubicacion: nueva.nombre }, false);
+          try { guardada = await guardarEstadoLocal(true, true); } catch (_) {}
+          if (!guardada) {
+            const causa = _causaGuardadoEstricto(window.OCEstadoIDB, _estadoAB());
+            const cuota = _esErrorDeCuota(causa);
+            const code = cuota ? "SHELF_STORAGE_QUOTA" : causa ? "SHELF_STORAGE_UNAVAILABLE" : "SHELF_DURABILITY_UNCONFIRMED";
+            return J({ error: cuota ? "The location was not saved. Free up storage and try again." :
+              "The location could not be saved. Refresh Locations before trying again.", code }, cuota ? 507 : 503);
+          }
+          return J(nueva);
+        } finally {
+          if (!guardada) {
+            const i = ubicaciones.indexOf(nueva);
+            if (i >= 0) ubicaciones.splice(i, 1);
+            delete gastosMensuales[nueva.id];
+            movimientos.length = movLen;
+            selloUltimo = selloAnterior;
+          }
+          _ventaConfirmando = false;
+          _ventaPendiente = null;
+          try {
+            _drenarCatalogosPendientes();
+            if (guardada) _avisarCatalogoConfirmado();
+          } finally { liberar(); }
+        }
       }
       if ((m = path.match(/^\/api\/ubicaciones\/([^/]+)$/)) && opts && opts.method === "PUT") {
         const u = ubicaciones.find((x) => x.id === m[1]); if (!u) return J({ error: "Location not found." }, 404);
@@ -7546,7 +7682,8 @@
         const entra = dailyProjection ? dailyProjection.entra : vh.reduce((a, v) => a + v.precioUnit * v.cantidad, 0) - dh.reduce((a, v) => a + v.precioUnit * v.cantidad, 0); // B6
         const sale = dailyProjection ? dailyProjection.sale : vh.reduce((a, v) => a + v.costoUnit * v.cantidad, 0) - dh.reduce((a, v) => a + v.costoUnit * v.cantidad, 0);
         const inv = ps.some(p => !window.OCBusinessReadModel.stock(p).known) ? null : ps.reduce((a, p) => a + p.precio * p.stockActual, 0);
-        const alertas = ps.map((p) => ({ p, ...estadoDe(p) })).filter((e) => e.estado === "rojo" || e.estado === "naranja").sort((a, b) => ORDEN[a.estado] - ORDEN[b.estado]).map((e) => ({ estado: e.estado, mensaje: `${e.p.nombre}: ${e.mensaje}`, reposicionPlegable: avisoPlegable(e.p) }));
+        const ultimas = ultimasVentasPorConsulta();
+        const alertas = ps.map((p) => ({ p, ...estadoDe(p, ultimas) })).filter((e) => e.estado === "rojo" || e.estado === "naranja").sort((a, b) => ORDEN[a.estado] - ORDEN[b.estado]).map((e) => ({ estado: e.estado, mensaje: `${e.p.nombre}: ${e.mensaje}`, reposicionPlegable: avisoPlegable(e.p) }));
         // El hero de HOY es tri-estado (verde/amarillo/rojo, como el manual):
         // las alertas naranjas ("revisar pronto") encienden el nivel medio.
         // BUG FIX 2026-07-07: comparaba contra "amarillo", que ya no existe
@@ -7570,7 +7707,7 @@
         const avisosRebaja = ps.filter((p) => (Number(p.stockActual) || 0) > 0).map((p) => ({ p, r: rebajaDe(p) }))
           .filter((x) => x.r.proxima && x.r.proxima.enDias <= 3)
           .map((x) => ({ productoId: x.p.id, nombre: x.p.nombre, enDias: x.r.proxima.enDias, pct: x.r.proxima.pct, precioLista: x.p.precio, precioNuevo: +(x.p.precio * (1 - x.r.proxima.pct / 100)).toFixed(2) }));
-        return J({ semaforoGeneral: sem, resumenDia: { entra: entra===null?null:+entra.toFixed(2), sale: sale===null?null:+sale.toFixed(2), gananciaHoy: entra===null||sale===null?null:+(entra - sale).toFixed(2), inventarioValorizado: inv === null ? null : +inv.toFixed(2), ventasCount: vh.length }, resumenSemana: { entra: +entraSemana.toFixed(2), ventasCount: vSemana.length }, alertas, avisosRebaja });
+        return J({ semaforoGeneral: sem, resumenDia: { entra: entra===null?null:+entra.toFixed(2), sale: sale===null?null:+sale.toFixed(2), gananciaHoy: entra===null||sale===null?null:+(entra - sale).toFixed(2), inventarioValorizado: inv === null ? null : +inv.toFixed(2), ventasCount: dailyProjection ? dailyProjection.ventasCount : vh.length }, resumenSemana: { entra: +entraSemana.toFixed(2), ventasCount: vSemana.length }, alertas, avisosRebaja });
        } catch (e) {
         // FIX v301: el dashboard NUNCA debe lanzar (un producto con datos
         // incompletos hacia 500 -> el hero se quedaba en "Loading"). Se responde
@@ -7595,7 +7732,8 @@
            o la purga. Los reales son "p"+UUID. idiomARTE (K7M2)/otros NO se filtran
            (pueden tener ids p\d+ propios). Es cinturon + tirantes con la purga. */
         try { var _lpF = String((_licenciaPropia && _licenciaPropia()) || "").toUpperCase().replace(/\s+/g, ""); if (_lpF.indexOf("F123-A6YK-6V1J-") === 0) fuente = fuente.filter((p) => !/^p\d+$/.test(String(p.id || ""))); } catch (_) {}
-        let lista = fuente.map((p) => { const e = estadoDe(p); return { id: p.id, nombre: p.nombre, categoria: p.categoria, sku: p.sku, stockActual: p.stockActual, stockDeficit: Number(p.stockDeficit) || 0, estado: e.estado, nivelBloom: e.nivel, mensaje: e.mensaje, precio: p.precio, precioReserva: precioOpcional(p.precioReserva), precioWalkIn: precioOpcional(p.precioWalkIn), costo: p.costo || 0, ubicacionId: p.ubicacionId, ubicacionNombre: nombreUbic(p.ubicacionId), tipoProveedor: p.tipoProveedor || "compra", tipoProducto: p.tipoProducto || "normal", servingMl: p.servingMl || 50, botellaMl: p.botellaMl || 750, perecible: !!p.perecible, exentoImpuesto: !!p.exentoImpuesto, piezaUnica: typeof p.piezaUnica === "boolean" ? p.piezaUnica : null, avisosPlegados: avisoPlegable(p), fechaCaducidad: p.fechaCaducidad || null, diasParaVencer: e.dias, estrella: !!p.estrella, foto: p.foto || null, chip: p.chip || "", familiaId: p.familiaId || "", varianteAtributo: p.varianteAtributo || "", varianteValor: p.varianteValor || "", archivado: !!p.archivado, direccionComision: p.direccionComision === "asociadoPaga" ? "asociadoPaga" : "casaPaga" }; });
+        const ultimas = ultimasVentasPorConsulta();
+        let lista = fuente.map((p) => { const e = estadoDe(p, ultimas); return { id: p.id, nombre: p.nombre, categoria: p.categoria, sku: p.sku, stockActual: p.stockActual, stockDeficit: Number(p.stockDeficit) || 0, estado: e.estado, nivelBloom: e.nivel, mensaje: e.mensaje, precio: p.precio, precioReserva: precioOpcional(p.precioReserva), precioWalkIn: precioOpcional(p.precioWalkIn), costo: p.costo || 0, ubicacionId: p.ubicacionId, ubicacionNombre: nombreUbic(p.ubicacionId), tipoProveedor: p.tipoProveedor || "compra", tipoProducto: p.tipoProducto || "normal", servingMl: p.servingMl || 50, botellaMl: p.botellaMl || 750, perecible: !!p.perecible, exentoImpuesto: !!p.exentoImpuesto, piezaUnica: typeof p.piezaUnica === "boolean" ? p.piezaUnica : null, avisosPlegados: avisoPlegable(p), fechaCaducidad: p.fechaCaducidad || null, diasParaVencer: e.dias, estrella: !!p.estrella, foto: p.foto || null, chip: p.chip || "", familiaId: p.familiaId || "", varianteAtributo: p.varianteAtributo || "", varianteValor: p.varianteValor || "", archivado: !!p.archivado, direccionComision: p.direccionComision === "asociadoPaga" ? "asociadoPaga" : "casaPaga" }; });
         const est = q.get("estado");
         if (est) lista = lista.filter((x) => x.estado === est);
         lista.sort((a, b) => ORDEN[a.estado] - ORDEN[b.estado] || a.nombre.localeCompare(b.nombre, "es"));
@@ -7859,7 +7997,7 @@
               : (precioEntrada != null ? precioEntrada : ((_esTicket && Number.isFinite(_pagado) && _pagado > 0) ? _pagado : rebajaDe(p).precio)));
         const montoBruto = precioEfectivo * cant;
         const _mesVenta = fechaLocalDe(_fechaVentaIso || new Date().toISOString()).slice(0, 7);
-        const acumuladoPrevio = ubicP ? ventasActivas()
+        const acumuladoPrevio = () => ubicP ? ventasActivas()
           .filter(v => v.ubicacionId === ubicP.id && esDelMes(v.fecha, _mesVenta, v.relojDesfaseMs))
           .reduce((s, v) => s + v.precioUnit * v.cantidad, 0) : 0;
         /* DISEÑO JFC (2026-09-22): COUNTER SALE pertenece íntegramente a la
@@ -7951,7 +8089,7 @@
             ? String(p.nombre || "").trim().slice(0, 120)
             : String(infoBody.nombreEvento || "").trim().slice(0, 120),
           // JFC 2026-09-30 (v430): la fecha escrita en la venta manda; si no hay, la del ticket.
-          fechaEvento: String(infoBody.fechaEvento || p.fechaEvento || "").trim().slice(0, 20),
+          fechaEvento: _fechaEventoVenta(p,infoBody,_esTicket),
           numPersonas: (infoBody.numPersonas !== undefined && infoBody.numPersonas !== "") ? Math.max(0, Number(infoBody.numPersonas) || 0) : null,
           nombrePagador: String(infoBody.nombrePagador || "").trim().slice(0, 120),
           email: String(infoBody.email || (clienteVenta && clienteVenta.email) || "").trim().slice(0, 120),
@@ -7969,6 +8107,7 @@
           botellas: (infoBody.botellas !== undefined && infoBody.botellas !== "") ? Math.max(0, Number(infoBody.botellas) || 0) : null,
           cortesia: _esCortesia ? true : null, // JFC 2026-09-08: venta de cortesía (costo sí, precio 0).
         };
+        _asignarIdentidadEvento(infoVenta,infoBody,_esTicket);
         const tieneInfoVenta = Object.values(infoVenta).some((v) => v !== "" && v !== null);
         ventas.push({ id: ventaId, opId: opIdVenta, productoId: p.id, ubicacionId: p.ubicacionId, cantidad: cant, precioUnit: precioEfectivo, ...(modalidadVenta ? { modalidadVenta } : {}), costoUnit: p.costo, fecha: _fechaVentaIso || new Date().toISOString(), ...(_fechaVentaIso ? { registradaEn: new Date().toISOString() } : {}), ...((window.OCLatencia && window.OCLatencia.sello) ? window.OCLatencia.sello() : {}), split, noCommission: !split, modoComision, direccionComision: _direccionValida(body && body.direccionComision) || _direccionValida(p.direccionComision) || "casaPaga", ...(_pedidoMostrador ? { canalVenta: "mostrador" } : {}), promotoraId: _promotoraVenta, asistenteId: (split && split.reparto) ? split.reparto[1].promotoraId : null, asistentePct: (split && split.reparto) ? split.reparto[1].pct : null, impuesto: _impuestoDeVenta(p, precioEfectivo, cant), liquidada: false, clienteId: clienteVenta ? clienteVenta.id : null, info: tieneInfoVenta ? infoVenta : null, rev: _revNueva() });
         mov("venta", { opId: opIdVenta, producto: p.nombre, cantidad: cant, total: +montoBruto.toFixed(2), ubicacion: nombreUbic(p.ubicacionId) }, false);
@@ -8440,26 +8579,37 @@
          llevan las ventas (info.nombreEvento), se actualizan TODAS las ventas de
          ese evento de una sola vez. Todo al log. */
       if (path === "/api/eventos" && opts && opts.method === "PATCH") {
-        const _rEv = _rolLocal();
-        if (_rEv !== "dueno" && _rEv !== "admin") return J({ error: "Only the owner or an admin can edit an event." }, 403);
-        const antes = String(body.nombreAnterior || "").trim();
-        const nuevo = String(body.nombreNuevo || "").trim().slice(0, 120);
-        const fechaNueva = body.fechaNueva !== undefined ? String(body.fechaNueva || "").trim().slice(0, 20) : null;
-        if (!antes) return J({ error: "Missing the event to edit." }, 400);
-        if (!nuevo) return J({ error: "Enter a name for the event." }, 400);
-        let n = 0;
-        ventasActivas().forEach((v) => {
-          if (v.info && v.info.nombreEvento === antes) {
-            v.info.nombreEvento = nuevo;
-            if (fechaNueva !== null) v.info.fechaEvento = fechaNueva;
-            v.rev = _revNueva();
-            n++;
-          }
-        });
-        mov("evento-editado", { antes, ahora: nuevo, fecha: fechaNueva || "", ventasAfectadas: n });
-        if (n) avisarCatalogoCambiado();
-        guardarEstadoLocal();
-        return J({ ok: true, ventasAfectadas: n, nombre: nuevo, fecha: fechaNueva });
+        debePersistir = false;
+        const rol = _rolLocal();
+        if (rol !== "dueno" && rol !== "admin") return J({ error: "Only the owner or an admin can edit an event." }, 403);
+        const antes=String(body.nombreAnterior||"").trim(), nuevo=String(body.nombreNuevo||"").trim().slice(0,120);
+        const fechaNueva=body.fechaNueva!==undefined?String(body.fechaNueva||"").trim().slice(0,20):null;
+        if (!antes||!nuevo) return J({error:"Enter the event and its new name."},400);
+        const activas=ventasActivas(), claves=new Set(activas.filter(v=>v.info&&String(v.info.nombreEvento||"").trim()===antes).map(_claveEventoVenta).filter(Boolean));
+        const solicitada=String(body.eventoClave||"");
+        if(!solicitada&&claves.size>1) return J({error:"Several events have this name. Select the exact occurrence."},409);
+        const clave=solicitada||[...claves][0];
+        if(solicitada&&!claves.has(solicitada)) return J({error:"Event occurrence changed. Refresh and select again."},409);
+        const elegidas=clave?activas.filter(v=>_claveEventoVenta(v)===clave):[];
+        if(!elegidas.length) return J({error:"Event occurrence not found."},404);
+        const fotos=elegidas.map(v=>({v,info:{...v.info},rev:v.rev})), len=movimientos.length, sello=selloUltimo;
+        for(const v of elegidas){
+          // Keep historical expense links stable, even after name/date edits.
+          if(/^(dia:|sin-dia:)/.test(clave)) v.info.eventoClave=clave;
+          v.info.nombreEvento=nuevo;
+          if(fechaNueva!==null) v.info.fechaEvento=fechaNueva;
+          v.rev=_revNueva();
+        }
+        mov("evento-editado",{antes,ahora:nuevo,fecha:fechaNueva||"",eventoClave:clave,ventasAfectadas:elegidas.length},false);
+        let confirmado=false;
+        try{confirmado=await guardarEstadoLocal(true,true)}catch(_){}
+        if(!confirmado){
+          for(const f of fotos){f.v.info=f.info;f.v.rev=f.rev}
+          movimientos.length=len;selloUltimo=sello;
+          return J({error:"Event correction could not be saved. No changes recorded."},503);
+        }
+        avisarCatalogoCambiado();
+        return J({ok:true,ventasAfectadas:elegidas.length,nombre:nuevo,fecha:fechaNueva,eventoClave:clave});
       }
       if ((m = path.match(/^\/api\/productos\/([^/]+)\/ajustar$/))) {
         const p = productos.find((x) => x.id === m[1]); if (!p) return J({ error: "Product not found." }, 404);
@@ -9241,7 +9391,7 @@
         return J({schema:1, revision:_localRev, timezone:localStorage.getItem("f123_timezone") || Intl.DateTimeFormat().resolvedOptions().timeZone,
           generadaEn:new Date().toISOString(), ventas:ventasParaReportes(uid), gastos:gastos.filter(g=>!g.borrado).slice().reverse(), ajustesComision:ajustesComision.slice()});
       }
-      if (path === "/api/ventas/todas") return J(ventasParaReportes(uid));
+      if (path === "/api/ventas/todas") return J(q.get("proyeccion") === "destinos" ? ventasParaDestinos(uid) : ventasParaReportes(uid));
     if (path === "/api/ventas/hoy") {
         const agregado = {};
         ventasHoyDe(uid).forEach((v) => { agregado[v.productoId] = (agregado[v.productoId] || 0) + v.cantidad; });
@@ -9282,9 +9432,9 @@
 
       // ---- CLIENTES (2026-07-07) ----
       if (path === "/api/clientes" && (!opts || opts.method !== "POST")) {
-        const med = medianaMontos();
+        const rfms = contextoRFM(), med = medianaMontos(rfms);
         // Clientes despedidos no aparecen en el selector de Vender ni en listas operativas.
-        return J(clientes.filter(c => !c.despedido && !c.borrado && !_demoOculto("clientes", c)).map((c) => fichaCliente(c, med)));
+        return J(clientes.filter(c => !c.despedido && !c.borrado && !_demoOculto("clientes", c)).map((c) => fichaCliente(c, med, rfms)));
       }
       if (path === "/api/clientes" && opts && opts.method === "POST") {
         // P0 #614: a successful customer Add must mean THIS device has a
@@ -9353,9 +9503,9 @@
         return J({ ok: true, agregados, repetidos, invalidos });
       }
       if (path === "/api/clientes/matriz") {
-        const med = medianaMontos();
+        const rfms = contextoRFM(), med = medianaMontos(rfms);
         const grupos = { verano: [], primavera: [], otono: [], invierno: [] };
-        clientes.filter(c => !c.despedido && !c.borrado && !_demoOculto("clientes", c)).forEach((c) => { const f = fichaCliente(c, med); grupos[f.estacion].push(f); });
+        clientes.filter(c => !c.despedido && !c.borrado && !_demoOculto("clientes", c)).forEach((c) => { const f = fichaCliente(c, med, rfms); grupos[f.estacion].push(f); });
         Object.keys(grupos).forEach((k) => grupos[k].sort((a, b) => b.monto - a.monto));
         return J(grupos);
       }
@@ -9363,10 +9513,10 @@
       // Matriz de comportamiento: agrupa por cuadrante trato×confiabilidad.
       // estrella=+/+  tolerable=-/+  ojo=+/-  bandera=-/-  neutro=cualquier 0
       if (path === "/api/clientes/comportamiento") {
-        const med = medianaMontos();
+        const rfms = contextoRFM(), med = medianaMontos(rfms);
         const grupos = { estrella: [], tolerable: [], ojo: [], bandera: [], neutro: [], despedidos: [] };
         clientes.filter((c) => !c.borrado && !_demoOculto("clientes", c)).forEach((c) => {
-          const f = fichaCliente(c, med);
+          const f = fichaCliente(c, med, rfms);
           if (c.despedido) { grupos.despedidos.push(f); return; }
           // JFC 2026-08-06: evaluacion.trato/confiabilidad son 1-5 (no -1/0/1);
           // nivel() los normaliza igual que en amigable-123 (4-5=positivo, 1-2=negativo).
@@ -9496,6 +9646,32 @@
       // ---- CARTERA DE CLIENTES (fiado/abono) — Roadmap Agosto 2026, Fase 1 ----
       // El saldo NUNCA se guarda aqui: se deriva en AMG.Cartera reproduciendo
       // los hechos ya persistidos por hechos.js. Este endpoint solo delega.
+      // H10: owner/admin visible cards share one facts snapshot and one chain verification.
+      // Do not expose a batch of customer history to staff; the individual route remains unchanged.
+      if (path === "/api/clientes/carteras" && (!opts || !opts.method || opts.method === "GET")) {
+        const rol = _rolLocal();
+        if (rol !== "dueno" && rol !== "admin") return J({ error: "Owner or admin required." }, 403);
+        const ids = [...new Set(q.getAll("id"))];
+        if (!ids.length || ids.length > 32 || ids.some(id => !id || id.length > 180)) return J({ error: "Invalid customer batch." }, 400);
+        const C = window.AMG && window.AMG.Cartera, H = window.AMG && window.AMG.Hechos;
+        if (!C || !C.saldoDesdeHechos || !H || !H.todos || !H.verificarCadenas) return J({ error: "Customer credit is not available." }, 503);
+        const scope = () => JSON.stringify([window.OC_AUTH_SESSION_EPOCH || 0,_rolLocal(),window.OCAuth?.usuarioActual?.()?.id,window.OCTienda?.cuadernoId?.(),window.OCTienda?.licenciaActual?.(),_localRev,selloUltimo]);
+        const corte = scope(), ventasCorte = clonar(ventas), permitidos = new Set(clientes.filter(c => !c.borrado).map(c=>String(c.id)));
+        const todos = await H.todos();
+        if (!Array.isArray(todos) || scope() !== corte) return J({ error: "Customer snapshot changed." }, 409);
+        let verificacion;
+        const verificar = () => verificacion || (verificacion = Promise.resolve().then(() => H.verificarCadenas(todos)));
+        const resultados = [];
+        for (const id of ids) {
+          if (scope() !== corte) return J({ error: "Customer snapshot changed." }, 409);
+          if (!permitidos.has(id)) { resultados.push({id,error:"Customer not found."}); continue; }
+          const info = await C.saldoDesdeHechos(todos,id,ventasCorte,verificar);
+          const vista = await _vistaCarteraConVinculos(id,info,rol,{todos,ventas:ventasCorte});
+          resultados.push({id,info:vista});
+        }
+        if (scope() !== corte) return J({ error: "Customer snapshot changed." }, 409);
+        return J({resultados});
+      }
       const mCliCartera = path.match(/^\/api\/clientes\/([^/]+)\/cartera$/);
       if (mCliCartera && (!opts || !opts.method || opts.method === "GET")) {
         const c = clientes.find((x) => x.id === mCliCartera[1]);
@@ -9518,7 +9694,7 @@
         const c = clientes.find((x) => x.id === mCliOpc[1]);
         if (!c || c.borrado) return J({ error: "Customer not found." }, 404);
         if (!window.AMG || !window.AMG.Cartera) return J({ error: "Customer credit is not available." }, 500);
-        const r = await window.AMG.Cartera.opcionesVinculo(c.id, decodeURIComponent(mCliOpc[2]), ventas);
+        const r = await window.AMG.Cartera.opcionesVinculo(c.id, decodeURIComponent(mCliOpc[2]), ventas, q.has('preview') ? {previewId:q.get('preview')} : undefined);
         if (!r) return J({ error: "This charge cannot be linked." }, 400);
         r.opciones.forEach((o) => {
           const v = ventas.find((x) => x.id === o.ventaId);
@@ -9537,7 +9713,7 @@
         const cargoId = String(body.cargoId || "");
         try {
           if (mCliVinc[2] === "vincular") {
-            const r = await window.AMG.Cartera.opcionesVinculo(c.id, cargoId, ventas);
+            const r = await window.AMG.Cartera.opcionesVinculo(c.id, cargoId, ventas, {previewId:String(body.ventaId || '')});
             // Solo ventas del MISMO cliente, fiadas, activas y sin otro cargo (opcionesVinculo ya filtra).
             if (!r || !r.opciones.some((o) => o.ventaId === String(body.ventaId))) {
               return J({ error: "The charge must be linked to an active on-account sale of this customer." }, 400);
@@ -9617,6 +9793,9 @@
           }
           relacion = { opId: body.opId };
         }
+        if (tipo === "abono" && typeof body.metodoPago === "string" && ["efectivo","transferencia","tarjeta","saldo_a_favor"].includes(body.metodoPago)) {
+          relacion = Object.assign(relacion || {}, { metodoPago: body.metodoPago });
+        }
         if (body.ventaId !== undefined) {
           const origen = typeof body.ventaId === "string" && ventas.find((v) => v.id === body.ventaId);
           if (tipo !== "cargo" || !origen || origen.anulada || origen.devuelta || origen.clienteId !== c.id || !origen.info || origen.info.formaPago !== "fiado") {
@@ -9627,13 +9806,23 @@
           }
           relacion = Object.assign(relacion || {}, { ventaId: origen.id });
         }
+        const _yaExistiaOpEnHechos = !!(relacion && relacion.opId && window.AMG.Hechos && typeof window.AMG.Hechos.todos === "function" &&
+          (await window.AMG.Hechos.todos().catch(() => [])).some((h) => {
+            const d = (h && h.datos && h.datos.payload) ? h.datos.payload : ((h && h.datos) || {});
+            return String(d.opId || "") === String(relacion.opId);
+          }));
         let recibo;
         try {
           recibo = await window.AMG.Cartera.registrarMovimiento(c.id, tipo, monto, body.motivo || "", relacion);
         } catch (e) {
           return J({ error: (e && e.message) || "No se pudo registrar el movimiento." }, e && e.status === 409 ? 409 : 400);
         }
+        const _autorLocalHecho = (window.AMG.Hechos && typeof window.AMG.Hechos.instanceId === "function")
+          ? String(window.AMG.Hechos.instanceId() || "") : "";
+        const _reciboEsNuevoLocal = !_yaExistiaOpEnHechos &&
+          (!_autorLocalHecho || !recibo || !recibo.instanceId || String(recibo.instanceId) === _autorLocalHecho);
         if (!movimientos.some(m=>m.detalle && m.detalle.movimientoId===recibo.id)) {
+          if (_reciboEsNuevoLocal) {
           mov(tipo === "cargo" ? "cartera-fiado" : "cartera-abono", { cliente: c.nombre, monto, movimientoId:recibo.id });
           if (tipo === "abono" && typeof window.OCSyncEmit === "function") {
             const _rawCustPayOpId = (typeof body.opId === "string" && /^customer-payment:[A-Za-z0-9_-]{8,79}$/.test(body.opId.trim()))
@@ -9652,12 +9841,33 @@
               });
             } catch (_) {}
           }
+          }
         }
         const info = await window.AMG.Cartera.saldoDeCliente(c.id, ventas);
         const rol = (window.OCAuth && window.OCAuth.rolActual && window.OCAuth.rolActual()) || "empleado";
         return J(Object.assign(await _vistaCarteraConVinculos(c.id, info, rol), {movimientoId: recibo.id, opId: body.opId || null}));
       }
 
+      const mCliRev = path.match(/^\/api\/clientes\/([^/]+)\/revertir-abono$/);
+      if (mCliRev && opts && opts.method === "POST") {
+        const rolRev = _rolLocal();
+        if (rolRev !== "dueno" && rolRev !== "admin") {
+          return J({ error: "Solo el dueño puede revertir un abono." }, 403);
+        }
+        const c = clientes.find((x) => x.id === mCliRev[1]);
+        if (!c) return J({ error: "Customer not found." }, 404);
+        if (!window.AMG || !window.AMG.Cartera || typeof window.AMG.Cartera.revertirAbono !== "function") {
+          return J({ error: "Reverso no disponible." }, 500);
+        }
+        try {
+          const rev = await window.AMG.Cartera.revertirAbono(c.id, body.abonoId, body.motivo, { opId: body.opId });
+          mov("cartera-reverso-abono", { cliente: c.nombre, abonoId: body.abonoId, monto: rev && rev.datos && rev.datos.monto, motivo: body.motivo, reversoId: rev && rev.id });
+          const info = await _vistaCarteraConVinculos(c.id, await window.AMG.Cartera.saldoDeCliente(c.id, ventas));
+          return J(Object.assign({ ok: true, reversoId: rev && rev.id }, info));
+        } catch (e) {
+          return J({ error: (e && e.message) || "No se pudo revertir el abono." }, (e && e.status) || 400);
+        }
+      }
       // POST /api/clientes/:id/despedir — excluye al cliente de la operación activa.
       // POST /api/clientes/:id/reactivar — lo devuelve.
       const mCliAct = path.match(/^\/api\/clientes\/([^/]+)\/(despedir|reactivar)$/);

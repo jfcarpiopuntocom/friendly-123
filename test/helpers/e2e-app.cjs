@@ -18,7 +18,7 @@ async function startServer() {
   return { srv, base: 'http://127.0.0.1:' + srv.address().port };
 }
 // Opens one "device": its own browser context (own localStorage/IndexedDB).
-async function openDevice(browser, base, { width = 390, height = 844, errors, license = 'F123-SYNTHETIC-AUDIT-ONLY' } = {}) {
+async function openDevice(browser, base, { width = 390, height = 844, errors, prePin = false, license = 'F123-SYNTHETIC-AUDIT-ONLY' } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height }, serviceWorkers: 'block' });
   await ctx.route(/firebaseio\.com|supabase\.co/, r => r.abort()); // a fixed synthetic license must not reach the real relays
   // Synthetic owned notebook (no demo seeds) and no live relay/WebSocket: sync is moved by hand between devices.
@@ -30,7 +30,9 @@ async function openDevice(browser, base, { width = 390, height = 844, errors, li
   const page = await ctx.newPage();
   if (errors) { page.on('pageerror', e => errors.push(e.message)); }
   await page.goto(base + '/index.html', { waitUntil: 'domcontentloaded' });
-  await page.waitForFunction(() => window.OCAuth && window.OCSync && window.OCYjs && window.cargarHoy);
+  // Real-PIN tests must not wait for the deliberately post-PIN application bundle.
+  if (prePin) await page.waitForFunction(() => window.OCAuth && window.OCSync && window.OCYjs);
+  else await page.waitForFunction(() => window.OCAuth && window.OCSync && window.OCYjs && window.cargarHoy);
   return { ctx, page };
 }
 // Enters as owner without the PIN pad (same shortcut the existing browser tests use).

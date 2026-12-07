@@ -136,8 +136,7 @@
       seg: [
         "Save your recovery email in Advanced before changing any PIN. No email, no recovery.",
         "Export a backup from Advanced from time to time.",
-        "The dot at the top: white = up to date, gray = syncing, black = offline. Offline you keep selling; it syncs when the signal is back.",
-        "The sun/moon button switches light or dark on this device."
+        "The dot at the top: white = up to date, gray = syncing, black = offline. Offline you keep selling; it syncs when the signal is back."
       ],
       datTit: "Your data and license",
       dat: `When device sync is on, the business state needed to keep the shared notebook equal (products, stock, sales, customers and photos) travels encrypted through the sync relay to the other devices on your license. Each device keeps a local copy you can export any time. Activation starts a full <span class="oc-prueba-dias">30</span>-day trial. The license lasts <b>5 years</b>, with updates included for all 5.`,
@@ -208,7 +207,7 @@
       ],
       cliTit: "Clientes",
       cli: [
-        "<b>Record debt (fiado)</b> y <b>Record credit (abono)</b> llevan lo que cada cliente debe o tiene a favor.",
+        "<b>Record debt (fiado)</b> y <b>Registrar pago</b> llevan lo que cada cliente debe o tiene a favor.",
         "Califica confiabilidad (estrellas) y trato (corazones) de 1 a 5. Una calificación baja te deja anotar la hora del incidente, para cámaras o audios.",
         "Dueño y admin: corrigen fecha, hora y nota de un incidente con el lápiz en <b>Incidents</b>, y mandan a la lista negra con <b>Fire client</b>. Se puede reactivar después."
       ],
@@ -222,8 +221,7 @@
       seg: [
         "Guarda tu correo de recuperación en Avanzado antes de cambiar cualquier PIN. Sin correo no hay recuperación.",
         "Exporta un respaldo desde Avanzado de vez en cuando.",
-        "El punto de arriba: blanco = al día, gris = sincronizando, negro = sin conexión. Sin conexión sigues vendiendo; se sincroniza al volver la señal.",
-        "El botón de sol/luna cambia a claro u oscuro en este aparato."
+        "El punto de arriba: blanco = al día, gris = sincronizando, negro = sin conexión. Sin conexión sigues vendiendo; se sincroniza al volver la señal."
       ],
       datTit: "Tus datos y tu licencia",
       dat: `Cuando la sincronización está activa, el estado necesario para mantener igual el cuaderno compartido (productos, stock, ventas, clientes y fotos) viaja cifrado por el relay de sync hacia los otros aparatos de tu licencia. Cada aparato conserva una copia local que puedes exportar cuando quieras. La activación abre una prueba completa de <span class="oc-prueba-dias">30</span> días. La licencia dura <b>5 años</b>, con actualizaciones incluidas los 5.`,
@@ -241,7 +239,7 @@
         ],
         colAccion: "Rojo o naranja: avisa al dueño. Negro: coméntalo, no se está vendiendo.",
         cliTit: "Clientes",
-        cli: ["<b>Record debt (fiado)</b> cuando un cliente se lleva algo para pagar después; <b>Record credit (abono)</b> cuando paga por adelantado."],
+        cli: ["<b>Record debt (fiado)</b> cuando un cliente se lleva algo para pagar después; <b>Registrar pago</b> cuando abona."],
         etiTit: "Etiquetas",
         eti: ["Reimprime una etiqueta perdida o dañada: búscala por nombre o código en <b>Etiquetas</b>."],
         senTit: "Si el punto de arriba se pone negro",
@@ -321,7 +319,19 @@
     const tag = document.getElementById("oc-help-tagline");
     if (tag) tag.textContent = window.t("brand.slogan");
     const cerrar = document.getElementById("oc-help-cerrar");
-  try{const _x=document.getElementById("oc-help-x"); if(_x) _x.onclick=()=>document.getElementById("oc-help-modal").classList.remove("abierto");}catch(e){}
+    const esLang = window.OCI18n && window.OCI18n.getLang && window.OCI18n.getLang() === "es";
+    try {
+      const _x = document.getElementById("oc-help-x");
+      if (_x) {
+        const lblClose = esLang ? "Cerrar" : "Close";
+        _x.setAttribute("aria-label", lblClose);
+        _x.setAttribute("title", lblClose);
+        _x.onclick = () => document.getElementById("oc-help-modal").classList.remove("abierto");
+      }
+      if (typeof brandLogo !== "undefined" && brandLogo) {
+        brandLogo.title = esLang ? "Ir a Hoy" : "Go to Today";
+      }
+    } catch (e) {}
     if (cerrar) cerrar.textContent = window.t("help.gotIt");
   }
   window.addEventListener("oc-lang-change", pintarTextosFijos);
@@ -340,7 +350,7 @@
   const brandLogo = document.createElement("img");
   brandLogo.src = "./img/logo-720.png";
   brandLogo.alt = "friendly-123";
-  brandLogo.title = "Ir a Hoy";
+  brandLogo.title = (window.OCI18n && window.OCI18n.getLang && window.OCI18n.getLang() === "es") ? "Ir a Hoy" : "Go to Today";
   brandLogo.style.cssText = "height:22px;width:auto;object-fit:contain;display:block;cursor:pointer;";
   brandLogo.onerror = function () { this.style.display = "none"; };
   brandLogo.addEventListener("click", () => {
@@ -399,7 +409,7 @@
       let dotBg, dotBorder, dotGlow, txtColor, etiqueta;
       if (e === "pendiente") {
         dotBg = "#FFFFFF"; dotBorder = "#14181C"; dotGlow = "none";
-        txtColor = "#FFFFFF"; etiqueta = _miniT("sync.mini.pending", "Sync pending");
+        txtColor = problema ? "#FFFFFF" : "#152840"; etiqueta = _miniT("sync.mini.pending", "Sync pending");
       } else if (e === "conectado") {
         dotBg = "#ffffff"; dotBorder = "#7f93a4"; dotGlow = "0 0 5px 1px rgba(255,255,255,.95), 0 0 0 2px rgba(127,147,164,.30)";
         txtColor = "#0F1923"; etiqueta = _miniT("sync.mini.synced", "Synchronized");
@@ -422,8 +432,8 @@
       mini.setAttribute("aria-label", etiqueta);
       mini.style.color = txtColor;
       mini.classList.remove("sync-on", "sync-off", "sync-mid");
-      mini.classList.add(e === "conectado" ? "sync-on" : ((e === "conectando" || e === "reconectando") && !problema) ? "sync-mid" : "sync-off");
-      try { mini.title = _miniT("sync.mini.legend", "Sync status — black: offline · white: up to date"); } catch (_) {}
+      mini.classList.add(e === "conectado" ? "sync-on" : ((e === "pendiente" || e === "conectando" || e === "reconectando") && !problema) ? "sync-mid" : "sync-off");
+      try { mini.title = etiqueta + " · " + _miniT("sync.mini.legend", "Sync status — black: offline · white: up to date"); } catch (_) {}
     } catch (_) {}
   }
   pintarMini();

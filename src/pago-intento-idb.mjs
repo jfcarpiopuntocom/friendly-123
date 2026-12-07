@@ -1,3 +1,11 @@
+function equalJSON(a,b){
+ if(a===b)return true;
+ if(a===null||b===null||typeof a!=='object'||typeof b!=='object')return false;
+ if(Array.isArray(a)!==Array.isArray(b))return false;
+ if(Array.isArray(a))return a.length===b.length&&a.every((v,i)=>equalJSON(v,b[i]));
+ const ak=Object.keys(a),bk=Object.keys(b);
+ return ak.length===bk.length&&ak.every(k=>Object.hasOwn(b,k)&&equalJSON(a[k],b[k]));
+}
 // P0 idiomARTE · Belén Safari credit payment intent journal (QA-only source).
 // Atomic IndexedDB receipt references, NOT a payment executor or ACK authority.
 // Caller supplies SHA-256 namespace for the active business; never a raw PIN.
@@ -27,20 +35,31 @@ export function createPaymentIntentStore({indexedDB,namespace}={}){
   if(!/^[a-f0-9]{64}$/.test(namespace||''))
     throw new TypeError('SHA-256 business namespace required');
   function key({kind,clientId}){
-    if(!['payment','allocation'].includes(kind))throw new TypeError('Invalid intent kind');
+    if(!['payment','allocation','credit'].includes(kind))throw new TypeError('Invalid intent kind');
     return JSON.stringify([namespace,ensureText(clientId,'clientId') ,kind]);
   }
   function open(){
     return new Promise((resolve,reject)=>{
-      let req;
-      try{req=indexedDB.open(DB_NAME,1);}catch(error){reject(error);return;}
-      req.onupgradeneeded=()=>{
-        if(!req.result.objectStoreNames.contains(STORE))
-          req.result.createObjectStore(STORE,{keyPath:'key'});
+      let req, settled=false, timer;
+      const finish=(error,db)=>{
+        if(settled){try{db?.close();}catch(_){}return;}
+        settled=true;clearTimeout(timer);
+        if(error)reject(error);else resolve(db);
       };
-      req.onsuccess=()=>resolve(req.result);
-      req.onerror=()=>reject(req.error||new Error('Payment intent persistence unavailable'));
-      req.onblocked=()=>reject(new Error('Payment intent IndexedDB blocked'));
+      try{req=indexedDB.open(DB_NAME,1);}catch(error){finish(error);return;}
+      // Opening a connection has not started the payment transaction.
+      // A lost terminal event must not strand the receipt intent indefinitely.
+      timer=setTimeout(()=>finish(new Error('Payment intent IndexedDB open timeout')),8000);
+      req.onupgradeneeded=()=>{
+        if(settled){try{req.transaction.abort();}catch(_){}return;}
+        try{
+          if(!req.result.objectStoreNames.contains(STORE))
+            req.result.createObjectStore(STORE,{keyPath:'key'});
+        }catch(error){try{req.transaction.abort();}catch(_){}finish(error);}
+      };
+      req.onsuccess=()=>finish(null,req.result);
+      req.onerror=()=>finish(req.error||new Error('Payment intent persistence unavailable'));
+      req.onblocked=()=>finish(new Error('Payment intent IndexedDB blocked'));
     });
   }
   async function transact(mode,run){
@@ -64,7 +83,31 @@ export function createPaymentIntentStore({indexedDB,namespace}={}){
       });
     }finally{db.close();}
   }
+  // A separate generation record preserves the existing intent schema so old
+  // readers can still see a missing intent after an acknowledged payment.
+  function generationKey(k){return k+':generation';}
+  function generationOf(row){
+    if(!row)return 0;
+    if(!Number.isSafeInteger(row.generation)||row.generation<0)
+      throw new Error('Invalid payment intent generation');
+    return row.generation;
+  }
   const api={
+    async observe(params){
+      const k=key(params);
+      return transact('readonly',(store,result,fail)=>{
+        const req=store.get(k);
+        req.onsuccess=()=>{
+          const gen=store.get(generationKey(k));
+          gen.onsuccess=()=>{
+            try{result({value:req.result?req.result.value:null,generation:generationOf(gen.result)});}
+            catch(error){fail(error);}
+          };
+          gen.onerror=()=>fail(gen.error||new Error('Payment generation read failed'));
+        };
+        req.onerror=()=>fail(req.error||new Error('Payment intent read failed'));
+      });
+    },
     async get(params){
       const k=key(params);
       return transact('readonly',(store,result,fail)=>{
@@ -81,14 +124,23 @@ export function createPaymentIntentStore({indexedDB,namespace}={}){
           const existing=req.result;
           if(existing){
             if(existing.value.opId!==value.opId||
-                JSON.stringify(existing.value)!==JSON.stringify(value)){
+                !equalJSON(existing.value,value)){
               fail(new Error('Payment intent conflict: original opId must be resumed'));return;
             }
             result({created:false,value:existing.value});return;
           }
-          const put=store.add({key:k,value});
-          put.onsuccess=()=>result({created:true,value});
-          put.onerror=()=>fail(put.error||new Error('Payment intent write failed'));
+          const gen=store.get(generationKey(k));
+          gen.onsuccess=()=>{
+            try{
+              if(params.expectedGeneration!==undefined&&generationOf(gen.result)!==params.expectedGeneration){
+                fail(new Error('Payment intent conflict: earlier intent was already confirmed; review original receipt'));return;
+              }
+              const put=store.add({key:k,value});
+              put.onsuccess=()=>result({created:true,value});
+              put.onerror=()=>fail(put.error||new Error('Payment intent write failed'));
+            }catch(error){fail(error);}
+          };
+          gen.onerror=()=>fail(gen.error||new Error('Payment generation read failed'));
         };
         req.onerror=()=>fail(req.error||new Error('Payment intent read failed'));
       });
@@ -108,9 +160,8 @@ export function createPaymentIntentStore({indexedDB,namespace}={}){
           // A receipt is monotonic: a stale tab must not erase or change a
           // business-confirmed abonoId, nor silently mutate its allocation.
           const previous=req.result.value;
-          const invariant=(x)=>JSON.stringify(Object.fromEntries(
-            Object.entries(x).filter(([k])=>k!=='abonoId')));
-          if(invariant(previous)!==invariant(value) ||
+          const invariant=(x)=>Object.fromEntries(Object.entries(x).filter(([k])=>k!=='abonoId'));
+          if(!equalJSON(invariant(previous),invariant(value)) ||
              (previous.abonoId && previous.abonoId!==value.abonoId)){
             fail(new Error('Payment intent conflict: receipt or allocation changed'));return;
           }
@@ -119,6 +170,52 @@ export function createPaymentIntentStore({indexedDB,namespace}={}){
           put.onerror=()=>fail(put.error||new Error('Payment intent update failed'));
         };
         req.onerror=()=>fail(req.error||new Error('Payment intent read failed'));
+      });
+    },
+    // Recovery is deliberately narrower than deletion: a payment and an
+    // unconfirmed allocation with the SAME payment opId but different amounts.
+    // Archive the rejected intent and advance its generation atomically.
+    async archiveIncompatibleAllocation({clientId,payment,allocation}){
+      const p=safeValue(payment),a=safeValue(allocation);
+      const pc=Math.round(Number(p.monto)*100),ac=Math.round(Number(a.monto)*100);
+      if(a.abonoId || a.paymentOpId!==p.opId || !Number.isSafeInteger(pc) ||
+         !Number.isSafeInteger(ac) || pc<=0 || ac<=0 || pc===ac)
+        throw new Error('Not an incompatible unconfirmed allocation');
+      const pk=key({clientId,kind:'payment'}),ak=key({clientId,kind:'allocation'});
+      return transact('readwrite',(store,result,fail)=>{
+        const pr=store.get(pk);
+        pr.onerror=()=>fail(pr.error);
+        pr.onsuccess=()=>{
+          const ar=store.get(ak);
+          ar.onerror=()=>fail(ar.error);
+          ar.onsuccess=()=>{
+            if(!pr.result || !ar.result ||
+               !equalJSON(pr.result.value,p) ||
+               !equalJSON(ar.result.value,a)){
+              fail(new Error('Original payment or allocation changed'));return;
+            }
+            const gen=store.get(generationKey(ak));
+            gen.onerror=()=>fail(gen.error);
+            gen.onsuccess=()=>{
+              try{
+                const generation=generationOf(gen.result)+1;
+                if(!Number.isSafeInteger(generation))throw new Error('Payment generation overflow');
+                const archive=store.add({key:ak+':incompatible:'+generation,value:a,
+                  reason:'amount-mismatch',generation});
+                archive.onerror=()=>fail(archive.error);
+                archive.onsuccess=()=>{
+                  const mark=store.put({key:generationKey(ak),generation});
+                  mark.onerror=()=>fail(mark.error);
+                  mark.onsuccess=()=>{
+                    const del=store.delete(ak);
+                    del.onerror=()=>fail(del.error);
+                    del.onsuccess=()=>result(true);
+                  };
+                };
+              }catch(error){fail(error);}
+            };
+          };
+        };
       });
     },
     async removeIfOp(params){
@@ -131,9 +228,21 @@ export function createPaymentIntentStore({indexedDB,namespace}={}){
           if(req.result.value.opId!==params.expectedOpId){
             fail(new Error('Payment intent conflict: cannot delete newer opId'));return;
           }
-          const del=store.delete(k);
-          del.onsuccess=()=>result(true);
-          del.onerror=()=>fail(del.error||new Error('Payment intent delete failed'));
+          const gen=store.get(generationKey(k));
+          gen.onsuccess=()=>{
+            try{
+              const generation=generationOf(gen.result)+1;
+              if(!Number.isSafeInteger(generation))throw new Error('Payment generation overflow');
+              const mark=store.put({key:generationKey(k),generation});
+              mark.onsuccess=()=>{
+                const del=store.delete(k);
+                del.onsuccess=()=>result(true);
+                del.onerror=()=>fail(del.error||new Error('Payment intent delete failed'));
+              };
+              mark.onerror=()=>fail(mark.error||new Error('Payment generation write failed'));
+            }catch(error){fail(error);}
+          };
+          gen.onerror=()=>fail(gen.error||new Error('Payment generation read failed'));
         };
         req.onerror=()=>fail(req.error||new Error('Payment intent read failed'));
       });

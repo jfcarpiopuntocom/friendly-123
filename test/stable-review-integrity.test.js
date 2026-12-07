@@ -69,8 +69,9 @@ test('E4: Yjs authoritative owner name converges on equal revision despite local
   // Keep an exact count so a missing post-ACK drain is not masked by new paths.
   // #740 (45757ca) added the post-ACK drain in the contact/retention finally block: 10 paths.
   // C112 (895669af) added the durable product-creation drain: 11 paths.
-  assert.equal((backend.match(/_drenarCatalogosPendientes\(\);/g)||[]).length,11,
-    'payout, conversion, sale, return, stock adjustment, import, retention, contact and Add Customer all drain through the trusted helper');
+  // Ex-post sale cancellation (liberarCancelacion) added the durable cancellation drain: 12 paths.
+  assert.equal((backend.match(/_drenarCatalogosPendientes\(\);/g)||[]).length,12,
+    'payout, conversion, sale, return, ex-post cancellation, stock adjustment, import, retention, contact and Add Customer all drain through the trusted helper');
 });
 
 

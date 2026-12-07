@@ -20,9 +20,9 @@
     var ventas = (estado && estado.ventas) || [];
     var productos = (estado && estado.productos) || [];
     var avisos = [], reparaciones = [];
-    var prodPorId = {};
+    var prodPorId = Object.create(null);
     Array.prototype.forEach.call(productos, function (p) { if (p && p.id != null) prodPorId[p.id] = p; });
-    var vistos = {};
+    var vistos = Object.create(null);
 
     function avisar(codigo, v, detalle) { try { if (typeof window !== "undefined") { if (window.OCSalud && window.OCSalud.fallo) window.OCSalud.fallo("comisiones", "dinero-" + codigo); else (window.__ocFallos = window.__ocFallos || []).push(["comisiones", "dinero-" + codigo]); } } catch (_) {} avisos.push({ codigo: codigo, ventaId: v && v.id != null ? v.id : null, detalle: detalle }); }
 
@@ -64,10 +64,23 @@
      Devuelve cuantas aplico. Vuelve a comprobar que el campo siga vacio. */
   function aplicar(informe, ventas) {
     var n = 0;
-    ((informe && informe.reparaciones) || []).forEach(function (r) {
-      Array.prototype.forEach.call(ventas || [], function (v) {
-        if (v && v.id === r.ventaId && !v.ubicacionId && r.codigo === "ubicacion-vacia") { v.ubicacionId = r.ubicacionId; n++; }
+    var reparaciones = (informe && informe.reparaciones) || [];
+    if (!reparaciones.length) return 0;
+    var pendientes = new Map();
+    Array.prototype.forEach.call(ventas || [], function (v) {
+      if (!v || v.ubicacionId || v.id !== v.id) return;
+      var grupo = pendientes.get(v.id);
+      if (!grupo) { grupo = []; pendientes.set(v.id, grupo); }
+      grupo.push(v);
+    });
+    reparaciones.forEach(function (r) {
+      if (!r || r.codigo !== "ubicacion-vacia" || r.ventaId !== r.ventaId) return;
+      var grupo = pendientes.get(r.ventaId);
+      if (!grupo) return;
+      grupo.forEach(function (v) {
+        if (!v.ubicacionId) { v.ubicacionId = r.ubicacionId; n++; }
       });
+      if (r.ubicacionId) pendientes.delete(r.ventaId);
     });
     return n;
   }

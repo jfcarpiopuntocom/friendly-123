@@ -80,12 +80,13 @@
     if(Array.isArray(v.reparto)&&v.reparto.length){
       // Payee order can change across peers. Prefer stable payee IDs, then
       // the same role-based display fallback used by the actual grouping.
+      var actual=_saleAssociates(v,"en");
       return JSON.stringify(v.reparto.map(function(r,i){
         var rol=String(r&&r.rol||"");
         var fallback=rol==="asistente"?v.asistenteNombre:
           rol==="vendedor"?v.asociadoNombre:
           (i===1?v.asistenteNombre:v.asociadoNombre);
-        return String(r&&(r.promotoraId||r.payeeId||r.nombre)||fallback||"");
+        return JSON.stringify([String(r&&(r.promotoraId||r.payeeId||r.nombre)||fallback||""),actual[i].id,actual[i].commissionCents]);
       }).sort());
     }
     return String(v.promotoraId||v.asociadoNombre||"");
@@ -178,7 +179,7 @@
     var assocSel=(input.filtros&&Array.isArray(input.filtros.comisionista)&&input.filtros.comisionista.length)
       ?input.filtros.comisionista.map(String):null;
     var rows=[],tot={count:0,cancelled:0,conflicts:0,splitConflicts:0,customerConflicts:0,associateConflicts:0,gross:0,commission:0,unknownGross:0,unknownCommission:0};
-    var groups=new Map(),seen=new Set(),firstById=new Map(),conflictingIds=new Set();
+    var reviews=[],groups=new Map(),seen=new Set(),firstById=new Map(),conflictingIds=new Set();
     var firstCustomerById=new Map(),conflictingCustomerIds=new Set();
     var firstAssociateById=new Map(),conflictingAssociateIds=new Set();
     all.forEach(function(v){
@@ -207,7 +208,8 @@
       if(receiptId)seen.add(receiptId);
       if(receiptId&&conflictingIds.has(receiptId)){
         // Never let whichever conflicting copy arrived first decide the money.
-        tot.conflicts++;tot.unknownGross++;tot.unknownCommission++;return;
+        tot.conflicts++;tot.unknownGross++;tot.unknownCommission++;
+        reviews.push({id:receiptId,day:day,reason:"copies"});return;
       }
       if(v.anulada||v.cancelled){tot.cancelled++;return;}
       if(v.borrado)return;
@@ -220,17 +222,29 @@
       // Match the sale's recorded commission to its explicit payout shares.
       // A mismatched/missing amount must NOT display exact money in either UI.
       var splitMismatch=false,hasShares=Array.isArray(v.reparto)&&v.reparto.length>0;
-      if(commission!==null&&hasShares){
+      if(hasShares){
         var shares=0;
         for(var si=0;si<v.reparto.length;si++){
           var part=cents(finite(v.reparto[si]&&v.reparto[si].monto));
           if(part===null||!Number.isSafeInteger(shares+part)){splitMismatch=true;break;}
           shares+=part;
         }
-        if(shares!==commission)splitMismatch=true;
+        if(commission===null){
+          var house=cents(finite(v.netoCasa));
+          if(!splitMismatch && !v.devuelta && !v.liquidada && !v.comisionPagada && !v.comisionAjusteRetroIncluido && v.direccionComision!=="asociadoPaga" && v.noCommission!==true &&
+            gross!==null && house!==null && shares>0 && gross-house===shares &&
+            v.reparto.every(function(r){return r && r.promotoraId && finite(r.monto)>0;}) &&
+            new Set(v.reparto.map(function(r){return String(r.promotoraId);})).size===v.reparto.length)
+            commission=shares;
+        }else if(shares!==commission)splitMismatch=true;
       }
       if(splitMismatch){tot.splitConflicts++;commission=null;}
-      if(assocSel&&!splitMismatch&&hasShares&&!(receiptId&&conflictingAssociateIds.has(receiptId))){
+      var badCustomer=conflictingCustomerIds.has(receiptId),badAssociate=conflictingAssociateIds.has(receiptId);
+      var reason=badCustomer?"customer":badAssociate?"associate":splitMismatch?"split":gross===null?"sale":commission===null?"commission":"";
+      if(reason)reviews.push({id:receiptId,day:day,product:v.productoNombre,reason:reason,
+        editable:reason==="sale"&&!!receiptId&&!v.liquidada&&!v.devuelta});
+      if(assocSel&&receiptId&&conflictingAssociateIds.has(receiptId))commission=null;
+      else if(assocSel&&!splitMismatch&&hasShares){
         var matchedShare=0,shareBad=false;
         _saleAssociates(v,lang).forEach(function(a){
           if(assocSel.indexOf(a.id)<0)return;
@@ -298,10 +312,66 @@
       });
     });
     tot.gross=money(tot.gross);tot.commission=money(tot.commission);
-    return {group:group,from:from,to:to,lang:lang,zone:zone,rows:rows,totals:tot,
+    return {group:group,from:from,to:to,lang:lang,zone:zone,rows:rows,totals:tot,reviews:reviews,
       groups:Array.from(groups.values()).map(function(g){
         g.gross=money(g.gross);g.commission=money(g.commission);return g;
       }).sort(function(a,b){return (group==="comisionista"?b.commission-a.commission:b.gross-a.gross)||a.label.localeCompare(b.label);})};
+  }
+  // Visibility only: an absent agreement or invalid sale inputs are not
+  // evidence of a settled zero. Do not alter the financial projection.
+  function commissionZeroContextKnown(v){
+    function nonnegative(x){
+      return (typeof x==="number"||typeof x==="string"&&x.trim()!=="")&&Number.isFinite(Number(x))&&Number(x)>=0&&Number(x)<=Number.MAX_SAFE_INTEGER;
+    }
+    return (v.noCommission===true||nonnegative(v.comisionPct))
+      &&nonnegative(v.precioUnit)&&nonnegative(v.cantidad)&&Number(v.cantidad)>0;
+  }
+  function visibleCommissionRows(view,sales){
+    var protectedIds=new Set();
+    (sales||[]).forEach(function(v){
+      if(!v||v.anulada||v.cancelled||v.borrado)return;
+      if(v.id!=null&&(!commissionZeroContextKnown(v)||v.direccionComision==="asociadoPaga"||v.direccionProducto==="asociadoPaga"||v.devuelta||v.ajusteId||v.needsReview||v.moneyReview&&v.moneyReview.length||v.comisionistaIdProducto&&v.modoComision==="counter"||v.comisionPendiente!=null&&finite(v.comisionPendiente)!==0||v.comisionRetenida!=null&&finite(v.comisionRetenida)!==0||Array.isArray(v._obligations)&&v._obligations.length||Array.isArray(v.reparto)&&v.reparto.some(function(p){return finite(p&&p.monto)!==0;})))protectedIds.add(String(v.id));
+    });
+    return view.rows.filter(function(r){return r.commission!==0||(view.group!=="comisionista"&&r.gross===null)||r.group==="__f123_cliente_por_verificar__"||r.group==="__f123_comisionista_por_verificar__"||!r.id||protectedIds.has(r.id);});
+  }
+  function visibleCommissionGroups(view,sales){
+    if(view.group==="total")return view.groups;
+    var relevant=new Set(visibleCommissionRows(view,sales).map(function(r){return r.group;}));
+    var seenGroups=new Set(view.rows.map(function(r){return r.group;}));
+    return view.groups.filter(function(g){return g.unknownCommission>0||(view.group!=="comisionista"&&g.unknownGross>0)||g.id==="__f123_cliente_por_verificar__"||g.id==="__f123_comisionista_por_verificar__"||relevant.has(g.id)||!seenGroups.has(g.id);});
+  }
+  function zeroOnlyCommissionGroups(sales,group){
+    var seen=new Map();
+    (sales||[]).forEach(function(v){
+      if(!v||v.anulada||v.cancelled||v.borrado)return;
+      var id=group==="producto"?(v.productoId||v.productoNombre):(v.ubicacionId||v.ubicacionNombre);
+      if(id==null||id==="")return;id=String(id);
+      var amount=finite(v.comisionAsociado);if(amount===null&&v.split)amount=finite(v.split.montoComisionSocio);if(amount===null&&v.noCommission===true)amount=0;
+      var uncertain=(!v.id||v.direccionComision==="asociadoPaga"||v.direccionProducto==="asociadoPaga"||v.devuelta||v.ajusteId||v.needsReview||v.moneyReview&&v.moneyReview.length||v.comisionistaIdProducto&&v.modoComision==="counter"||v.comisionPendiente!=null&&finite(v.comisionPendiente)!==0||v.comisionRetenida!=null&&finite(v.comisionRetenida)!==0||Array.isArray(v._obligations)&&v._obligations.length||Array.isArray(v.reparto)&&v.reparto.some(function(p){return finite(p&&p.monto)!==0;}));
+      var zero=amount===0&&!uncertain&&commissionZeroContextKnown(v);seen.set(id,(seen.get(id)!==false)&&zero);
+    });
+    return new Set(Array.from(seen).filter(function(kv){return kv[1];}).map(function(kv){return kv[0];}));
+  }
+  function hasCommissionLedgerEvidence(f){
+    if(!f)return false;
+    var nonzero=function(v){return v!=null&&finite(v)!==0;};
+    return !!(f.needsReview||f.moneyReview&&f.moneyReview.length||f.ajustes&&f.ajustes.length||f.payoutHistory&&f.payoutHistory.length||f.paymentConflicts&&f.paymentConflicts.length||f.paymentQuarantine&&f.paymentQuarantine.length||f.detallePendientes&&f.detallePendientes.length||[f.comisionSocio,f.held,f.overpaid,f.contribFijaMes,f.contribFija,f.comisionPendiente,f.casaEnAsociado].some(nonzero)||f.paymentStatus==="house-unverified"||f.paymentStatus==="review"||(f.payoutBalances||[]).some(function(p){return p&&([p.earned,p.paid,p.due,p.held,p.overpaid].some(nonzero)||p.projectionUnknown); }));
+  }
+  function reviewHtml(view,canEdit){
+    if(!view.reviews||!view.reviews.length)return "";
+    var es=view.lang==="es";
+    var reasons={copies:es?"El mismo recibo tiene importes distintos.":"The same receipt has different amounts.",
+      customer:es?"Las copias señalan clientes distintos.":"Copies list different customers.",
+      associate:es?"Las copias señalan comisionistas distintos.":"Copies list different associates.",
+      split:es?"El reparto no cuadra con la comisión registrada.":"The split does not match the recorded commission.",
+      sale:es?"La cantidad o el precio no se pudo verificar.":"The quantity or price could not be verified.",
+      commission:es?"Falta el importe de la comisión original.":"The original commission amount is missing."};
+    return '<p role="alert">'+(es?"Consulta los recibos pendientes antes de usar estos importes.":"Check the receipts below before using these amounts.")+'</p>'
+      +'<details data-comm-history-review><summary style="min-height:44px;cursor:pointer;font-weight:700;">'+(es?"Ver recibos por verificar":"View receipts that need review")+'</summary><ul style="overflow-wrap:anywhere;">'+view.reviews.map(function(r){
+      return "<li>"+escape([r.day,r.product,r.id].filter(Boolean).join(" · "))+"<div>"+reasons[r.reason]+"</div>"
+        +(canEdit&&r.editable ? '<a href="index.html#editar=venta:'+encodeURIComponent(r.id)+'" style="display:inline-flex;align-items:center;min-height:44px;font-weight:700;">'+(es?"✎ Editar venta":"✎ Edit sale")+"</a>"
+          : "<div>"+(es?"Comprueba el recibo original.":"Check the original receipt.")+"</div>")+"</li>";
+    }).join("")+"</ul></details>";
   }
   function render(input){
     var view=project(input),es=view.lang==="es",t=view.totals;
@@ -315,7 +385,7 @@
     var label=es?"Ventas brutas":"Gross sales",com=view.group==="total"?(es?"Total de comisiones":"Total commissions"):(es?"Comisiones registradas":"Recorded commissions");
     var info=es?"Vista de consulta de todas las fechas. Los pagos, devoluciones y saldos se concilian en el mes correspondiente; selecciona un mes para registrarlos.":"Read-only view across dates. Payments, returns and balances remain reconciled in their own month; select a month to record them.";
     var groupName={total:es?"Total general":"Overall total",producto:es?"Producto":"Product",percha:es?"Percha / evento":"Rack / event",cliente:es?"Cliente":"Customer",comisionista:es?"Comisionista":"Associate",mes:es?"Mes":"Month"}[view.group];
-    var body=view.groups.map(function(g){
+    var body=visibleCommissionGroups(view,input.sales).map(function(g){
       return '<div data-comm-history-group class="tag-card" style="margin:0 0 8px;padding:10px 14px;text-align:left;">'
         +'<strong style="display:block;font-size:16px;color:var(--ink,#0F1923);">'+escape(g.label)+'</strong>'
         +'<span style="display:block;font-size:14px;color:var(--ink,#0F1923);">'+g.count+' '+(es?"ventas relacionadas":"related sales")+
@@ -327,10 +397,7 @@
         +'</div>';
     }).join("");
     return '<section data-comm-history-report style="margin-top:12px;">'
-      +(t.conflicts?'<p role="alert">'+(es?"Recibos con el mismo ID y valores distintos: importes por verificar.":"Receipt IDs with conflicting economic values: totals need review.")+'</p>':"")
-      +(t.splitConflicts?'<p role="alert">'+(es?"El reparto de comisiones no coincide con el total registrado: importes por verificar.":"Commission shares do not match the recorded total: amounts need review.")+'</p>':"")
-      +(t.customerConflicts?'<p role="alert">'+(es?"Una venta aparece con clientes distintos: importe conservado, cliente por verificar.":"A receipt has conflicting customer IDs: amount preserved, customer needs review.")+'</p>':"")
-      +(t.associateConflicts?'<p role="alert">'+(es?"Una venta aparece con comisionistas distintos: importe conservado, comisionista por verificar.":"A receipt has conflicting associates: amount preserved, associate needs review.")+'</p>':"")
+      +reviewHtml(view,input.canEdit===true)
       +'<h3 style="font-size:18px;font-weight:800;color:var(--ink,#0F1923);">'+title+'</h3>'
       +'<p style="font-size:14px;color:var(--ink,#0F1923);">'+info+'</p>'
       +'<div class="cm-grid" style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0;">'
@@ -338,8 +405,8 @@
       +'<div class="tag-card" style="flex:1 1 145px;padding:12px;text-align:left;"><b>'+label+'</b><div style="font-size:20px;">'+money(t.gross,t.unknownGross)+'</div></div>'
       +'<div class="tag-card" style="flex:1 1 110px;padding:12px;text-align:left;"><b>'+(es?"Ventas":"Sales")+'</b><div style="font-size:20px;">'+t.count+'</div></div></div>'
       +(view.group==="total"?'':('<h4 style="font-size:16px;margin:10px 0;">'+groupName+'</h4>'
-      +(body||'<p style="font-size:15px;">'+(es?"No hay ventas en las fechas elegidas.":"No sales in the selected dates.")+'</p>')))
+      +(body||'<p style="font-size:15px;">'+(view.groups.length?(es?"No hay grupos con comisiones para mostrar.":"No commission groups to display."):t.conflicts?(es?"No hay grupos verificados para mostrar.":"No verified groups to display."):(es?"No hay ventas en las fechas elegidas.":"No sales in the selected dates."))+'</p>')))
       +'</section>';
   }
-  return {views:views,day:keyDay,project:project,render:render,facets:facets,filterSales:filterSales};
+  return {views:views,day:keyDay,project:project,render:render,reviewHtml:reviewHtml,visibleCommissionRows:visibleCommissionRows,visibleCommissionGroups:visibleCommissionGroups,zeroOnlyCommissionGroups:zeroOnlyCommissionGroups,hasCommissionLedgerEvidence:hasCommissionLedgerEvidence,facets:facets,filterSales:filterSales};
 });

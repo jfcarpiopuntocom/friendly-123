@@ -187,8 +187,16 @@ test('navegador: acciones de negocio solo permiten WS /signal y el proyecto Supa
   const page = await ctx.newPage(); const errores = [];
   page.on('pageerror', e => errores.push(e.message));
   await page.goto(base + '/index.html', { waitUntil: 'domcontentloaded' });
-  await page.waitForFunction(() => window.OCAuth && window.OCSync && window.OCYjs && window.cargarHoy);
-  await enterAs(page, 'dueno');
+  // v937: waiting for cargarHoy before the synthetic login deadlocks the lazy loader.
+  await page.waitForFunction(() => window.OCAuth && window.OCSync && window.OCYjs && window.OCI18n);
+  await page.evaluate(() => {
+    OCAuth.rolActual=()=> 'dueno'; OCI18n.setLang('es');
+    const gate=document.getElementById('oc-gate');
+    if(!gate)throw Error('missing synthetic PIN gate');
+    gate.style.display='none'; document.body.style.overflow='';
+    window.dispatchEvent(new CustomEvent('oc-login',{detail:{rol:'dueno',demo:false}}));
+  });
+  await page.waitForFunction(() => window.__ocPostPinListo === true && typeof window.cargarHoy === 'function');
   await page.waitForFunction(() => OCYjs.estado === 'activo');
   // Una sala sintetica obliga a la app a pedir su conexion de sync (la ruta que se audita).
   await page.evaluate(() => { try { localStorage.setItem('f123_sync_room', JSON.stringify({ codigo: 'SYNTHETICAUDIT' })); } catch (_) {} });

@@ -504,6 +504,18 @@ var _ocEp = "=YXZk5ycyV2ay92du8WawJXYjZmauMXYpNmblNWas1yMyETesRmbllmcm9yL6MHc0RH
   #oc-gate .caja{background:#FFF8E8;border:2px solid var(--brass,#5294AC);
     border-radius:8px;padding:26px 22px;max-width:420px;width:100%;box-sizing:border-box;min-width:0;text-align:center;
     margin:auto;flex:0 0 auto;}
+  #oc-gate .oc-gate-dashboard{display:inline-flex;align-items:center;justify-content:center;min-height:44px;
+    box-sizing:border-box;margin:6px auto 0;padding:6px 16px;border:2px solid #0F1923;
+    border-radius:6px;background:#FFF8E8;color:#0F1923;-webkit-text-fill-color:#0F1923;
+    font-size:14px;font-weight:700;text-decoration:underline;touch-action:manipulation;}
+  #oc-gate .oc-gate-dashboard:focus-visible{outline:3px solid #FFF8E8;outline-offset:2px;box-shadow:0 0 0 6px #0F1923;}
+  #oc-gate #oc-gate-dashboard-desktop{display:none;}
+  @media (min-width:780px) and (pointer:fine){
+    #oc-gate .oc-gate-tools{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;}
+    #oc-gate .oc-gate-tools .oc-lang-pill{margin:0 !important;}
+    #oc-gate #oc-gate-dashboard{display:none;}
+    #oc-gate #oc-gate-dashboard-desktop{display:inline-flex;margin:0;}
+  }
   #oc-gate h2{font-family:var(--font-display,sans-serif);color:var(--ink,#211c14);font-size:22px;margin:0 0 4px;}
   #oc-gate .sub{font-size:15px;font-weight:700;color:var(--ink,#211c14);margin-bottom:18px;}
   #oc-gate .oc-gate-logo img{width:min(70vw,280px);max-width:100%;height:auto;filter:drop-shadow(0 2px 5px rgba(178,70,31,.22));}
@@ -652,12 +664,19 @@ var _ocEp = "=YXZk5ycyV2ay92du8WawJXYjZmauMXYpNmblNWas1yMyETesRmbllmcm9yL6MHc0RH
     // vez por nodo (guardado en un dataset flag) y lee el callback/estado
     // vigente desde padEl._ocTeclado, que cada llamada a montarTeclado() sí
     // reemplaza por completo.
-    padEl._ocTeclado = { entrada: () => entrada, push: (d) => entrada.push(d), revelarUltimo, onComplete };
+    function borrarUltimo() {
+      if (ocultarTimer) clearTimeout(ocultarTimer);
+      ocultarTimer = null;
+      entrada.pop();
+      ultimoVisible = -1;
+      pintar();
+    }
+    padEl._ocTeclado = { entrada: () => entrada, push: (d) => entrada.push(d), borrarUltimo, revelarUltimo, onComplete };
     if (!padEl.dataset.ocListenerMontado) {
       padEl.dataset.ocListenerMontado = "1";
       padEl.addEventListener("click", (e) => {
         const st = padEl._ocTeclado; // siempre el estado de la montada MÁS RECIENTE
-        const b = e.target.closest("button[data-d]"); if (!b || st.entrada().length >= 3) return;
+        const b = e.target.closest("button[data-d]"); if (!b || st.entrada().length >= 3 || padEl.getAttribute("aria-busy") === "true") return;
         st.push(Number(b.dataset.d));
         st.revelarUltimo();
         if (st.entrada().length === 3) { const code = st.entrada().join(""); setTimeout(() => st.onComplete(code), 0); }
@@ -678,9 +697,12 @@ var _ocEp = "=YXZk5ycyV2ay92du8WawJXYjZmauMXYpNmblNWas1yMyETesRmbllmcm9yL6MHc0RH
         <h2 style="display:none;">friendly-123</h2>
       </div>
       <p id="oc-gate-tagline" style="margin:6px 0 10px;font-size:13px;font-weight:800;color:#A83D1F !important;-webkit-text-fill-color:#A83D1F !important;text-align:center;font-family:var(--font-mono,monospace);letter-spacing:.05em;">${window.t("auth.gate.tagline")}</p>
-      <div class="oc-lang-pill" role="group" aria-label="Language" style="display:inline-flex;border:1.5px solid var(--azul-medio,#2E6278);border-radius:999px;overflow:hidden;background:#fff;margin:0 auto 10px;">
-        <button type="button" class="oc-lang-btn" data-lang="en">EN</button>
-        <button type="button" class="oc-lang-btn" data-lang="es">ES</button>
+      <div class="oc-gate-tools">
+        <div class="oc-lang-pill" role="group" aria-label="Language" style="display:inline-flex;border:1.5px solid var(--azul-medio,#2E6278);border-radius:999px;overflow:hidden;background:#fff;margin:0 auto 10px;">
+          <button type="button" class="oc-lang-btn" data-lang="en">EN</button>
+          <button type="button" class="oc-lang-btn" data-lang="es">ES</button>
+        </div>
+        <a id="oc-gate-dashboard-desktop" class="oc-gate-dashboard" href="./dashboard.html">${window.t("auth.gate.dashboard")}</a>
       </div>
       <div class="sub">${window.t("auth.gate.subtitle")}</div>
       <!-- CLARIDAD DE NEGOCIO (JFC 2026-08-25): "antes de entrar debiera decirme
@@ -698,7 +720,7 @@ var _ocEp = "=YXZk5ycyV2ay92du8WawJXYjZmauMXYpNmblNWas1yMyETesRmbllmcm9yL6MHc0RH
            ha habido el EMERGENCY RECOVERY ABAJO Y A ESO ME REFERIA"): boton amarillo oc-reenganche-btn RETIRADO.
            La recuperacion es el "Emergency recovery" de siempre (details#oc-gate-purge, al fondo). NO reponer sin orden de JFC. -->
       <button type="button" id="oc-unirse-equipo" style="background:none;border:none;color:var(--azul-medio,#2c4a68) !important;-webkit-text-fill-color:var(--azul-medio,#2c4a68) !important;font-size:13px;text-decoration:underline;cursor:pointer;margin-top:10px;padding:6px;display:block;width:100%;text-align:center;">${window.t("auth.gate.joinTeam")}</button>
-      <div class="oc-msg" id="oc-msg"></div>
+      <div class="oc-msg" id="oc-msg" role="status"></div>
       <!-- CODIGOS DEMO (2026-08-14). Sin esto el visitante ve un teclado y no
            sabe que teclear. Los mismos codigos que anuncia checklist.html: si
            se cambian aqui, cambiarlos alli tambien. -->
@@ -746,6 +768,7 @@ var _ocEp = "=YXZk5ycyV2ay92du8WawJXYjZmauMXYpNmblNWas1yMyETesRmbllmcm9yL6MHc0RH
         <p id="oc-purge-help" style="margin:10px 0 0;font-size:13px;line-height:1.5;color:var(--ink,#211c14) !important;-webkit-text-fill-color:var(--ink,#211c14) !important;">Updates arrive automatically. Use this only if the app fails to open, with an internet connection. It repairs cached app files without deleting your notebook data.</p>
         <div id="oc-purge-log" style="display:none;margin:10px auto 0;max-width:320px;font-size:13px;line-height:1.5;text-align:left;color:var(--ink,#211c14) !important;-webkit-text-fill-color:var(--ink,#211c14) !important;background:#FFFFFF;border:1.5px solid #0A0A0F;border-radius:6px;padding:10px;"></div>
       </details>
+      <a id="oc-gate-dashboard" class="oc-gate-dashboard" href="./dashboard.html">${window.t("auth.gate.dashboard")}</a>
     </div>`;
   document.body.appendChild(gate);
   // (El enlace "campo de pruebas"/workshop se retiró — JFC 2026-09-10. Ya no hay
@@ -902,6 +925,9 @@ var _ocEp = "=YXZk5ycyV2ay92du8WawJXYjZmauMXYpNmblNWas1yMyETesRmbllmcm9yL6MHc0RH
       if (borrar) borrar.textContent = tt("auth.gate.clear", "Clear");
       const summary=document.getElementById('oc-recovery-summary');
       if(summary)summary.textContent=tt('auth.gate.emergency','Emergency recovery');
+      gate.querySelectorAll('.oc-gate-dashboard').forEach(link => {
+        link.textContent=tt('auth.gate.dashboard','Dashboard');
+      });
       const repair=document.getElementById('oc-purge-btn');
       if(repair && !repair.disabled)repair.textContent=tt('auth.gate.repair','Repair app loading');
       const help=document.getElementById('oc-purge-help');
@@ -1128,13 +1154,31 @@ var _ocEp = "=YXZk5ycyV2ay92du8WawJXYjZmauMXYpNmblNWas1yMyETesRmbllmcm9yL6MHc0RH
 
   let teclado = null;
   let intervaloCountdown = null;
+  async function validarDesdeTeclado(code) {
+    const pad = $("oc-pad"), msg = $("oc-msg");
+    if (pad.getAttribute("aria-busy") === "true") return;
+    const checking = window.OCI18n?.locale?.().startsWith("es") ? "Verificando PIN…" : "Checking PIN…";
+    const previousColor = msg.style.color;
+    pad.setAttribute("aria-busy", "true");
+    msg.style.color = "var(--ink,#0F1923)";
+    msg.textContent = checking;
+    try {
+      return await validar(code);
+    } finally {
+      pad.removeAttribute("aria-busy");
+      if (msg.textContent === checking) {
+        msg.textContent = "";
+        msg.style.color = previousColor;
+      }
+    }
+  }
   function nuevoTeclado() {
     clearInterval(intervaloCountdown);
     const restante = msRestantesBloqueo();
     if (restante > 0) return mostrarBloqueo(restante);
     // Re-monta el teclado (re-baraja emojis) cada vez que aparece el candado.
     $("oc-pad").style.display = "";
-    teclado = montarTeclado($("oc-pad"), $("oc-slots"), validar);
+    teclado = montarTeclado($("oc-pad"), $("oc-slots"), validarDesdeTeclado);
     $("oc-borrar").disabled = false;
   }
   // Reemplaza el teclado por una cuenta regresiva. No hay botón para saltarla:
@@ -2076,7 +2120,34 @@ var _ocEp = "=YXZk5ycyV2ay92du8WawJXYjZmauMXYpNmblNWas1yMyETesRmbllmcm9yL6MHc0RH
     window.dispatchEvent(new CustomEvent("oc-logout"));
   }
 
-  $("oc-borrar").addEventListener("click", () => { $("oc-msg").textContent = ""; if (teclado) teclado.reset(); });
+  $("oc-borrar").addEventListener("click", () => {
+    if ($("oc-pad").getAttribute("aria-busy") === "true") return;
+    $("oc-msg").textContent = "";
+    if (teclado) teclado.reset();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.defaultPrevented || e.isComposing || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+    const target = e.target;
+    if (target instanceof Element && target.closest("input, textarea, select, [contenteditable]")) return;
+    const sub = $("oc-pad2");
+    const pad = sub && sub.getClientRects().length ? sub : $("oc-pad");
+    const state = pad && pad._ocTeclado;
+    if (!state || !pad.getClientRects().length || state.entrada().length >= 3 || pad.getAttribute("aria-busy") === "true") return;
+    const panel = pad.closest("#oc-gate, #oc-sc-modal");
+    if (!panel || (target !== document.body && !panel.contains(target))) return;
+    if (/^[0-9]$/.test(e.key)) {
+      const key = pad.querySelector(`button[data-d="${e.key}"]`);
+      if (!key) return;
+      e.preventDefault();
+      key.click();
+    } else if (e.key === "Backspace" && state.entrada().length) {
+      e.preventDefault();
+      state.borrarUltimo();
+    } else if (e.key === "Escape" && pad.id === "oc-pad" && state.entrada().length) {
+      e.preventDefault();
+      $("oc-borrar").click();
+    }
+  });
   $("oc-recuperar").addEventListener("click", () => abrirFlujoReset());
   $("oc-unirse-equipo").addEventListener("click", () => abrirUnirseEquipo());
   nuevoTeclado();

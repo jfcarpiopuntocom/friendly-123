@@ -20,7 +20,25 @@ test('a returning demo visitor gets the new seed once', async () => {
   const ls = await demoViejo();
   const b = browser(ls);
   assert.ok(await conSplit(b) >= 10, 'el demo viejo vuelve con comisiones');
-  assert.equal(ls.getItem('f123_demo_seed_v'), '375');
+  assert.equal(ls.getItem('f123_demo_seed_v'), '376');
+});
+
+test('demo sales produce zero Needs review across all commission history views', async () => {
+  const H = require('../docs/core/commission-history.js');
+  const b = browser();
+  const exp = await b.request('/api/respaldo/exportar');
+  for (const group of ['total', 'mes', 'producto', 'percha', 'cliente', 'comisionista']) {
+    const view = H.project({ sales: exp.ventas, group, lang: 'en' });
+    assert.equal(view.totals.unknownCommission, 0, group + ' must not show unknown commission in demo');
+    assert.equal(view.reviews.length, 0, group + ' must have zero review items in demo');
+  }
+  const recovered = H.project({
+    sales: [{ id: 'hist-1', fecha: '2026-11-10T12:00:00Z', cantidad: 1, precioUnit: 100, netoCasa: 80,
+      reparto: [{ promotoraId: 'pr01', monto: 20 }] }],
+    group: 'total', lang: 'en'
+  });
+  assert.equal(recovered.totals.unknownCommission, 0);
+  assert.equal(recovered.totals.commission, 20);
 });
 
 test('an activated device is never refreshed', async () => {

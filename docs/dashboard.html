@@ -2,8 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="dashboard-shell" content="f123-shell-v927">
-<meta name="dashboard-release" content="v0.9.27">
+<meta name="dashboard-shell" content="f123-shell-v967">
+<meta name="dashboard-release" content="v0.9.67">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title data-i18n="meta.title.dashboard">Dashboard · friendly-123</title>
 
@@ -116,8 +116,9 @@
   <div class="wrap">
     <img id="logo-top" alt="friendly-123">
     <span class="neg" id="neg-nombre">Tu negocio</span>
-    <span id="dashboard-version" style="font-size:14px;font-weight:700;color:#0F1923;">Dashboard v0.9.27</span>
+    <span id="dashboard-version" style="font-size:14px;font-weight:700;color:#0F1923;">Dashboard v0.9.67</span>
     <div class="tools" aria-label="Report tools">
+      <a id="dashboard-pos-link" href="./index.html" hidden>← POS</a>
       <button type="button" id="refrescar-tablero" title="Ask the connected app for a fresh report / Actualizar">↻ Refresh</button>
       <button type="button" id="imprimir-tablero" title="Print current report / Imprimir reporte">⎙ Print</button>
     </div>
@@ -162,8 +163,35 @@
 </nav>
 
 <main id="tablero"><div class="wrap">
-  <!-- INICIO DEL HUB (v462): una tarjeta por area; cada una abre su vista (#/ruta). -->
+  <!-- INICIO DEL HUB (v462): vista progresiva simple -> compleja.
+       Zona 1: resumen financiero del mes (ritmo Expenses) + desglose bajo demanda + categorias.
+       Zona 2: pulso accionable (solo si hay alertas).
+       Zona 3: tarjetas operativas existentes (#hub .tiles, todos los ids conservados). -->
   <section id="hub" data-vista="inicio" aria-label="Home">
+    <div id="hub-finanzas" class="hub-fin" aria-label="Monthly business overview">
+      <div class="hub-fin-head" id="hub-fin-head">
+        <div class="hub-fin-bar" aria-hidden="true"></div>
+        <div class="hub-fin-tit">
+          <h2>This month</h2>
+          <p class="hub-fin-sub"><span id="hub-fin-mes"></span> · <span>Monthly snapshot</span></p>
+        </div>
+        <div class="hub-fin-hoy" id="hub-fin-hoy"></div>
+      </div>
+      <div class="hub-fin-grid" id="hub-fin-core"></div>
+      <p class="hub-fin-nota" id="hub-fin-nota"></p>
+      <details class="hub-fin-mas" id="hub-fin-mas">
+        <summary>More financial breakdown</summary>
+        <div class="hub-fin-grid hub-fin-grid--extra" id="hub-fin-extra"></div>
+      </details>
+      <div class="hub-gastos-row" id="hub-gastos-row">
+        <div class="hub-gastos-cats" id="hub-gastos-cats"></div>
+        <a class="hub-ver-gastos" id="hub-ver-gastos" href="#/hoy?tab=gastos">View expenses →</a>
+      </div>
+    </div>
+
+    <div id="hub-pulso-alertas" class="hub-pulso-alertas" aria-label="Actionable alerts" hidden></div>
+
+    <p class="hub-areas-tit" id="hub-areas-tit">Explore &amp; manage</p>
     <div class="tiles">
       <a class="tile" href="#/hoy" data-tile="hoy" data-color="verde"><span class="tile-et" data-copy="nuevo">Today</span><span class="tile-n" id="t-hoy-n">$0.00</span><span class="tile-pie" id="t-hoy-p"></span><span class="tile-pie" id="t-hoy-p2"></span></a>
       <a class="tile" href="#/comisiones" data-tile="comisiones"><span class="tile-et">Commissions</span><span class="tile-n" id="t-comisiones-n">$0.00</span><span class="tile-pie">Still to pay</span></a>

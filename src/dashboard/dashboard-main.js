@@ -159,14 +159,14 @@
     }
     /* En modo local sin sala, el dato no envejece: sale del mismo dispositivo.
        Decir "sin novedades hace 40 min" ahi seria mentir. */
-    if (!ws && modoLocal) { pulso("from this device", "vivo"); return; }
+    if (_sesionLocal && _fuenteDatosDashboard === "local") { pulso("from this device", "vivo"); return; }
     /* v509 (JFC 2026-10-14: "dice al dia hace 100 segundos... debemos sync en MILISEGUNDOS").
        Los cambios ya llegan al instante: el aparato que vende avisa y el tablero pide la foto
        a los 120 ms. El contador medía otra cosa: cuánto hace que ALGÚN aparato respondió a la
        foto que se pide cada 20 s, y parecía atraso. Ahora dice lo medido, con la hora:
        en vivo si un aparato respondió en los últimos 25 s; si no, que ninguno está respondiendo. */
     var seg = (Date.now() - ultimoDato) / 1000;
-    var hora = new Date(ultimoDato).toLocaleTimeString("es-EC", { hour: "numeric", minute: "2-digit" });
+    var hora = new Date(ultimoDato).toLocaleTimeString(document.documentElement.lang === "es" ? "es-EC" : "en-US", { hour: "numeric", minute: "2-digit" });
     // v514: la foto de respaldo pasa de 20 s a 60 s; "en vivo" = un aparato respondio en < 75 s.
     if (seg < 75) pulso("en vivo · al instante", "vivo");
     else if (ws && ws.readyState === 1) pulso("conectado · ningún aparato con la app abierta desde las " + hora, "viejo");
@@ -451,16 +451,23 @@
   function ventaEsDeCliente(v, c) {
     if (!v || v.anulada || !c || !c.id) return false;
     if (v.clienteId) return String(v.clienteId) === String(c.id);
-    var nombre = String(c.nombre || "").trim().toLocaleLowerCase();
-    if (!nombre) return false;
-    var iguales = (datos.clientes || []).filter(function (x) {
-      return String(x.nombre || "").trim().toLocaleLowerCase() === nombre;
-    }).length;
-    return iguales === 1 && String(v.clienteNombre || "").trim().toLocaleLowerCase() === nombre;
+    var nombre = nombreClienteNormalizado(c.nombre);
+    return !!nombre && (datos.clientes || []).filter(function (x) {
+      return nombreClienteNormalizado(x.nombre) === nombre;
+    }).length === 1 && nombreClienteNormalizado(v.clienteNombre) === nombre;
   }
+  function nombreClienteNormalizado(nombre) { return String(nombre || "").trim().toLocaleLowerCase(); }
   function clientesConCompras() {
-    var ventas = Array.isArray(datos.ventas) ? datos.ventas : [];
     var ahora = Date.now();
+    try { return clientesConComprasIndexadas(ahora); }
+    catch (error) {
+      if (!(error instanceof TypeError)) throw error;
+      // Historical input can fail during eager coercion even if the old scan would skip it.
+      return clientesConComprasHistoricas(ahora);
+    }
+  }
+  function clientesConComprasHistoricas(ahora) {
+    var ventas = Array.isArray(datos.ventas) ? datos.ventas : [];
     return (datos.clientes || []).map(function (c) {
       if (c.recencia != null) return c;
       var fechas = ventas.filter(function (v) { return ventaEsDeCliente(v, c); })
@@ -473,6 +480,30 @@
       }
       var masReciente = fechas.reduce(function(a,b){return Math.max(a,b);},0);
       return Object.assign({}, c, { recencia: Math.max(0, Math.floor((ahora - masReciente) / 86400000)) });
+    });
+  }
+  function clientesConComprasIndexadas(ahora) {
+    var clientes = datos.clientes || [], ventas = Array.isArray(datos.ventas) ? datos.ventas : [];
+    var nombres = new Map(), ids = new Map(), legados = new Map();
+    if (!clientes.some(c => c.recencia == null && c.id)) return clientes.slice();
+    for (var c of clientes) {
+      var nombre = nombreClienteNormalizado(c.nombre);
+      nombres.set(nombre, (nombres.get(nombre) || 0) + 1);
+    }
+    for (var v of ventas) {
+      if (!v || v.anulada) continue;
+      var porId = !!v.clienteId, key = porId ? String(v.clienteId) : nombreClienteNormalizado(v.clienteNombre);
+      if (!porId && (!key || nombres.get(key) !== 1)) continue;
+      var mapa = porId ? ids : legados, fecha = Date.parse(v.fecha);
+      var anterior = mapa.get(key) ?? -1;
+      mapa.set(key, Number.isFinite(fecha) && fecha <= ahora + 300000 ? Math.max(anterior, fecha, 0) : anterior);
+    }
+    return clientes.map(function (c) {
+      if (c.recencia != null || !c.id) return c;
+      var id = ids.get(String(c.id)), nombre = legados.get(nombreClienteNormalizado(c.nombre));
+      if (id === undefined && nombre === undefined) return c;
+      var ultima = Math.max(id ?? -1, nombre ?? -1);
+      return Object.assign({}, c, { recencia: ultima < 0 ? "pending" : Math.max(0, Math.floor((ahora - ultima) / 86400000)) });
     });
   }
 
@@ -512,11 +543,11 @@
          acaba de mostrar. Se nombra la herramienta, nunca el razonamiento. */
       cierre: function (f) {
         var dormidos = f.filter(function (p) { return p.estado === "negro"; }).length;
-        if (dormidos) return "<strong>" + dormidos + " productos sin movimiento.</strong>" +
+        if (dormidos) return "<strong>" + dormidos + " productos sin movimiento.</strong> " +
           "En la app, Perchas &rarr; Reposición arma la lista de qué mover primero.";
         var rojos = f.filter(function (p) { return p.estado === "rojo"; }).length;
-        if (rojos) return "<strong>" + rojos + " en rojo.</strong>Inventario, filtro Urgente, te los deja juntos para reponer.";
-        return "<strong>Inventario sano.</strong>La matriz BCG de la app te dice cuáles empujar para que rindan más.";
+        if (rojos) return "<strong>" + rojos + " en rojo.</strong> Inventario, filtro Urgente, te los deja juntos para reponer.";
+        return "<strong>Inventario sano.</strong> La matriz BCG de la app te dice cuáles empujar para que rindan más.";
       },
     },
 
@@ -536,7 +567,9 @@
           formatter: function (c) {
             var v = c.getValue();
             if (v === "pending" || (v == null && datos.cobertura && datos.cobertura.ventas === false)) return "pending";
-            return v == null ? "nunca" : v + " días";
+            var es = localStorage.getItem("f123_lang") === "es";
+            if (v == null) return es ? "nunca" : "never";
+            return v + (es ? (v === 1 ? " día" : " días") : (v === 1 ? " day" : " days"));
           } },
         { title: "Compras 90d", field: "frecuencia", width: 125, hozAlign: "right", cssClass: "num" },
         { title: "Monto 90d", field: "monto", width: 125, hozAlign: "right", cssClass: "num",
@@ -564,7 +597,7 @@
       ],
       filas: function () { return clientesConCompras(); },
       cierre: function (f) {
-        return "<strong>" + plural(f.length, "cliente", "clientes") + ".</strong>" +
+        return "<strong>" + plural(f.length, "cliente", "clientes") + ".</strong> " +
           "En Clientes, la matriz de comportamiento te dice con quién puedes contar, y el fiado con plan de cuotas está ahí mismo.";
       },
     },
@@ -609,8 +642,9 @@
         });
       },
       cierre: function (f) {
+        if (!f.length) return document.documentElement.lang === "es" ? "Sin ventas en este periodo." : "No sales in this period.";
         var t = window.OCBusinessReadModel.sum(f.map(function(v){return v.total;}));
-        return "<strong>" + plural(f.length, "venta", "ventas") + " por " + money(t) + " en lo que ves.</strong>" +
+        return "<strong>" + plural(f.length, "venta", "ventas") + " por " + money(t) + " en lo que ves.</strong> " +
           "Toca el lápiz ✎ de una fila para corregir su precio o cantidad en la app y cuadrar la ganancia real. Filtra por fecha y exporta a PDF para tu contador.";
       },
     },
@@ -709,7 +743,7 @@
         /* Los dos botones cambian la lectura del MISMO dato, no piden nada al
            equipo. Por eso el cambio es instantaneo aunque no haya internet. */
         return "<strong>" + money(deb) + " para quienes cobran comisión · " +
-          money(casa) + " queda en la casa</strong>" +
+          money(casa) + " queda en la casa</strong> " +
           (pend.length ? "Sin liquidar: " + pend.map(function (v) { return esc(v.quien); }).join(", ") + ". " : "Todo liquidado. ") +
           (corr ? corr + " venta(s) con el porcentaje corregido a mano. " : "") +
           'Ver por: <button type="button" data-agr="percha"' +
@@ -763,10 +797,10 @@
         var pending = (datos.productos || []).filter(function(p){return !window.OCBusinessReadModel.stock(p).known;}).length;
         if (pending && !f.length) return '<strong>Stock data pending.</strong> Reorder quantities cannot yet be verified.';
         var note = pending ? '<p><strong>Some stock data is pending; those products are not counted as zero.</strong></p>' : '';
-        if (!f.length) return "<strong>Nada por reponer.</strong>Todo el stock está sobre su punto de reorden.";
+        if (!f.length) return "<strong>Nada por reponer.</strong> Todo el stock está sobre su punto de reorden.";
         var cero = f.filter(function (p) { return (Number(p.stockActual) || 0) === 0; }).length;
         return note + "<strong>" + plural(f.length, "producto por reponer", "productos por reponer") + "." +
-          (cero ? " " + cero + " en cero." : "") + "</strong>En la app, Inventario con el filtro Urgente los deja juntos para reponer.";
+          (cero ? " " + cero + " en cero." : "") + "</strong> En la app, Inventario con el filtro Urgente los deja juntos para reponer.";
       },
     },
 
@@ -787,7 +821,7 @@
       ],
       filas: function () { return datos.promotoras || []; },
       cierre: function (f) {
-        return "<strong>" + plural(f.length, "comisionista", "comisionistas") + ".</strong>" +
+        return "<strong>" + plural(f.length, "comisionista", "comisionistas") + ".</strong> " +
           "Se dan de alta en el formulario de comisionista y ahora se sincronizan a todos los aparatos del negocio.";
       },
     },
@@ -1114,7 +1148,7 @@
       var obs = v._obligations || [];
       if (!obs.length) obs = [{ payeeId: v.promotoraId || v.asociadoNombre || "", dueCents: Math.round(cmPendienteVenta(v) * 100) }];
       obs.forEach(function (o) {
-        var key = [v.mes || "", v.ubicacionId || v.ubicacionNombre || "", o.payeeId || ""].join("|");
+        var key = JSON.stringify([v.mes || "", v.ubicacionId || v.ubicacionNombre || "", o.payeeId || ""].map(String));
         var row = groups[key] || (groups[key] = { payeeId: o.payeeId || null, ubicacionId: v.ubicacionId || "", dueCents: 0, paidCents: 0, heldCents: 0 });
         row.dueCents += Number(o.dueCents) || 0;
         row.paidCents += (Number(o.paidCents) || 0) * (o.signedAmountCents < 0 ? -1 : 1);
@@ -1270,7 +1304,7 @@
     var filtrosHtml=canRead?cmFiltrosBoxHtml(es):"";
     var report=canRead&&window.OCCommissionHistory
       ? window.OCCommissionHistory.render({sales:datos.ventas||[],from:cmDesde,to:cmHasta,group:cmGrupo,filtros:cmFiltros,
-          lang:es?"es":"en",zone:zonaNegocioDashboard()})
+          lang:es?"es":"en",zone:zonaNegocioDashboard(),canEdit:autorizado})
       : '<div class="cm-card" role="status">'+(es?"Ventas pendientes de sincronizar. No se muestra un cero incompleto.":"Sales awaiting synchronization; incomplete records never become zero.")+'</div>';
     // C243 (JFC 23 nov 2026, eligio «Pagar tambien en todas las fechas»): what is still owed this month stays visible
     // in All dates too (same cmSaldosPeriodo as the month view; payments are recorded in the current month).
@@ -1323,6 +1357,8 @@
     });
     /* v423: barras (JFC "visualizacion amplia e impactante"). Azul = asociado, verde = casa (validado para
        daltonismo). Largo de cada barra = lo vendido con comision de esa fila frente a la mayor. */
+    var zeroMonth=window.OCCommissionHistory.zeroOnlyCommissionGroups(filas,cmVista);
+    var gruposVisibles=grupos.filter(function(g){return !zeroMonth.has(String(g.id))||g.unknown||g.socio!==0||g.pend!==0||g.credit!==0||g.held||g.devueltas||liqs.some(function(l){return (g.ubicacionId===l.ubicacionId||g.ubicacionIds&&g.ubicacionIds[l.ubicacionId])&&window.OCCommissionHistory.hasCommissionLedgerEvidence(l);});});
     var cmMax = grupos.reduce(function (a, g) { return Math.max(a, g.bruto); }, 0);
     var cmBarra = function (socioM, casaM, cls, ancho) {
       var s = Math.max(0, socioM), c = Math.max(0, casaM), t = s + c; if (t <= 0) return "";
@@ -1353,7 +1389,7 @@
       var extra = "";
       if(moneyReview){
         var reviewRows=liqs.filter(function(x){return x.needsReview && (l===x || g.ubicacionIds && g.ubicacionIds[x.ubicacionId]);});
-        extra += reviewRows.map(function(x){return '<div data-dashboard-money-review style="color:#19354B;border:2px solid #B0183E;border-radius:8px;padding:10px;margin:8px 0;font-size:15px;"><strong>' + (localStorage.getItem('f123_lang')==='es' ? 'Revisar pagos' : 'Review payments') + '</strong>' + (x.overpaid ? '<div>' + (localStorage.getItem('f123_lang')==='es' ? 'Pagado de más: ' : 'Overpaid: ') + money(x.overpaid) + '</div><div>' + (localStorage.getItem('f123_lang')==='es' ? 'Pagado registrado: ' : 'Recorded paid: ') + money(x.payoutBalances ? x.payoutBalances.reduce(function(n,p){return n+(Number(p.paid) || 0);},0) : x.paid) + '</div>' : '') + (x.paymentConflicts || []).map(function(c){return '<div>' + (localStorage.getItem('f123_lang')==='es' ? 'Comprobantes en conflicto: ' : 'Conflicting receipts: ') + c.records.map(function(p){return money(p.amountCents/100);}).join(' / ') + '</div>';}).join('') + '</div>';}).join('');
+        extra += reviewRows.map(function(x){return '<div data-dashboard-money-review style="color:#19354B;border:2px solid #B0183E;border-radius:8px;padding:10px;margin:8px 0;font-size:15px;"><strong>' + (localStorage.getItem('f123_lang')==='es' ? 'Revisar pagos' : 'Review payments') + '</strong>' + (x.overpaid ? '<div>' + (localStorage.getItem('f123_lang')==='es' ? 'Pagado de más: ' : 'Overpaid: ') + money(x.overpaid) + '</div><div>' + (localStorage.getItem('f123_lang')==='es' ? 'Pagado registrado: ' : 'Recorded paid: ') + money(x.payoutBalances ? x.payoutBalances.reduce(function(n,p){return n+(Number(p.paid) || 0);},0) : x.paid) + '</div>' : '') + (x.paymentConflicts || []).map(function(c){return '<div>' + (localStorage.getItem('f123_lang')==='es' ? 'Comprobantes en conflicto: ' : 'Conflicting receipts: ') + c.records.map(function(p){return [money(p.amountCents/100),esc(p.paidAt || p.createdAt || ''),esc(p.reference || p.opId || p.id || '')].filter(Boolean).join(' · ');}).join(' / ') + '</div>';}).join('') + '</div>';}).join('');
       }
       if (l) {
         if (l.metaMensual) extra += '<div class="cm-sub">Target ' + money(l.metaMensual) + " · " + (l.cumplimientoMeta != null ? l.cumplimientoMeta + "% met" : "") + (l.tieneEscalas ? " · goal-based tiers" : "") + "</div>";
@@ -1400,7 +1436,7 @@
           '<div class="et">Where each dollar sold with commission goes</div>' + cmBarra(s, c, " cm-barra-xl", 100) +
           '<div class="cm-leyenda"><span><b class="sw cm-s-asoc"></b>Associates ' + ps + "% · " + money(s) + '</span><span><b class="sw cm-s-casa"></b>House ' + pc + "% · " + money(c) + "</span></div></div>";
       })() : "") +
-      (grupos.length ? grupos.map(tarjeta).join("") : '<div class="cm-card">No commissioned sales this month. Partner, consignment and event racks appear here on their own as soon as they sell.</div>') +
+      (gruposVisibles.length ? gruposVisibles.map(tarjeta).join("") : '<div class="cm-card">No commissioned sales this month. Partner, consignment and event racks appear here on their own as soon as they sell.</div>') +
       (rank.length ? '<details class="cm-card" style="padding:10px 16px;"><summary>Ranking · who earned the most this month</summary><table style="margin-top:8px;">' + rank.map(function (r, i) { return "<tr><td>" + (i + 1) + ". " + esc(r.nombre) + " <small>(" + r.ventas + " sale" + (r.ventas === 1 ? "" : "s") + ")</small></td><td class=\"num\">" + money(r.monto) + "</td></tr>"; }).join("") + "</table></details>" : "");
     var sel = $("cm-mes"); if (sel) sel.addEventListener("change", function () { cmMes = sel.value || null; pintarComisiones(); });
     cmConectarFiltrosBox(cont);
@@ -1495,6 +1531,7 @@
   function mostrar() {
     if (!autorizado) return;
     revisionVistaExportacion++;
+    $("dashboard-pos-link").hidden = !_sesionLocal;
     document.body.setAttribute("data-dashboard-auth", "yes");
     $("puerta").style.display = "none";
     $("cabecera").style.display = "block";
@@ -1554,8 +1591,10 @@
     var tit = $("vista-tit"); if (tit) tit.textContent = RUTAS[r].nom;
     var tb = RUTAS[r].tablas;
     if (tb && !(opc && opc.sinTabla)) {
-      /* Solo se ven las pestanas de esta tarjeta; si la vista activa no es de ellas, se abre la primera. */
-      if (tb.indexOf(vista) < 0) vista = tb[0];
+      /* Solo se ven las pestanas de esta tarjeta; si llega ?tab=<k> valido se abre esa pestana. */
+      var hashTab = (/[?&]tab=([a-zA-Z0-9_-]+)/.exec(location.hash || "") || [])[1] || "";
+      if (hashTab && tb.indexOf(hashTab) >= 0) vista = hashTab;
+      else if (tb.indexOf(vista) < 0) vista = tb[0];
       Array.prototype.forEach.call($("tabsel").children, function (b) {
         var k = b.getAttribute("data-v");
         b.hidden = tb.indexOf(k) < 0;
@@ -1598,7 +1637,7 @@
     var sinVentas = datos.cobertura && (datos.cobertura.ventas === false || datos.cobertura.resumen === false);
     var entraHoy = sinVentas || d.entra === null || d.entra === undefined || d.entra === "" || !Number.isFinite(Number(d.entra)) ? null : Number(d.entra);
     return {
-      entra: entraHoy, nVentas: sinVentas ? null : Number(d.ventasCount) || 0,
+      entra: entraHoy, nVentas: sinVentas || d.ventasCount == null ? null : Number(d.ventasCount) || 0,
       nProds: prods.length, col: col, pend: pend, nPerchas: Object.keys(perchas).length,
       restock: VISTAS.reposicion.filas().length, ciegos: ciegos, nDisp: Object.keys(latidos).length,
       nClientes: (datos.clientes || []).length, ultima: ultima
@@ -1617,10 +1656,192 @@
     if (t.ciegos) a.push({ k: "ciegos", n: t.ciegos, ruta: "equipo", tit: "Team", txt: (t.ciegos === 1 ? "Un dispositivo lleva" : t.ciegos + " dispositivos llevan") + " rato sin sincronizar." });
     return a;
   }
+  /* Resumen financiero mensual para el Inicio progresivo (ritmo Expenses).
+     Solo lectura sobre `datos` ya recibidos; cero red, cero mutacion.
+     Un dato faltante o cobertura incompleta queda null -> "—", jamas $0.00 inventado. */
+  var HUB_GASTO_CAT = {
+    rent: "Rent",
+    utilities: "Utilities",
+    inventory: "Inventory / supplies",
+    payroll: "Payroll / staff",
+    services: "Professional services",
+    marketing: "Marketing",
+    transport: "Transport / delivery",
+    taxes: "Taxes / fees",
+    maintenance: "Maintenance / repairs",
+    other: "Other"
+  };
+  function resumenFinancieroMesDashboard() {
+    var RM = window.OCBusinessReadModel;
+    var zone = typeof zonaNegocioDashboard === "function" ? zonaNegocioDashboard() : "America/Guayaquil";
+    var month = RM.day(new Date().toISOString(), zone).slice(0, 7);
+    var coverage = datos.cobertura || {};
+    var ventas = Array.isArray(datos.ventas) ? datos.ventas : [];
+    var gastos = Array.isArray(datos.gastos) ? datos.gastos : [];
+    var ajustes = Array.isArray(datos.ajustesComision) ? datos.ajustesComision : [];
+    var tieneVentas = coverage.ventas === true;
+    var tieneGastos = coverage.gastos === true;
+    var coherente = coverage.finanzasCoherentes === true;
+    var activos = gastos.filter(function (g) { return g && !g.borrado; });
+    var totalGastos = tieneGastos ? RM.sum(activos.map(function (g) { return RM.number(g.monto); })) : null;
+    var expProj = tieneGastos ? RM.monthly([], gastos, month, zone) : null;
+    var gastosMes = expProj && expProj.expensesCents !== null ? expProj.expensesCents / 100 : null;
+    var projection = tieneVentas ? RM.monthly(ventas, tieneGastos ? gastos : [], month, zone) : null;
+    var ventasMes = projection && projection.netCents !== null ? projection.netCents / 100 : null;
+    var margenTrasGastos = tieneVentas && tieneGastos && coherente && projection && projection.marginLessExpensesCents !== null
+      ? projection.marginLessExpensesCents / 100 : null;
+    var houseReport = RM.businessResult({
+      sales: ventas, expenses: gastos, adjustments: ajustes, month: month, zone: zone,
+      coverage: {
+        sales: tieneVentas,
+        expenses: tieneGastos,
+        adjustments: coverage.ajustesComision === true,
+        coherent: coherente
+      }
+    });
+    var resultadoCasa = houseReport.houseAfterExpensesCents === null ? null : houseReport.houseAfterExpensesCents / 100;
+    var comPaga = houseReport.commissionPayableCents === null ? null : houseReport.commissionPayableCents / 100;
+    var comRecibe = houseReport.commissionReceivableCents === null ? null : houseReport.commissionReceivableCents / 100;
+    var neto = !coherente || ventasMes === null || gastosMes === null ? null : Math.round((ventasMes - gastosMes) * 100) / 100;
+    var recibidoMes = null;
+    if (tieneVentas && coherente && coverage.hechosFinancieros === true &&
+        Array.isArray(datos.hechosFinancieros) && window.OCSalesAudit && typeof window.OCSalesAudit.dayOf === "function") {
+      try {
+        var centsVentas = 0;
+        for (var i = 0; i < ventas.length; i++) {
+          var v = ventas[i];
+          if (!v || v.borrado || v.anulada || v.devuelta) continue;
+          var fp = v.formaPago || (v.info && v.info.formaPago) || "";
+          if (fp === "fiado" || fp === "cortesia" || v.cortesia || (v.info && v.info.cortesia)) continue;
+          var dia = window.OCSalesAudit.dayOf(v, zone);
+          if (!dia) throw new Error("Unknown sale date");
+          if (dia.slice(0, 7) !== month) continue;
+          var precio = RM.number(v.precioUnit);
+          var cantidad = RM.number(v.cantidad);
+          var cVenta = precio === null || cantidad === null ? NaN : Math.round(precio * cantidad * 100);
+          if (!Number.isSafeInteger(cVenta)) throw new Error("Unknown sale amount");
+          centsVentas += cVenta;
+        }
+        var vistos = new Map(), centsAbonos = 0, hs = datos.hechosFinancieros;
+        for (var j = 0; j < hs.length; j++) {
+          var h = hs[j];
+          if (!h || h.tipo !== "cartera_abono") continue;
+          var d = (h.datos && h.datos.payload) ? h.datos.payload : (h.datos || {});
+          var motivo = String(d.motivo || "");
+          var importe = RM.number(d.monto);
+          var ts = RM.number(h.ts);
+          var mesH = ts === null ? "" : RM.day(new Date(ts).toISOString(), zone).slice(0, 7);
+          var cash = !/\[(for|exp):/.test(motivo);
+          var cAbono = importe === null ? NaN : Math.round(importe * 100);
+          var key = d.opId ? "op:" + String(d.opId) : (h.id ? "fact:" + String(h.id) : "");
+          if (key) {
+            var firma = JSON.stringify([d.clienteId || "", importe, motivo, mesH]);
+            var anterior = vistos.get(key);
+            if (anterior) {
+              if (anterior.firma !== firma && (!anterior.mes || !mesH || anterior.mes === month || mesH === month)) {
+                throw new Error("Conflicting payment operation");
+              }
+              continue;
+            }
+            vistos.set(key, { firma: firma, mes: mesH });
+          }
+          if (!cash) continue;
+          if (!mesH) throw new Error("Unknown payment date");
+          if (mesH !== month) continue;
+          if (!Number.isSafeInteger(cAbono)) throw new Error("Unknown payment amount");
+          centsAbonos += cAbono;
+        }
+        var totalRec = centsVentas + centsAbonos;
+        if (Number.isSafeInteger(totalRec)) recibidoMes = totalRec / 100;
+      } catch (_) { recibidoMes = null; }
+    }
+    var catDelMes = {};
+    if (tieneGastos) {
+      activos.forEach(function (g) {
+        if (RM.day(g.fecha, zone).slice(0, 7) !== month) return;
+        var k = g.categoria || "other";
+        var imp = RM.number(g.monto);
+        catDelMes[k] = RM.sum([Object.prototype.hasOwnProperty.call(catDelMes, k) ? catDelMes[k] : 0, imp]);
+      });
+    }
+    var categorias = Object.keys(catDelMes).map(function (k) { return [k, catDelMes[k]]; })
+      .sort(function (a, b) { return (b[1] === null ? -Infinity : b[1]) - (a[1] === null ? -Infinity : a[1]); });
+    return {
+      month: month, tieneGastos: tieneGastos, gastosMes: gastosMes, totalGastos: totalGastos,
+      ventasMes: ventasMes, recibidoMes: recibidoMes, neto: neto, margenTrasGastos: margenTrasGastos,
+      resultadoCasa: resultadoCasa, comPaga: comPaga, comRecibe: comRecibe, categorias: categorias
+    };
+  }
+  function pintarHubFinanzas(t, al) {
+    var coreEl = $("hub-fin-core");
+    if (!coreEl || !window.OCBusinessReadModel) return;
+    var f = resumenFinancieroMesDashboard();
+    var mesEl = $("hub-fin-mes");
+    if (mesEl) mesEl.textContent = f.month;
+    var hoyEl = $("hub-fin-hoy");
+    if (hoyEl) {
+      hoyEl.textContent = "Today · " + money(t.entra) + " · " +
+        (t.nVentas === null ? "Sales pending" : plural(t.nVentas, "sale", "sales"));
+    }
+    var tarjeta = function (id, label, valor, tono, pie) {
+      var cls = valor === null ? "" : (tono === "verde" ? " hub-fin-v--verde" : (tono === "rojo" ? " hub-fin-v--rojo" : ""));
+      return '<div class="hub-fin-card" data-fin-k="' + esc(id) + '">' +
+        '<div class="hub-fin-l">' + esc(label) + '</div>' +
+        '<div class="hub-fin-v' + cls + '">' + esc(money(valor)) + '</div>' +
+        (pie ? '<div class="hub-fin-pie">' + esc(pie) + '</div>' : '') +
+        '</div>';
+    };
+    coreEl.innerHTML =
+      tarjeta("ventasMes", "Sales this month", f.ventasMes, "verde") +
+      tarjeta("recibidoMes", "Money received this month", f.recibidoMes, "verde", "Paid sales + payments on account") +
+      tarjeta("gastosMes", "Expenses this month", f.gastosMes, "rojo") +
+      tarjeta("neto", "Sales less expenses", f.neto, f.neto !== null && f.neto >= 0 ? "verde" : "rojo", "Before costs and commissions") +
+      tarjeta("resultadoCasa", "House after costs, split and recorded expenses", f.resultadoCasa, f.resultadoCasa !== null && f.resultadoCasa >= 0 ? "verde" : "rojo");
+    var notaEl = $("hub-fin-nota");
+    if (notaEl) {
+      var notaTxt = "The house result deducts the split once. This is not available cash; a dash means data is pending reconciliation.";
+      if (f.tieneGastos && f.gastosMes === null) notaTxt += " Monthly expenses pending: some records have no valid date or amount.";
+      notaEl.textContent = notaTxt;
+    }
+    var extraEl = $("hub-fin-extra");
+    if (extraEl) {
+      extraEl.innerHTML =
+        tarjeta("totalGastos", "Expenses (all time)", f.totalGastos, "rojo") +
+        tarjeta("margenTrasGastos", "Margin after product costs and recorded expenses", f.margenTrasGastos, f.margenTrasGastos !== null && f.margenTrasGastos >= 0 ? "verde" : "rojo", "Before commissions and unallocated expenses") +
+        tarjeta("comPaga", "Accrued commissions this month · house pays", f.comPaga, "rojo", "Before payments") +
+        tarjeta("comRecibe", "Accrued house share this month · associate pays", f.comRecibe, "verde", "Before payments");
+    }
+    var catsEl = $("hub-gastos-cats");
+    if (catsEl) {
+      if (f.categorias.length) {
+        catsEl.innerHTML = '<span class="hub-gastos-cats-et">This month by category</span>' +
+          f.categorias.map(function (entry) {
+            var nom = HUB_GASTO_CAT[entry[0]] || String(entry[0]);
+            return '<span class="hub-cat-chip" data-cat="' + esc(entry[0]) + '">' + esc(nom) + ' · ' + esc(money(entry[1])) + '</span>';
+          }).join("");
+      } else {
+        catsEl.innerHTML = '<span class="hub-gastos-cats-et">' +
+          (f.tieneGastos ? "No expenses recorded this month" : "Expense breakdown pending") + '</span>';
+      }
+    }
+    var pulsoEl = $("hub-pulso-alertas");
+    if (pulsoEl) {
+      if (!al.length) {
+        pulsoEl.hidden = true;
+        pulsoEl.innerHTML = "";
+      } else {
+        pulsoEl.hidden = false;
+        pulsoEl.innerHTML = '<span class="hub-pulso-et">Needs attention</span>' + al.map(function (x) {
+          return '<a class="hub-pulso-alerta" href="#/' + esc(x.ruta) + '">' + esc(x.tit) + ' · ' + esc(x.txt) + '</a>';
+        }).join("");
+      }
+    }
+  }
   function pintarHub() {
     var t = totalesHub(), al = alertasHub(t), set = function (id, txt) { var e = $(id); if (e) e.textContent = txt; };
+    pintarHubFinanzas(t, al);
     set("t-hoy-n", money(t.entra)); set("t-hoy-p", t.nVentas === null ? "Ventas pendientes" : plural(t.nVentas, "venta", "ventas"));
-    set("t-hoy-p2", t.ultima ? textoVenta(t.ultima) : "");
+    set("t-hoy-p2", t.ultima ? textoVenta(t.ultima) : t.nVentas === 0 ? (document.documentElement.lang === "es" ? "Todavía no hay ventas hoy" : "No sales yet today") : "");
     set("t-comisiones-n", t.pend === null ? (localStorage.getItem("f123_lang") === "es" ? "pendiente" : "pending") : money(t.pend));
     var tc = document.querySelector('[data-tile="comisiones"]'); if (tc) tc.setAttribute("data-color", t.pend === null || t.pend > 0.004 ? "naranja" : "verde");
     set("t-inventario-n", plural(t.nProds, "producto", "productos"));
@@ -1866,7 +2087,7 @@
     var valor = valuation.valueCents === null ? null : valuation.valueCents / 100;
     var dormido = dormant.valueCents === null ? null : dormant.valueCents / 100;
     var k = [
-      ["Entró hoy", money(d.entra), d.ventasCount===null ? "Ventas pendientes" : plural(d.ventasCount || 0, "venta", "ventas")],
+      ["Entró hoy", money(d.entra), d.ventasCount==null ? "Ventas pendientes" : plural(d.ventasCount || 0, "venta", "ventas")],
       ["Margen bruto de hoy", money(d.gananciaHoy), "antes de comisiones y gastos"],
       ["Inventario", valor === null ? 'Stock / cost pending' : money(valor), prods.length + " productos"],
       ["Capital dormido", dormido === null ? 'Stock / cost pending' : money(dormido), "sin movimiento"],
@@ -1951,7 +2172,7 @@
       '<button type="button" data-x="xlsx">Excel</button>' +
       '<button type="button" data-x="pdf">PDF</button>' +
       '<button type="button" data-x="json">JSON</button>' +
-      '<button type="button" data-x="copy">Copy</button>';
+      '<button type="button" data-x="copy" aria-live="polite">Copy</button>';
     /* M10: tres reportes de UNA pagina, listos para el contador o el banco.
        Un CSV de 4.000 filas no le sirve a nadie; un resumen firmado con fecha
        si. Se arman con jsPDF directo, no con el export de la tabla, porque no
@@ -1973,7 +2194,8 @@
           "No cargó la herramienta de exportación. Recarga la página con internet y vuelve a intentarlo.";
         return;
       }
-      ejecutarExportacion(b, b.dataset.x, function () { exportar(b.dataset.x); });
+      if (b.dataset.x === "copy") { copiarTabla(b); return; }
+       ejecutarExportacion(b, b.dataset.x, function () { exportar(b.dataset.x); });
     });
     $("buscar").addEventListener("input", function () { filtrar(this.value); });
     montarPeriodoRapido();
@@ -2042,13 +2264,13 @@
     if(!busqueda||$("periodo-rapido"))return;
     var selector=document.createElement("select");
     selector.id="periodo-rapido";selector.setAttribute("aria-label","Pick dates");
-    [["","—"],["today","Today"],["yesterday","Yesterday"],["7d","7 days"],
+    [["","All dates"],["today","Today"],["yesterday","Yesterday"],["7d","7 days"],
      ["thisMonth","This month"],["lastMonth","Last month"],["custom","Pick dates"]]
       .forEach(function(entry){var option=document.createElement("option");option.value=entry[0];option.textContent=entry[1];selector.appendChild(option);});
     var desde=document.createElement("input"),hasta=document.createElement("input");
     desde.type=hasta.type="date";desde.id="periodo-desde";hasta.id="periodo-hasta";
-    desde.setAttribute("aria-label","Pick dates");
-    hasta.setAttribute("aria-label","Pick dates");
+    desde.setAttribute("aria-label","From date");
+    hasta.setAttribute("aria-label","To date");
     desde.hidden=hasta.hidden=true;
     selector.addEventListener("change",function(){
       desde.hidden=hasta.hidden=selector.value!=="custom";
@@ -2120,6 +2342,11 @@
     var v = VISTAS[vista];
     var agrupador=$("agrupar-por");
     if(agrupador)agrupador.hidden=vista!=="ganancia";
+    var selPer=$("periodo-rapido"), dPer=$("periodo-desde"), hPer=$("periodo-hasta");
+    var usaPeriodo = (vista === "ventas" || vista === "ganancia");
+    if (selPer) selPer.hidden = !usaPeriodo;
+    if (dPer) dPer.hidden = !usaPeriodo || !selPer || selPer.value !== "custom";
+    if (hPer) hPer.hidden = !usaPeriodo || !selPer || selPer.value !== "custom";
     var filas = v.filas();
     var dependencias={productos:['productos'],clientes:['clientes'],ventas:['ventas'],ganancia:['ventas'],reposicion:['productos'],eventos:['ventas'],liquidaciones:['liquidaciones'],perchas:['perchas'],movimientos:['movimientos'],promotoras:['promotoras'],gastos:['gastos'],transferencias:['transferencias'],hechosFinancieros:['hechosFinancieros']};
     var incompleta=(dependencias[vista]||[]).some(function(k){return datos.cobertura&&datos.cobertura[k]===false;});
@@ -2144,6 +2371,7 @@
       renderVertical: "virtual",     /* miles de filas sin matar un teléfono viejo */
       placeholder: "Nada que mostrar todavía.",
       movableColumns: true,
+      clipboard: "copy",
       /* El nombre largo se corta por ancho; el tooltip lo devuelve entero sin
          obligar a ensanchar la columna ni a hacer scroll lateral. */
       /* El tooltip devuelve lo que se VE, no el dato crudo: sobre la columna
@@ -2245,6 +2473,23 @@
     doc.save(filename);
   }
 
+  var avisoCopiar = 0;
+  function copiarTabla(boton) {
+    var origen = tabla, copiado = false;
+    var confirmar = function () { copiado = true; };
+    origen.on("clipboardCopied", confirmar);
+    try { origen.copyToClipboard("all"); }
+    catch (_) {}
+    finally { origen.off("clipboardCopied", confirmar); }
+    var es = localStorage.getItem("f123_lang") === "es";
+    boton.textContent = copiado ? (es ? "Copiado ✓" : "Copied ✓") :
+      (es ? "No se pudo copiar" : "Could not copy");
+    clearTimeout(avisoCopiar);
+    avisoCopiar = setTimeout(function () {
+      boton.textContent = localStorage.getItem("f123_lang") === "es" ? "Copiar" : "Copy";
+    }, 1800);
+  }
+
   function exportar(tipo) {
     /* \w no incluye acentos ni ñ: "Panadería Ñusta" salia como "Panadera usta".
        Se quitan solo los caracteres que los sistemas de archivos prohiben. */
@@ -2261,7 +2506,6 @@
       if (tipo === "csv") tabla.download("csv", f + ".csv", { bom: true });
       else if (tipo === "xlsx") tabla.download("xlsx", f + ".xlsx", { sheetName: titulo });
       else if (tipo === "json") tabla.download("json", f + ".json");
-      else if (tipo === "copy") { tabla.copyToClipboard("all"); }
       else if (tipo === "pdf") pdfDeTabla(f + ".pdf", nombre);
     } catch (e) {
       $("cierre").innerHTML = "<strong>No se pudo exportar.</strong>Puede que no haya cargado la herramienta de exportación. Recarga la página e inténtalo de nuevo.";
@@ -2689,12 +2933,12 @@
       var r = _retroPorVenta[String(a.ventaId)] || (_retroPorVenta[String(a.ventaId)] = { ganadoC: 0, dueC: 0, pct: a.comisionPct != null ? a.comisionPct : null, payeeId: o.payeeId });
       r.ganadoC += Number(o.signedAmountCents || 0); r.dueC += Number(o.dueCents || 0);
     });
-    var entra = 0, sale = 0, nHoy = 0;
     var ventas = (e.ventas || []).filter(function (v) { return v && !v.anulada; }).map(function (v) {
+      // Read-only: the recorded retro adjustment replaces an empty zero split, never a real split.
+      if (_retroPorVenta[String(v.id)] && v.noCommission !== true && v.split && v.split.montoComisionSocio === 0 && !(Array.isArray(v.split.reparto) && v.split.reparto.some(Boolean))) v = Object.assign({}, v, {split:null});
       var p = prods[v.productoId] || {};
       var cant = Number(v.cantidad) || 0;
       var pu = window.OCBusinessReadModel.number(v.precioUnit), cu = window.OCBusinessReadModel.number(v.costoUnit);
-      if (fechaLocalDashboard(v.fecha, v.relojDesfaseMs) === hoy) { entra += pu * cant; sale += cu * cant; nHoy++; }
       return {
         id: v.id, productoId: v.productoId, fecha: v.fecha, fechaLocal: fechaLocalDashboard(v.fecha, v.relojDesfaseMs), productoNombre: p.nombre || "(deleted product)",
         sku: p.sku || "", categoria: p.categoria || "", cantidad: cant,
@@ -2709,6 +2953,7 @@
         tipoProducto: p.tipoProducto || "normal",
         eventoNombre: (v.info && v.info.nombreEvento) || "",
         eventoId: (v.info && (v.info.eventoId || v.info.eventOccurrenceId || v.info.ocurrenciaId)) || null,
+        ...(v.info && v.info.eventoClave ? {eventoClave:v.info.eventoClave} : {}),
         formaPago: (v.info && v.info.formaPago) || "",
         eventoFecha: (v.info && v.info.fechaEvento) || "",
         eventoPersonas: (v.info && v.info.numPersonas) || null,
@@ -2723,7 +2968,7 @@
         comisionPendiente: !v.split && !_retroPorVenta[String(v.id)] && v.noCommission !== true ? null : _ledgerCore ? +_ledgerCore.money((_ledgerDueVenta[String(v.id)] || 0) + (_retroPorVenta[String(v.id)] ? _retroPorVenta[String(v.id)].dueC : 0)).toFixed(2) : null,
         comisionRetenida: _ledgerCore ? _ledgerCore.money(_ledgerHeldVenta[String(v.id)] || 0) : 0,
         medioPagoComision: v.medioPagoComision || null, /* v391: como se pago */
-        asociadoNombre: asoc[v.ubicacionId] || (!v.split && _retroPorVenta[String(v.id)] && _retroPorVenta[String(v.id)].payeeId ? ((e.promotoras || []).find(function (x) { return x.id === _retroPorVenta[String(v.id)].payeeId; }) || {}).nombre || "" : ""),
+        asociadoNombre: !v.split && _retroPorVenta[String(v.id)] && _retroPorVenta[String(v.id)].payeeId ? ((e.promotoras || []).find(function (x) { return x.id === _retroPorVenta[String(v.id)].payeeId; }) || {}).nombre || "" : (asoc[v.ubicacionId] || ""),
         /* v457: lo mismo que emite /api/ventas/todas por el relay (mock-backend.js). Sin `mes`, `modoComision` y
            `ubicacionTipo` la pestania Commissions filtraba TODAS las ventas y la duena veia $0 en su propio equipo. */
         mes: v.fecha ? mesLocalDe(v.fecha, v.relojDesfaseMs) : "",
@@ -2736,7 +2981,7 @@
         fechaDevolucion: v.fechaDevolucion || (((e.ajustesComision || []).find(function(a){return a.id === v.devolucionId;}) || {}).fecha) || null,
         reparto: (v.split && v.split.reparto) ? v.split.reparto : null,
         asistenteNombre: (v.split && v.split.reparto && v.split.reparto[1]) ? ((e.promotoras || []).find(function (x) { return x.id === v.split.reparto[1].promotoraId; }) || {}).nombre || "" : "",
-        promotoraId: v.promotoraId || null,
+        promotoraId: !v.split && _retroPorVenta[String(v.id)] ? _retroPorVenta[String(v.id)].payeeId : (v.promotoraId || null),
       };
     });
 
@@ -2747,8 +2992,13 @@
        no se reaplica un porcentaje: si alguien corrigio una comision en
        retrospectiva, este total ya la trae corregida. */
     var mesActual = mesLocalDe(ahora);
-    var liqPorPercha = {};
+    var liqPorPercha = {}, filasPorPercha = new Map();
     cmFilasDesde({ ventas: ventas, ajustesComision: e.ajustesComision || [], perchas: e.ubicaciones || [], payoutObligations: _ledgerObs }, mesActual).forEach(function (v) {
+      if (_ledgerCore) {
+        var key = String(v.ubicacionId || "");
+        if (!filasPorPercha.has(key)) filasPorPercha.set(key, []);
+        filasPorPercha.get(key).push(v);
+      }
       if (v.comisionPct == null) return;              /* percha propia: no reparte */
       var id = v.ubicacionId || "";
       if (!liqPorPercha[id]) liqPorPercha[id] = {
@@ -2775,7 +3025,7 @@
       if (_ledgerCore) {
         var _dueC = _ledgerDueRackMes[mesActual + "|" + String(g.ubicacionId || "")] || 0;
         g.stillDue = +_ledgerCore.money(_dueC).toFixed(2);
-        g.payoutBalances = cmSaldos(cmFilasDesde({ ventas: ventas, ajustesComision: e.ajustesComision || [], perchas: e.ubicaciones || [], payoutObligations: _ledgerObs }, mesActual).filter(function (v) { return String(v.ubicacionId || "") === String(g.ubicacionId || ""); }));
+        g.payoutBalances = cmSaldos(filasPorPercha.get(String(g.ubicacionId || "")) || []);
         g.ajustes = (e.ajustesComision || []).filter(function (a) { return String(a.ubicacionId || "") === String(g.ubicacionId || "") && mesLocalDe(a.fecha) === mesActual; });
         g.held = _ledgerCore.money(_ledgerHeldRackMes[mesActual + "|" + String(g.ubicacionId || "")] || 0);
         g.paymentConflicts = (e.payoutConflicts || []).filter(function(c){return c.records.some(function(p){return String(p.locationId)===String(g.ubicacionId) && p.period===mesActual;});});
@@ -3114,8 +3364,10 @@
           Promise.resolve(indexedDB.databases()).then(function (bases) {
             if (!_hechosSesionVigente()) return;
             if (!Array.isArray(bases)) { _hechosPendientes("error-lectura"); return; }
-            var moderna = bases.some(function (b) { return b && b.name === "f123_hechos_db"; });
-            var vieja = bases.some(function (b) { return b && b.name === "amg_hechos_db"; });
+            var idbPrefijo = (window.AMG && window.AMG.Aislamiento && window.AMG.Aislamiento.idbInstalado && window.AMG.Aislamiento.namespace)
+              ? window.AMG.Aislamiento.namespace + "::" : "";
+            var moderna = bases.some(function (b) { return b && b.name === idbPrefijo + "f123_hechos_db"; });
+            var vieja = bases.some(function (b) { return b && b.name === idbPrefijo + "amg_hechos_db"; });
             if (!moderna) { _hechosPendientes(vieja ? "sin-migrar" : "sin-almacen"); return; }
             _abrirHechosActuales();
           }).catch(function () { _hechosPendientes("error-lectura"); });
@@ -3454,11 +3706,21 @@
     editorDialog = document.createElement('dialog'); editorDialog.id = 'dashboard-editor';
     editorDialog.setAttribute('aria-labelledby', 'dashboard-editor-title');
     var bar = document.createElement('header'), title = document.createElement('h2'), close = document.createElement('button');
-    title.id = 'dashboard-editor-title'; title.textContent = es ? 'Editar en el dashboard' : 'Edit in dashboard';
+    var tipoEd = (url.hash.match(/^#editar=([^:]+):/) || [])[1];
+    var titulosEd = {
+      venta: es ? 'Editar venta' : 'Edit sale',
+      producto: es ? 'Editar producto' : 'Edit product',
+      comisionpercha: es ? 'Ajustar trato de percha' : 'Adjust shelf deal',
+      comisionproducto: es ? 'Ajustar comisión de producto' : 'Adjust product commission',
+      comisiones: es ? 'Registrar pago' : 'Record payment'
+    };
+    title.id = 'dashboard-editor-title'; title.textContent = titulosEd[tipoEd] || (es ? 'Editar en el dashboard' : 'Edit in dashboard');
     close.id = 'dashboard-editor-close'; close.type = 'button'; close.textContent = es ? 'Volver al dashboard' : 'Back to dashboard';
+    close.style.marginInlineStart = 'auto';
     close.addEventListener('click', cerrarEditorDashboard); bar.append(title, close);
     var frame = document.createElement('iframe'); frame.title = es ? 'Editor de Friendly' : 'Friendly editor';
     var loading = document.createElement('span'); loading.setAttribute('role', 'status');
+    loading.style.flexBasis = '100%';
     loading.textContent = es ? 'Cargando editor…' : 'Loading editor…'; bar.appendChild(loading);
     frame.setAttribute('aria-busy', 'true');
     frame.addEventListener('load', function () { loading.hidden = true; frame.removeAttribute('aria-busy'); });
@@ -3708,8 +3970,12 @@
   try { bindSoporte(); } catch (_) {}
   /* Si ya se entró antes de bindear, cargar igual. */
   try { if (autorizado) cargarAcceso(); } catch (_) {}
-  $("refrescar-tablero").addEventListener("click", function () {
+  $("refrescar-tablero").addEventListener("click", async function () {
     if (!autorizado) return;
+    if (_sesionLocal && _fuenteDatosDashboard === "local") {
+      await refrescarLocal(true);
+      return;
+    }
     repintarVivo();
     if (ws && ws.readyState === 1 && fotoToken) pedirFoto();
     else pulso("local snapshot · no remote device connected", "viejo");
@@ -3901,7 +4167,7 @@
     ["What did it earn me?", "¿Cuánto me dejó?"], ["Group by", "Agrupar por"],
     ["Margin %", "Margen %"], ["Sales without cost", "Ventas sin costo"],
     // D2 strings are precisely the ES/EN pairs approved by JFC on 17-Nov.
-    ["Today","Hoy"],["Yesterday","Ayer"],["7 days","7 días"],["This month","Este mes"],["Last month","Mes anterior"],["Pick dates","Elegir fechas"],
+    ["Today","Hoy"],["Yesterday","Ayer"],["7 days","7 días"],["This month","Este mes"],["Last month","Mes anterior"],["Pick dates","Elegir fechas"],["All dates","Todas las fechas"],["From date","Desde"],["To date","Hasta"],
     // Puerta y politica de datos
     ["Dashboard", "Tablero de control"],
     ["Dashboard · friendly-123", "Tablero de control · friendly-123"],
@@ -4283,7 +4549,45 @@
     ["The export tool did not load. Reload the page with internet and try again.", "No cargó la herramienta de exportación. Recarga la página con internet y vuelve a intentarlo."],
     ["Edit in dashboard", "Editar en el tablero"],
     ["Back to dashboard", "Volver al tablero"],
-    ["Inventory value pending: some stock or cost data is missing.", "Valor del inventario pendiente: faltan datos de stock o de costo."]
+    ["Inventory value pending: some stock or cost data is missing.", "Valor del inventario pendiente: faltan datos de stock o de costo."],
+    // Inicio progresivo (resumen mensual estilo Expenses + pulso accionable)
+    ["Monthly business overview", "Resumen mensual del negocio"],
+    ["Monthly snapshot", "Resumen mensual"],
+    ["Sales this month", "Ventas este mes"],
+    ["Money received this month", "Dinero recibido este mes"],
+    ["Paid sales + payments on account", "Ventas cobradas + abonos"],
+    ["Expenses this month", "Gastos este mes"],
+    ["Sales less expenses", "Ventas menos gastos"],
+    ["Before costs and commissions", "Antes de costos y comisiones"],
+    ["House after costs, split and recorded expenses", "Casa después de costos, reparto y gastos registrados"],
+    ["The house result deducts the split once. This is not available cash; a dash means data is pending reconciliation.", "El resultado de la Casa descuenta el reparto una sola vez. No es dinero disponible; un guion indica datos pendientes de conciliar."],
+    ["The house result deducts the split once. This is not available cash; a dash means data is pending reconciliation. Monthly expenses pending: some records have no valid date or amount.", "El resultado de la Casa descuenta el reparto una sola vez. No es dinero disponible; un guion indica datos pendientes de conciliar. Gastos mensuales pendientes: hay registros sin fecha o importe válido."],
+    ["Monthly expenses pending: some records have no valid date or amount.", "Gastos mensuales pendientes: hay registros sin fecha o importe válido."],
+    ["More financial breakdown", "Más detalle financiero"],
+    ["Expenses (all time)", "Gastos (todo el tiempo)"],
+    ["Margin after product costs and recorded expenses", "Margen tras costo de productos y gastos registrados"],
+    ["Before commissions and unallocated expenses", "Antes de comisiones y gastos sin atribuir"],
+    ["Accrued commissions this month", "Comisiones devengadas este mes"],
+    ["house pays", "paga la casa"],
+    ["Accrued house share this month", "Parte de la casa devengada este mes"],
+    ["associate pays", "paga el asociado"],
+    ["Before payments", "Antes de pagos"],
+    ["This month by category", "Este mes por categoría"],
+    ["No expenses recorded this month", "Sin gastos registrados este mes"],
+    ["Expense breakdown pending", "Desglose de gastos pendiente"],
+    ["View expenses →", "Ver gastos →"],
+    ["Actionable alerts", "Alertas accionables"],
+    ["Needs attention", "Requiere atención"],
+    ["Explore & manage", "Explorar y gestionar"],
+    ["Rent", "Arriendo"],
+    ["Utilities", "Servicios básicos"],
+    ["Inventory / supplies", "Inventario / insumos"],
+    ["Payroll / staff", "Nómina / personal"],
+    ["Professional services", "Servicios profesionales"],
+    ["Transport / delivery", "Transporte / envíos"],
+    ["Taxes / fees", "Impuestos / tasas"],
+    ["Maintenance / repairs", "Mantenimiento / reparaciones"],
+    ["Other", "Otros"]
   ];
   /* Frases con numeros, montos o nombres. [regex ingles, regex espanol, plantilla ingles, plantilla espanol].
      Las capturas ($1, $2...) pasan tal cual: montos y nombres no se tocan. */

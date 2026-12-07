@@ -31,11 +31,13 @@
   "use strict";
 
   var COLORES = {
-    al_dia:     { bg: "#00C87A", txt: "on track" },
-    adelantado: { bg: "#00C87A", txt: "ahead" },
-    atrasado:   { bg: "#E86040", txt: "behind" },
+    al_dia:      { bg: "#00C87A", txt: "on track", txtEs: "al día" },
+    adelantado:  { bg: "#00C87A", txt: "ahead", txtEs: "adelantado" },
+    atrasado:    { bg: "#E86040", txt: "behind", txtEs: "atrasado" },
     /* The plan is done: nothing is owed. No more payments get announced. */
-    cumplido:   { bg: "#00C87A", txt: "paid off" }
+    cumplido:    { bg: "#00C87A", txt: "paid off", txtEs: "pagado" },
+    en_revision:   { bg: "#19354B", txt: "Verify balance", txtEs: "Verificar saldo", txtFecha: "Verify plan dates", txtFechaEs: "Verificar fechas" },
+    error_lectura: { bg: "#19354B", txt: "Retry read", txtEs: "Reintentar lectura" }
   };
 
   var css = document.createElement("style");
@@ -52,8 +54,9 @@
     "#pp-ab-consumos .pp-chip.pp-chip-on{background:#19354B !important;color:#FFFFFF !important;-webkit-text-fill-color:#FFFFFF !important;}" +
     ".pp-prox{display:block;font-size:14px;color:#2C3E50 !important;-webkit-text-fill-color:#2C3E50 !important;margin-top:6px;}" +
     "#pp-filtro{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px;}" +
-    "#pp-filtro button{min-height:44px;padding:10px 16px;border:2px solid #E2E8ED;border-radius:10px;background:#FFFFFF;" +
+    "#pp-filtro button,#pp-filtro-reset,#pp-ab-atajos button{min-height:44px;padding:10px 16px;border:2px solid #E2E8ED;border-radius:10px;background:#FFFFFF;" +
       "font-size:14px;font-weight:700;color:#2C3E50 !important;-webkit-text-fill-color:#2C3E50 !important;cursor:pointer;}" +
+    "#pp-ab-atajos:not(:empty){display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px;}" +
     "#pp-filtro button.on{background:#0F1923;border-color:#0F1923;color:#FFFFFF !important;-webkit-text-fill-color:#FFFFFF !important;}" +
     ".pp-modal{position:fixed;inset:0;z-index:9998;background:rgba(15,25,35,.82);display:flex;align-items:center;" +
       "justify-content:center;padding:20px;overflow-y:auto;}" +
@@ -80,6 +83,60 @@
   /* Formateador PLANO, a proposito. El fmtMoney() de index.html devuelve un
      <span> con markup, y este modulo pinta con textContent: usarlo mostraria
      la etiqueta cruda en pantalla. */
+  // Pure EC (+593) / US (+1) / E.164 phone normalizer (<1 KB, 0 external deps)
+  function normalizarTelefonoWA(raw) {
+    var digits = String(raw == null ? "" : raw).replace(/[^\d]/g, "");
+    if (!digits) return "";
+    if (digits.startsWith("00")) digits = digits.slice(2);
+    if (digits.length === 10 && digits.startsWith("09")) return "593" + digits.slice(1);
+    if (digits.length === 9 && digits.startsWith("9")) return "593" + digits;
+    if (digits.length === 10 && /^[2-9]/.test(digits)) return "1" + digits;
+    if (digits.length >= 7 && digits.length <= 15) return digits;
+    return "";
+  }
+  function enlaceWhatsAppRecibo(telefono, mensaje) {
+    var num = normalizarTelefonoWA(telefono);
+    if (!num) return "";
+    return "https://wa.me/" + num + "?text=" + encodeURIComponent(String(mensaje || ""));
+  }
+  function mostrarReciboAbono(opts) {
+    try {
+      var prev = document.getElementById("pp-recibo-toast");
+      if (prev) prev.remove();
+      var es = global.OCI18n && global.OCI18n.locale && String(global.OCI18n.locale()).startsWith("es");
+      var caja = document.createElement("div");
+      caja.id = "pp-recibo-toast";
+      caja.setAttribute("role", "status");
+      caja.style.cssText = "position:fixed;bottom:20px;left:50%;transform:translateX(-50%);z-index:9999;background:#0F1923;color:#FFFFFF;padding:14px 16px;border-radius:14px;box-shadow:0 8px 24px rgba(0,0,0,.28);max-width:420px;width:calc(100% - 32px);font-size:14px;";
+      var texto = (es ? "Abono de " + fmt(opts.monto) + " registrado" : "Payment of " + fmt(opts.monto) + " recorded") +
+        (opts.saldoRestante != null ? (es ? " · Saldo restante: " + fmt(opts.saldoRestante) : " · Remaining: " + fmt(opts.saldoRestante)) : "");
+      var p = document.createElement("p");
+      p.style.cssText = "margin:0 0 10px;font-weight:700;color:#FFFFFF;";
+      p.textContent = texto;
+      caja.appendChild(p);
+      var fila = document.createElement("div");
+      fila.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;";
+      var waUrl = enlaceWhatsAppRecibo(opts.telefono, texto + (opts.nombre ? " (" + opts.nombre + ")" : ""));
+      if (waUrl) {
+        var a = document.createElement("a");
+        a.href = waUrl;
+        a.target = "_blank";
+        a.rel = "noopener noreferrer";
+        a.textContent = "WhatsApp";
+        a.style.cssText = "min-height:36px;padding:8px 14px;border-radius:10px;background:#00C87A;color:#0F1923;font-weight:800;text-decoration:none;display:inline-flex;align-items:center;";
+        fila.appendChild(a);
+      }
+      var cerrarBtn = document.createElement("button");
+      cerrarBtn.type = "button";
+      cerrarBtn.textContent = es ? "Cerrar" : "Close";
+      cerrarBtn.style.cssText = "min-height:36px;padding:8px 14px;border-radius:10px;border:1px solid rgba(255,255,255,.35);background:transparent;color:#FFFFFF;font-weight:700;cursor:pointer;";
+      cerrarBtn.addEventListener("click", function () { try { caja.remove(); } catch (_) {} });
+      fila.appendChild(cerrarBtn);
+      caja.appendChild(fila);
+      document.body.appendChild(caja);
+      setTimeout(function () { try { if (caja.parentNode) caja.remove(); } catch (_) {} }, 8000);
+    } catch (_) {}
+  }
   function fmt(n) {
     return "$" + (Number(n) || 0).toFixed(2);
   }
@@ -105,24 +162,32 @@
   // ---------------------------------------------------------------------------
   /* Se engancha DESPUES de pintarSaldoCartera (index.html) en vez de
      reemplazarla: si este archivo no carga, el saldo se sigue viendo igual. */
-  function adornar(clienteId) {
+  function adornar(clienteId, estadoPrometido, vigente) {
     var el = document.getElementById("cartera-" + clienteId);
     if (!el || !global.AMG || !global.AMG.PlanPagos) return;
     // La casilla de avisarme manda: si esta apagada, no se anuncia nada.
     var avisar = true;
     try { avisar = global.AMG.Cartera ? global.AMG.Cartera.alertaActiva(clienteId) : true; } catch (_) {}
-    global.AMG.PlanPagos.estadoDelPlan(clienteId).then(function (e) {
-      if (!e.hayPlan) return;
+    (estadoPrometido ? Promise.resolve(estadoPrometido) : global.AMG.PlanPagos.estadoDelPlan(clienteId)).then(function (e) {
+      if ((vigente && !vigente()) || document.getElementById("cartera-" + clienteId) !== el || !e || (!e.hayPlan && e.estado !== "error_lectura")) return;
       if (document.getElementById("pp-chip-" + clienteId)) return;
-      var c = COLORES[e.estado] || COLORES.al_dia;
-      var extra = e.diferencia < 0 ? " " + fmt(-e.diferencia) : (e.diferencia > 0 ? " " + fmt(e.diferencia) : "");
+      var c = COLORES[e.estado] || COLORES.en_revision;
+      var esChip = global.OCI18n && global.OCI18n.locale && String(global.OCI18n.locale()).startsWith("es");
+      var esAmbigua = e.estado === "en_revision" && (e.fechaAmbigua || e.razonProvisional === "fecha_ambigua");
+      var etiqueta = esAmbigua ? (esChip ? c.txtFechaEs : c.txtFecha) : ((esChip && c.txtEs) ? c.txtEs : c.txt);
+      var extra = (e.estado === "en_revision" || e.estado === "error_lectura") ? "" : (e.diferencia < 0 ? " " + fmt(-e.diferencia) : (e.diferencia > 0 ? " " + fmt(e.diferencia) : ""));
       var s = document.createElement("span");
       if (avisar || e.estado !== "atrasado") {
         s.id = "pp-chip-" + clienteId;
         s.className = "pp-chip";
         s.style.background = c.bg;
         s.style.marginLeft = "8px";
-        s.textContent = c.txt + extra;
+        s.textContent = etiqueta + extra;
+        if (e.estado === "error_lectura") {
+          s.style.cursor = "pointer";
+          s.setAttribute("role", "button");
+          s.addEventListener("click", function () { try { s.remove(); } catch (_) {} adornar(clienteId); });
+        }
         el.appendChild(s);
       }
       if (e.proximoVencimiento) {
@@ -151,8 +216,12 @@
   var original = global.pintarSaldoCartera;
   if (typeof original === "function") {
     global.pintarSaldoCartera = function (clienteId) {
-      var r = original.apply(this, arguments);
-      Promise.resolve(r).then(function () { adornar(clienteId); }).catch(function () {});
+      var el = document.getElementById("cartera-" + clienteId);
+      var scope = function () { return JSON.stringify([global.OC_AUTH_SESSION_EPOCH || 0, global.OCAuth?.rolActual?.(), global.OCAuth?.usuarioActual?.()?.id, global.OCTienda?.cuadernoId?.(), global.OCTienda?.licenciaActual?.()]); };
+      var contexto = scope(), estadoPrometido = arguments[2];
+      var r = original.apply(this, arguments), lectura = el && el.__carteraLectura;
+      var vigente = function () { return el && document.getElementById("cartera-" + clienteId) === el && el.__carteraLectura === lectura && contexto === scope(); };
+      Promise.resolve(r).then(function (ok) { if (ok !== false && vigente()) adornar(clienteId, estadoPrometido, vigente); }).catch(function () {});
       return r;
     };
   }
@@ -200,7 +269,13 @@
     $("pp-desde").value = new Date(hoy.getTime() - hoy.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 
     function cerrar() { try { m.remove(); } catch (_) {} document.removeEventListener("keydown", onKey, true); }
-    function onKey(ev) { if (ev.key === "Escape" || ev.key === "Esc") { ev.stopPropagation(); cerrar(); } }
+    function onKey(ev) {
+      if (ev.key === "Escape" || ev.key === "Esc") { ev.stopPropagation(); cerrar(); }
+      if (ev.key !== "Enter" || ev.isComposing ||
+          (ev.target !== $("pp-monto") && ev.target !== $("pp-motivo"))) return;
+      ev.preventDefault();
+      if (!ev.repeat) $("pp-ok").click();
+    }
     document.addEventListener("keydown", onKey, true);
     m.addEventListener("click", function (ev) { if (ev.target === m) cerrar(); });
     $("pp-cancel").addEventListener("click", cerrar);
@@ -222,15 +297,17 @@
       if (this.checked) resumir();
     });
 
-    var planYaRegistrado = false; /* true cuando el cargo ya se asento pero el plan fallo */
     $("pp-ok").addEventListener("click", function (ev) {
       var btn = ev.currentTarget;
-      if (btn.disabled || planYaRegistrado) return;
-      btn.disabled = true;
-      setTimeout(function () { btn.disabled = planYaRegistrado; }, 1000);
+      if (btn.disabled) return;
       var msg = $("pp-msg");
       var monto = Number($("pp-monto").value);
-      if (!(monto > 0)) { msg.style.color = "#B0183E"; msg.textContent = "The amount must be greater than zero."; return; }
+      if (!(monto > 0)) {
+        msg.style.color = "#B0183E";
+        msg.textContent = "The amount must be greater than zero.";
+        $("pp-monto").focus();
+        return;
+      }
       var conPlan = $("pp-conplan").checked;
       var motivo = $("pp-motivo").value || "";
 
@@ -244,23 +321,62 @@
         if (!(nCuotas >= 1)) {
           msg.style.color = "#B0183E";
           msg.textContent = "Enter how many payments, at least one.";
+          $("pp-cuotas").focus();
           return;
         }
         fechaPlan = new Date(($("pp-desde").value || "") + "T00:00:00");
         if (isNaN(fechaPlan.getTime())) {
           msg.style.color = "#B0183E";
           msg.textContent = "Pick the date of the first payment.";
+          $("pp-desde").focus();
           return;
         }
       }
 
       /* El cargo va PRIMERO y el plan despues, a proposito: si el plan falla,
-         la deuda igual quedo registrada. Al reves se perderia el dinero. */
-      fetch(API + "/clientes/" + clienteId + "/fiar", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ monto: monto, motivo: motivo })
-      }).then(function (r) { return r.json(); }).then(function (r) {
-        if (r && r.error) throw new Error(r.error);
+         la deuda igual quedo registrada. Al reves se perderia el dinero.
+         Custodia opId write-ahead: cada intento reutiliza el mismo opId al reintentar. */
+      var es = global.OCI18n && global.OCI18n.locale && String(global.OCI18n.locale()).startsWith("es");
+      var firmaFiar = JSON.stringify([String(clienteId), Math.round(monto * 100), String(motivo)]);
+      if (!m._intentoFiar || m._intentoFiar.firma !== firmaFiar) {
+        var opFiar = (global.crypto && typeof global.crypto.randomUUID === "function")
+          ? ("customer-credit:" + global.crypto.randomUUID())
+          : ("customer-credit:" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10));
+        m._intentoFiar = { opId: opFiar, firma: firmaFiar, monto: monto, motivo: motivo };
+      }
+      var intentoActual = m._intentoFiar;
+      btn.disabled = true;
+      btn.textContent = es ? "Guardando..." : "Saving...";
+      var cargoConfirmado = false;
+      var persistirIntento = (typeof _pagoIDB === "function"
+        ? _pagoIDB().then(function (ctx) {
+            if (!ctx || !ctx.store) return null;
+            return ctx.store.get({ clientId: String(clienteId), kind: "credit" }).then(function (prev) {
+              if (prev && prev.firma === firmaFiar && prev.opId) {
+                intentoActual = prev;
+                m._intentoFiar = prev;
+                return ctx;
+              }
+              return ctx.store.putIfAbsent({ clientId: String(clienteId), kind: "credit", value: intentoActual })
+                .then(function () { return ctx; })
+                .catch(function () { return ctx; });
+            });
+          }).catch(function () { return null; })
+        : Promise.resolve(null));
+      persistirIntento.then(function (ctxIdb) {
+        return fetch(API + "/clientes/" + clienteId + "/fiar", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ monto: monto, motivo: motivo, opId: intentoActual.opId })
+        }).then(async function (res) {
+          var r = await res.json();
+          if (!res.ok || (r && r.error)) throw new Error(r && r.error || "Credit response unavailable");
+          cargoConfirmado = true;
+          if (ctxIdb && ctxIdb.store) {
+            try { await ctxIdb.store.delete({ clientId: String(clienteId), kind: "credit" }); } catch (_) {}
+          }
+          m._intentoFiar = null;
+        });
+      }).then(function () {
         if (!conPlan) return null;
         return global.AMG.PlanPagos.crearPlan(clienteId, {
           montoTotal: monto,
@@ -275,17 +391,21 @@
         if (global.pintarSaldoCartera) global.pintarSaldoCartera(clienteId);
         refrescarHoy();
       }).catch(function (e) {
-        /* If we got here after the charge already went through, retrying would
-           record the credit twice. Close the modal and tell the whole truth. */
-        /* v736 (JFC 2026-11-11): ya NO es un alert nativo bloqueante. El MISMO texto va en la
-           linea #pp-msg del propio modal. El modal queda abierto y "Record" bloqueado
-           (planYaRegistrado) para que nadie fie dos veces; "Cancel" lo cierra. */
-        planYaRegistrado = true;
         if (global.pintarSaldoCartera) global.pintarSaldoCartera(clienteId);
         refrescarHoy();
         msg.style.color = "#B0183E";
-        msg.textContent = "The credit was recorded, but the payment plan could not be saved. " +
-          "You can set it up later. (" + ((e && e.message) || "error") + ")";
+        if (cargoConfirmado) {
+          msg.textContent = es
+            ? "El fiado quedó guardado, pero no se pudo guardar el plan de pagos. Puedes crearlo luego. (" + ((e && e.message) || "error") + ")"
+            : "The credit was recorded, but the payment plan could not be saved. You can set it up later. (" + ((e && e.message) || "error") + ")";
+        } else {
+          // Idempotent opId stays locked to this attempt: retrying will never double-charge.
+          btn.disabled = false;
+          btn.textContent = es ? "Reintentar" : "Try again";
+          msg.textContent = es
+            ? "No se pudo confirmar el fiado. Puedes reintentar con seguridad (no se duplicará)."
+            : "Credit could not be confirmed. You can try again safely (it will not double-charge).";
+        }
       });
     });
 
@@ -350,40 +470,75 @@
       // an old reference cannot prove which shop owns it after a join/switch.
       legacyAmbiguo: licencia !== licenciaPropia };
   }
+  var _pagoIDBCache = null;
   async function _pagoIDB() {
-    _pagoAutorizarCobro(); // authorize BEFORE falling back to localStorage
-    if (!global.indexedDB || !global.crypto || !global.crypto.subtle) return null;
-    var activo = _pagoIdentidad();
-    if (!activo) return null; // historical/local-only installs retain their old path
-    var bytes = new TextEncoder().encode("f123-credit-intent-v1:" + activo.identidad);
-    var hash = new Uint8Array(await global.crypto.subtle.digest("SHA-256", bytes));
-    var namespace = Array.from(hash, function (b) { return b.toString(16).padStart(2, "0"); }).join("");
-    var modulo = await import("./pago-intento-idb.mjs");
-    return { tienda: activo.identidad, rol: activo.rol,
-      legacyAmbiguo: activo.legacyAmbiguo,
-      store: modulo.createPaymentIntentStore({indexedDB: global.indexedDB, namespace: namespace}) };
+    _pagoAutorizarCobro(); // authorize BEFORE falling back to localStorage or cache
+    var activo = _pagoIdentidad(), generacion = generacionSesionPlanes;
+    if (!activo) {
+      if (localStorage.getItem("f123_tienda_activa")) throw new Error("Payment intent conflict: active notebook identity unavailable.");
+      return null; // historical/local-only installs retain their old path
+    }
+    if (_pagoIDBCache && _pagoIDBCache.tienda === activo.identidad &&
+        _pagoIDBCache.rol === activo.rol && _pagoIDBCache.generacion === generacion &&
+        _pagoIDBCache.legacyAmbiguo === activo.legacyAmbiguo) {
+      return _pagoIDBCache.promise;
+    }
+    var entrada = { tienda: activo.identidad, rol: activo.rol, generacion: generacion, legacyAmbiguo: activo.legacyAmbiguo, promise: null };
+    entrada.promise = (async function () {
+      if (!global.indexedDB || !global.crypto || !global.crypto.subtle) {
+        if (activo.legacyAmbiguo) throw new Error("Payment intent conflict: durable storage required for a joined notebook.");
+        return { tienda: activo.identidad, rol: activo.rol, generacion: generacion, legacyAmbiguo: false, store: null };
+      }
+      var bytes = new TextEncoder().encode("f123-credit-intent-v1:" + activo.identidad);
+      var hash = new Uint8Array(await global.crypto.subtle.digest("SHA-256", bytes));
+      var namespace = Array.from(hash, function (b) { return b.toString(16).padStart(2, "0"); }).join("");
+      var modulo = await import("./pago-intento-idb.mjs");
+      return { tienda: activo.identidad, rol: activo.rol, generacion: generacion,
+        legacyAmbiguo: activo.legacyAmbiguo,
+        store: modulo.createPaymentIntentStore({indexedDB: global.indexedDB, namespace: namespace}) };
+    })().catch(function (err) {
+      if (_pagoIDBCache === entrada) _pagoIDBCache = null;
+      throw err;
+    });
+    _pagoIDBCache = entrada;
+    return entrada.promise;
   }
   function _pagoMismaSesion(ctx) {
     if (!ctx) return;
     var ahora = _pagoIdentidad();
-    if (!ahora || ahora.identidad !== ctx.tienda || ahora.rol !== ctx.rol)
+    if (!ahora || ahora.identidad !== ctx.tienda || ahora.rol !== ctx.rol || generacionSesionPlanes !== ctx.generacion)
       throw new Error("La sesión de esta tienda cambió; no reintentes el cobro con otra identidad.");
   }
+function canonicalPaymentJSON(dato){
+ return JSON.stringify(dato,(_,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);
+}
   function _pagoSinRecibo(dato) {
     var copia = Object.assign({}, dato);
     delete copia.abonoId;
-    return JSON.stringify(copia);
+    return canonicalPaymentJSON(copia);
   }
   function _pagoCompatibles(a, b) {
     return a && b && a.opId === b.opId && _pagoSinRecibo(a) === _pagoSinRecibo(b) &&
       (!a.abonoId || !b.abonoId || a.abonoId === b.abonoId);
   }
-  async function leerReferenciaDurable(clienteId, tipo) {
+  function _pagoAsignacionIncompatible(pago, asignacion) {
+    if (!pago || !asignacion || asignacion.abonoId || pago.opId !== asignacion.paymentOpId) return false;
+    var p = Math.round(Number(pago.monto) * 100), a = Math.round(Number(asignacion.monto) * 100);
+    return Number.isSafeInteger(p) && p > 0 && Number.isSafeInteger(a) && a > 0 && p !== a;
+  }
+  async function leerReferenciaDurable(clienteId, tipo, observacion) {
     var legacy = tipo === "payment" ? abonoPendiente(clienteId) : leerAsignacion(clienteId);
     var ctx = await _pagoIDB();
     if (!ctx) return legacy;
     _pagoMismaSesion(ctx);
-    var idb = await ctx.store.get({clientId: clienteId, kind: tipo});
+    if (!ctx.store) { if (observacion) observacion.ctx = ctx; return legacy; }
+    var idb;
+    if (observacion) {
+      var foto = await ctx.store.observe({clientId: clienteId, kind: tipo});
+      observacion.ctx = ctx;
+      observacion.generation = foto.generation;
+      idb = foto.value;
+    } else idb = await ctx.store.get({clientId: clienteId, kind: tipo});
     _pagoMismaSesion(ctx);
     if (legacy && ctx.legacyAmbiguo)
       throw new Error("Payment intent conflict: referencia histórica sin licencia verificable.");
@@ -391,10 +546,14 @@
       throw new Error("Payment intent conflict: una referencia anterior necesita revisión antes de cobrar.");
     return idb && idb.abonoId ? idb : (legacy || idb);
   }
-  async function guardarReferenciaPagoDurable(clave, dato, cobroConfirmado, clienteId, tipo) {
+  async function guardarReferenciaPagoDurable(clave, dato, cobroConfirmado, clienteId, tipo, observacion) {
     var ctx;
     try {
+      if (observacion && observacion.ctx) _pagoMismaSesion(observacion.ctx);
       ctx = await _pagoIDB();
+      if (observacion && observacion.ctx) _pagoMismaSesion(observacion.ctx);
+      if (observacion && observacion.ctx && (!ctx || ctx.tienda !== observacion.ctx.tienda || ctx.rol !== observacion.ctx.rol))
+        throw new Error("Payment intent conflict: notebook changed before durable write.");
       if (!ctx) { guardarReferenciaPago(clave, dato, cobroConfirmado); return null; }
       _pagoMismaSesion(ctx);
       var legacy = tipo === "payment" ? abonoPendiente(clienteId) : leerAsignacion(clienteId);
@@ -402,11 +561,17 @@
         throw new Error("Payment intent conflict: legacy reference belongs to an unknown notebook.");
       if (legacy && !_pagoCompatibles(legacy, dato))
         throw new Error("Payment intent conflict: referencia local diferente.");
+      if (!ctx.store) {
+        if (legacy && legacy.abonoId && legacy.abonoId !== dato.abonoId) throw new Error("Payment intent conflict: confirmed receipt cannot be replaced.");
+        guardarReferenciaPago(clave, dato, cobroConfirmado); return ctx;
+      }
       var existente = await ctx.store.get({clientId: clienteId, kind: tipo});
-      if (!existente) await ctx.store.putIfAbsent({clientId: clienteId, kind: tipo, value: dato});
+      _pagoMismaSesion(ctx);
+      if (!existente) await ctx.store.putIfAbsent({clientId: clienteId, kind: tipo, value: dato,
+        expectedGeneration: observacion && observacion.generation});
       else if (existente.opId !== dato.opId || !_pagoCompatibles(existente, dato))
         throw new Error("Payment intent conflict: original opId o recibo no coincide.");
-      else if (JSON.stringify(existente) !== JSON.stringify(dato)) {
+      else if (canonicalPaymentJSON(existente) !== canonicalPaymentJSON(dato)) {
         if (existente.abonoId && !dato.abonoId) {
           // Another tab already confirmed a receipt; never reverse that proof.
           throw new Error("Payment intent conflict: recibo confirmado en otra pestaña.");
@@ -415,7 +580,7 @@
           expectedOpId: dato.opId, value: dato});
       }
       var comprobado = await ctx.store.get({clientId: clienteId, kind: tipo});
-      if (!comprobado || JSON.stringify(comprobado) !== JSON.stringify(dato))
+      if (!comprobado || canonicalPaymentJSON(comprobado) !== canonicalPaymentJSON(dato))
         throw new Error("Payment intent conflict: no durable readback.");
       _pagoMismaSesion(ctx);
       return ctx;
@@ -438,10 +603,11 @@
       if (!ctx) ctx = await _pagoIDB();
       if (ctx) {
         _pagoMismaSesion(ctx);
-        await ctx.store.removeIfOp({kind: tipo, clientId: clienteId, expectedOpId: opId});
+        if (ctx.store) await ctx.store.removeIfOp({kind: tipo, clientId: clienteId, expectedOpId: opId});
       }
     } catch (_) { /* a confirmed receipt is still confirmed; preserve pending IDB */ }
     try {
+      _pagoMismaSesion(ctx);
       var raw = localStorage.getItem(clave);
       if (raw && JSON.parse(raw).opId === opId) localStorage.removeItem(clave);
     } catch (_) { /* legacy cleanup best effort, never revoke receipt */ }
@@ -460,7 +626,12 @@
     var es = global.OCI18n && String(global.OCI18n.locale()).startsWith('es');
     var payload = { monto: Number(Number(monto).toFixed(2)), motivo: String(motivo || '').slice(0,300) };
     if (!Number.isSafeInteger(Math.round(payload.monto * 100)) || !(payload.monto > 0)) throw new Error(es ? 'Ingresa un importe válido de al menos un centavo.' : 'Enter a valid amount of at least one cent.');
-    var key = claveAbono(clienteId), previo = await leerReferenciaDurable(clienteId, "payment");
+    var observacion = {}, alcance = opciones && opciones.contextoPago;
+    _pagoMismaSesion(alcance);
+    var key = claveAbono(clienteId), previo = await leerReferenciaDurable(clienteId, "payment", observacion);
+    _pagoMismaSesion(alcance);
+    if (opciones && opciones.directResume && (!previo || previo.opId !== opciones.directResume))
+      throw new Error(es ? "La referencia anterior cambió; revisa el historial antes de cobrar." : "The previous reference changed; review history before recording another payment.");
     // A different allocation is still awaiting confirmation for this customer.
     // Direct/unassigned payments must not silently overtake that receipt.
     if (!(opciones && opciones.opId) && await leerReferenciaDurable(clienteId, "allocation"))
@@ -474,17 +645,20 @@
     }
     if (!previo) {
       payload.opId = intencionId || ('customer-payment:' + (global.crypto && global.crypto.randomUUID ? global.crypto.randomUUID() : Date.now().toString(36) + '-' + Math.random().toString(36).slice(2)));
+      if (opciones && opciones.metodoPago) payload.metodoPago = String(opciones.metodoPago);
     } else payload = previo;
     // The intent MUST be readable from durable storage before a financial POST.
-    var contextoPago = await guardarReferenciaPagoDurable(key, payload, false, clienteId, "payment");
+    var contextoPago = await guardarReferenciaPagoDurable(key, payload, false, clienteId, "payment", observacion);
     _pagoMismaSesion(contextoPago);
     _pagoAutorizarCobro(); // role may have changed while async IDB intent persisted
     var response = await fetch(API + '/clientes/' + clienteId + '/abonar', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)});
     var result = await response.json();
-    if (!response.ok || result.error) throw new Error(result.error || 'Could not confirm the payment.');
+    if (!response.ok || result.error) { var e = new Error(result.error || 'Could not confirm the payment.'); e.status = response.status; throw e; }
     if (result.opId !== payload.opId || !result.movimientoId) throw new Error(es ? 'El pago no está confirmado. Conserva este importe para revisarlo.' : 'The payment is not confirmed. Keep this amount for review.');
-    if (!(opciones && opciones.conservarIntencion))
+    if (!(opciones && opciones.conservarIntencion)) {
+      _pagoMismaSesion(contextoPago);
       await _pagoLiberarReferencia(key, clienteId, "payment", payload.opId, contextoPago);
+    }
     return result;
   };
   /* A confirmed payment must never be repeated to retry its allocation. */
@@ -508,25 +682,28 @@
     });
     var respuesta = await res.json().catch(function () { return {}; });
     if (!res.ok || respuesta.error || !respuesta.aplicacionId || respuesta.opId !== dato.opId) {
-      throw new Error(respuesta.error || "Payment saved; allocation pending confirmation.");
+      var e = new Error(respuesta.error || "Payment saved; allocation pending confirmation."); e.status = res.status; throw e;
     }
+    _pagoMismaSesion(contextoPago);
     // Only a verified business allocation receipt can retire the intent.
     await _pagoLiberarReferencia(claveAsignacion(clienteId), clienteId, "allocation", dato.opId, contextoPago);
     if (dato.paymentOpId)
       await _pagoLiberarReferencia(claveAbono(clienteId), clienteId, "payment", dato.paymentOpId, contextoPago);
     return respuesta;
   }
-  async function reanudarAsignacion(clienteId, dato) {
+  async function reanudarAsignacion(clienteId, dato, observacion) {
     var contextoPago = await guardarReferenciaPagoDurable(
-      claveAsignacion(clienteId), dato, !!dato.abonoId, clienteId, "allocation");
+      claveAsignacion(clienteId), dato, !!dato.abonoId, clienteId, "allocation", observacion);
+    _pagoMismaSesion(contextoPago);
     if (!dato.abonoId) {
       if (!dato.paymentOpId) throw new Error("Missing original payment reference. Review history; do not pay again.");
-      var r = await global.ocEnviarAbono(clienteId, dato.monto, dato.motivo || "Abono",
-        { opId: dato.paymentOpId, conservarIntencion: true });
+      var r = await global.ocEnviarAbono(clienteId, dato.monto, dato.motivo == null ? "Abono" : dato.motivo,
+        { opId: dato.paymentOpId, conservarIntencion: true, contextoPago: contextoPago });
       if (!r || !r.movimientoId) throw new Error("Payment receipt not confirmed. Retry with the same reference.");
       dato.abonoId = String(r.movimientoId);
-      contextoPago = await guardarReferenciaPagoDurable(
-        claveAsignacion(clienteId), dato, true, clienteId, "allocation");
+      // The asynchronous receipt belongs to the notebook that started this allocation.
+      await guardarReferenciaPagoDurable(
+        claveAsignacion(clienteId), dato, true, clienteId, "allocation", { ctx: contextoPago });
     }
     return confirmarAsignacion(clienteId, dato, contextoPago);
   }
@@ -536,28 +713,68 @@
     var m = document.createElement("div");
     m.className = "pp-modal";
     m.id = "pp-modal-abono";
+    var es = global.OCI18n && String(global.OCI18n.locale()).startsWith('es');
+    var tituloAbono = (es ? "Registrar abono" : "Record a payment") + (nombre ? " — " + esc(nombre) : "");
+    var metodoPagoElegido = "efectivo";
+    var permitirExcesoSinAsignar = false;
+    var clienteTelefono = "";
+    var saldoAntesDeAbonar = null;
     m.innerHTML =
       '<div class="pp-caja">' +
-        '<h3>Record a payment</h3>' +
-        '<p class="pp-resumen" id="pp-ab-ctx">Loading...</p>' +
-        '<div class="pp-fg"><label for="pp-ab-monto">Payment amount</label>' +
+        '<h3>' + tituloAbono + '</h3>' +
+        '<p class="pp-resumen" id="pp-ab-ctx">' + (es ? "Cargando..." : "Loading...") + '</p>' +
+        '<div id="pp-ab-atajos"></div>' +
+        '<div class="pp-fg"><label for="pp-ab-monto">' + (es ? "Monto del abono" : "Payment amount") + '</label>' +
           '<input id="pp-ab-monto" type="number" inputmode="decimal" min="0.01" step="any">' +
-          '<p id="pp-ab-partial-hint" style="font-size:13px;margin:6px 0 0;">You can pay part of the amount owed, e.g. $10 of $35.</p>' +
-          '<button type="button" id="pp-ab-change" class="pp-anular" style="display:none;">Change amount before payment</button></div>' +
+          '<p id="pp-ab-partial-hint" role="status" style="font-size:13px;margin:6px 0 0;">' + (es ? "Puedes abonar una parte, por ejemplo $10 de $35." : "You can pay part of the amount owed, e.g. $10 of $35.") + '</p>' +
+          '<button type="button" id="pp-ab-change" class="pp-anular" style="display:none;">' + (es ? "Cambiar monto antes de cobrar" : "Change amount before payment") + '</button></div>' +
+        '<div class="pp-fg" id="pp-ab-metodo-wrap"><label>' + (es ? "Medio de pago" : "Payment method") + '</label>' +
+          '<div id="pp-ab-metodos" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;">' +
+            '<button type="button" class="pp-mp-chip pp-mp-on" data-mp="efectivo" style="min-height:40px;padding:6px 12px;border:2px solid #19354B;border-radius:18px;background:#19354B;color:#fff;font-size:14px;font-weight:700;cursor:pointer;">' + (es ? "Efectivo" : "Cash") + '</button>' +
+            '<button type="button" class="pp-mp-chip" data-mp="transferencia" style="min-height:40px;padding:6px 12px;border:2px solid #19354B;border-radius:18px;background:#fff;color:#19354B;font-size:14px;font-weight:700;cursor:pointer;">' + (es ? "Transferencia" : "Transfer") + '</button>' +
+            '<button type="button" class="pp-mp-chip" data-mp="tarjeta" style="min-height:40px;padding:6px 12px;border:2px solid #19354B;border-radius:18px;background:#fff;color:#19354B;font-size:14px;font-weight:700;cursor:pointer;">' + (es ? "Tarjeta" : "Card") + '</button>' +
+          '</div></div>' +
+        '<div class="pp-fg"><label for="pp-ab-nota">' + (es ? "Nota (opcional)" : "Note (optional)") + '</label>' +
+          '<input id="pp-ab-nota" type="text" autocomplete="off" maxlength="160" placeholder="' + (es ? "Ej. Transferencia Pichincha" : "e.g. Bank transfer") + '"></div>' +
         /* 2026-10-21 (fiados de Belen, decision JFC): quien cobra toca los consumos que se pagan.
            Sin seleccion, el pago queda «sin asignar» (nunca se reparte solo). */
         '<div class="pp-fg" id="pp-ab-consumos-wrap" style="display:none;"><label id="pp-ab-consumos-lbl"></label>' +
           '<div id="pp-ab-consumos" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;"></div></div>' +
-        '<button type="button" class="pp-btn" id="pp-ab-ok">Record payment</button>' +
-        '<button type="button" class="pp-btn gris" id="pp-ab-cancel">Cancel</button>' +
+        '<div id="pp-ab-exceso-acciones" style="display:none;margin:0 0 10px;gap:8px;flex-wrap:wrap;"></div>' +
+        '<button type="button" class="pp-btn" id="pp-ab-ok">' + (es ? "Registrar abono" : "Record payment") + '</button>' +
+        '<button type="button" class="pp-btn gris" id="pp-ab-cancel">' + (es ? "Cancelar" : "Cancel") + '</button>' +
         '<p class="pp-msg" id="pp-ab-msg"></p>' +
       '</div>';
     document.body.appendChild(m);
     var q = function (id) { return m.querySelector("#" + id); };
-    var es = global.OCI18n && String(global.OCI18n.locale()).startsWith('es');
-    q("pp-ab-partial-hint").textContent = es ? "Puedes abonar una parte, por ejemplo $10 de $35." : "You can pay part of the balance, e.g. $10 of $35.";
+    var sugerenciaAbono = es ? "Puedes abonar una parte, por ejemplo $10 de $35." : "You can pay part of the balance, e.g. $10 of $35.";
+    q("pp-ab-partial-hint").textContent = sugerenciaAbono;
     var montoEditadoPorOperador = false;
-    q("pp-ab-monto").addEventListener("input", function () { montoEditadoPorOperador = true; });
+    Array.prototype.forEach.call(m.querySelectorAll("#pp-ab-metodos button"), function (b) {
+      b.addEventListener("click", function () {
+        metodoPagoElegido = b.getAttribute("data-mp") || "efectivo";
+        Array.prototype.forEach.call(m.querySelectorAll("#pp-ab-metodos button"), function (x) {
+          var on = x === b;
+          x.classList.toggle("pp-mp-on", on);
+          x.style.background = on ? "#19354B" : "#fff";
+          x.style.color = on ? "#fff" : "#19354B";
+        });
+      });
+    });
+    q("pp-ab-monto").addEventListener("input", function (ev) {
+      permitirExcesoSinAsignar = false;
+      var exBox = q("pp-ab-exceso-acciones");
+      if (exBox) { exBox.style.display = "none"; exBox.textContent = ""; }
+      montoEditadoPorOperador = ev.currentTarget.value !== "" || ev.currentTarget.validity.badInput;
+      actualizarResumenAbono(centavosElegidos());
+    });
+    function onEnterAbono(ev) {
+      if (ev.key !== "Enter" || ev.isComposing || ev.repeat) return;
+      ev.preventDefault();
+      if (!q("pp-ab-ok").disabled) q("pp-ab-ok").click();
+    }
+    q("pp-ab-monto").addEventListener("keydown", onEnterAbono);
+    q("pp-ab-nota").addEventListener("keydown", onEnterAbono);
     var anterior = null, pendienteAsignacion = null, referenciaLocalValida = true;
     var consumosCargados = [];
     try { anterior = abonoPendiente(clienteId); } catch (_) { referenciaLocalValida = false; }
@@ -580,11 +797,15 @@
 
     // Async IDB hydration must finish before the user can attempt a payment.
     // A stale/foreign legacy reference and an IDB reference are never merged by guess.
+    // Observe the allocation generation at modal open so a simultaneous second tab
+    // cannot issue a new payment after another tab finishes payment + allocation.
+    var observacionAsignacion = {}, recuperacionOriginal = null;
     q("pp-ab-ok").disabled = true;
-    Promise.all([leerReferenciaDurable(clienteId, "payment"),
-      leerReferenciaDurable(clienteId, "allocation")]).then(function (refs) {
+    var referenciasListas = Promise.all([leerReferenciaDurable(clienteId, "payment"),
+      leerReferenciaDurable(clienteId, "allocation", observacionAsignacion)]).then(function (refs) {
       if (!referenciaLocalValida) throw new Error("La referencia anterior requiere revisión.");
       anterior = refs[0]; pendienteAsignacion = refs[1];
+      if (anterior) montoEditadoPorOperador = true; // Pending amount is not a chip suggestion.
       // An allocation intent alone is safe to replace only if the mandatory
       // PAYMENT write-ahead reference was never persisted. Once a payment
       // intent exists, its old opId must be reconciled, never changed to $10.
@@ -605,11 +826,24 @@
         q("pp-ab-msg").textContent = es ? "Pago anterior por confirmar; se usará su referencia." :
           "An earlier payment will use its original reference.";
       }
+      if (_pagoAsignacionIncompatible(anterior, pendienteAsignacion)) {
+        var ctxRecuperacion = observacionAsignacion.ctx;
+        var recuperable = ctxRecuperacion && ctxRecuperacion.store &&
+          typeof ctxRecuperacion.store.archiveIncompatibleAllocation === "function" &&
+          !localStorage.getItem(claveAbono(clienteId)) && !localStorage.getItem(claveAsignacion(clienteId));
+        q("pp-ab-msg").textContent = es ? "Los importes de las referencias anteriores no coinciden. Conserva el abono original; no registres otro." :
+          "Earlier reference amounts differ. Preserve the original payment; do not record another.";
+        if (!recuperable) return false; // unscoped legacy data needs review
+        q("pp-ab-change").style.display = "";
+        q("pp-ab-change").textContent = es ? "Recuperar referencia original" : "Recover original reference";
+      }
       q("pp-ab-ok").disabled = false;
+      return true;
     }).catch(function (error) {
       q("pp-ab-msg").style.color = "#B0183E";
       q("pp-ab-msg").textContent = (error && error.message) || "Storage reference unavailable.";
       q("pp-ab-ok").disabled = true;
+      return false;
     });
     function cerrar() { try { m.remove(); } catch (_) {} document.removeEventListener("keydown", onKey, true); }
     function onKey(ev) { if (ev.key === "Escape" || ev.key === "Esc") { ev.stopPropagation(); cerrar(); } }
@@ -617,10 +851,46 @@
     m.addEventListener("click", function (ev) { if (ev.target === m) cerrar(); });
     q("pp-ab-cancel").addEventListener("click", cerrar);
     q("pp-ab-change").addEventListener("click", async function () {
-      var btn = q("pp-ab-change");
-      btn.disabled = true;
+      var btn = q("pp-ab-change"), btnPago = q("pp-ab-ok");
+      if (btn.disabled || btnPago.disabled) return;
+      btn.disabled = true; btnPago.disabled = true;
+      var recargaNecesaria = false;
       try {
         _pagoAutorizarCobro();
+        if (_pagoAsignacionIncompatible(anterior, pendienteAsignacion)) {
+          var contexto = observacionAsignacion.ctx;
+          _pagoMismaSesion(contexto);
+          if (!contexto || !contexto.store || localStorage.getItem(claveAbono(clienteId)) ||
+              localStorage.getItem(claveAsignacion(clienteId)))
+            throw new Error("Unscoped reference requires review; no payment changed.");
+          recargaNecesaria = true;
+          // In a single IDB transaction compare BOTH references and archive only
+          // the incompatible, unconfirmed allocation. The payment is untouched.
+          await contexto.store.archiveIncompatibleAllocation({clientId: clienteId,
+            payment: anterior, allocation: pendienteAsignacion});
+          _pagoMismaSesion(contexto);
+          var nuevaObservacion = {};
+          var refs = await Promise.all([leerReferenciaDurable(clienteId, "payment"),
+            leerReferenciaDurable(clienteId, "allocation", nuevaObservacion)]);
+          _pagoMismaSesion(contexto);
+          if (refs[1] || canonicalPaymentJSON(refs[0]) !== canonicalPaymentJSON(anterior))
+            throw new Error("References changed; reopen and review the original payment.");
+          observacionAsignacion = nuevaObservacion;
+          pendienteAsignacion = null;
+          recuperacionOriginal = anterior.opId;
+          elegidos.length = 0;
+          q("pp-ab-consumos").textContent = "";
+          q("pp-ab-consumos-wrap").style.display = "none";
+          q("pp-ab-monto").disabled = false;
+          q("pp-ab-monto").value = Number(anterior.monto).toFixed(2);
+          montoEditadoPorOperador = true;
+          q("pp-ab-ok").textContent = es ? "Reanudar abono original" : "Resume original payment";
+          q("pp-ab-msg").textContent = es ? "Referencia incompatible archivada. Revisa el importe original antes de reanudar. No se registró otro pago." :
+            "Incompatible reference archived. Review the original amount before resuming. No new payment recorded.";
+          btn.style.display = "none";
+          recargaNecesaria = false;
+          return;
+        }
         if (!pendienteAsignacion || pendienteAsignacion.abonoId ||
             await leerReferenciaDurable(clienteId, "payment"))
           throw new Error(es ? "El cobro anterior necesita revisión antes de cambiar su importe." :
@@ -629,6 +899,8 @@
         if (await leerReferenciaDurable(clienteId, "allocation"))
           throw new Error(es ? "No se pudo confirmar la cancelación de la intención anterior." :
             "Could not confirm removal of the unsent allocation intent.");
+        observacionAsignacion = {};
+        await leerReferenciaDurable(clienteId, "allocation", observacionAsignacion);
         pendienteAsignacion = null;
         q("pp-ab-monto").disabled = false;
         q("pp-ab-monto").value = "";
@@ -642,20 +914,45 @@
       } catch (e) {
         q("pp-ab-msg").style.color = "#B0183E";
         q("pp-ab-msg").textContent = (e && e.message) || "Payment reference needs review.";
-      } finally { btn.disabled = false; }
+      } finally { btn.disabled = false; btnPago.disabled = recargaNecesaria; }
     });
 
     // Orden en que quien cobra toco los consumos: ese orden (elegido, no automatico) decide
     // cual queda parcial si el pago no alcanza para todos.
     var elegidos = [];
+    var pendientePorClave = new Map();
+    function centavosElegidos() {
+      var total = 0;
+      for (var i = 0; i < elegidos.length; i++) {
+        total += pendientePorClave.get(elegidos[i]) || 0;
+      }
+      return total;
+    }
+    function actualizarResumenAbono(total) {
+      var hint = q("pp-ab-partial-hint"), valor = q("pp-ab-monto").value;
+      var excede = elegidos.length && Math.round(Number(valor) * 100) > total;
+      hint.style.color = excede ? "#B0183E" : "";
+      if (!elegidos.length || pendienteAsignacion) { hint.textContent = sugerenciaAbono; return; }
+      var seleccionado = fmt(total / 100) + (es ? " seleccionado" : " selected");
+      hint.textContent = valor === "" ? seleccionado :
+        seleccionado + " · " + fmt(Number(valor)) + (es ? " a pagar" : " to pay") +
+        (excede ? (es ? ". El abono supera lo seleccionado." : ". Payment exceeds the selection.") : "");
+    }
     function pintarConsumos(lista) {
-      if (pendienteAsignacion) return; // Se reintenta solo la intencion ya confirmada.
+      if (pendienteAsignacion || recuperacionOriginal) return; // Recover the original intent without a new allocation.
       lista = Array.isArray(lista) ? lista : [];
+      pendientePorClave.clear();
+      for (var pi = 0; pi < lista.length; pi++) {
+        pendientePorClave.set(String(lista[pi].cargoKey), Math.round(Number(lista[pi].pendiente) * 100) || 0);
+      }
       if (!lista.length) return;
       q("pp-ab-consumos-wrap").style.display = "";
       q("pp-ab-consumos-lbl").textContent = es ? "¿Qué consumos paga? Toca los que se pagan." : "Which purchases does this pay? Tap the ones being paid.";
       var box = q("pp-ab-consumos");
-      box.innerHTML = lista.map(function (c) {
+      // Presentation only. partesElegidas still allocates in the order the operator taps.
+      box.innerHTML = lista.slice().sort(function (a, b) {
+        return Number(b.estado === "parcial") - Number(a.estado === "parcial");
+      }).map(function (c) {
         var fecha = c.fecha ? new Date(c.fecha).toLocaleDateString(es ? "es" : "en") : "";
         var falta = c.estado === "parcial" ? (es ? " · falta " : " · owes ") + fmt(c.pendiente) : "";
         return '<button type="button" class="pp-chip" data-k="' + esc(c.cargoKey) + '" data-p="' + Number(c.pendiente) +
@@ -667,30 +964,40 @@
           var k = b.getAttribute("data-k"), i = elegidos.indexOf(k);
           if (i === -1) { elegidos.push(k); b.classList.add("pp-chip-on"); }
           else { elegidos.splice(i, 1); b.classList.remove("pp-chip-on"); }
-          var total = elegidos.reduce(function (s, kk) {
-            var el = Array.prototype.find.call(box.querySelectorAll(".pp-chip"), function (node) { return node.getAttribute("data-k") === kk; });
-            return s + Math.round(Number(el && el.getAttribute("data-p")) * 100);
-          }, 0);
+          var total = centavosElegidos();
           // A chosen purchase sets a SUGGESTION, never replaces the amount the cashier typed.
           if (elegidos.length && !montoEditadoPorOperador) q("pp-ab-monto").value = (total / 100).toFixed(2);
+          actualizarResumenAbono(total);
         });
       });
     }
     function partesElegidas(monto) {
-      var box = q("pp-ab-consumos"), resto = Math.round(Number(monto) * 100), partes = [];
-      elegidos.forEach(function (k) {
-        if (resto <= 0) return;
-        var el = Array.prototype.find.call(box.querySelectorAll(".pp-chip"), function (node) { return node.getAttribute("data-k") === k; });
-        var p = Math.min(resto, Math.round(Number(el && el.getAttribute("data-p")) * 100));
+      var resto = Math.round(Number(monto) * 100), partes = [];
+      var porClave = typeof pendientePorClave !== "undefined" ? pendientePorClave : null;
+      if (!porClave) {
+        porClave = new Map();
+        var nodos = q("pp-ab-consumos").querySelectorAll(".pp-consumo");
+        for (var j = 0; j < nodos.length; j++) {
+          var nk = nodos[j].getAttribute("data-k");
+          if (nk) porClave.set(nk, Math.round(Number(nodos[j].getAttribute("data-p")) * 100) || 0);
+        }
+      }
+      for (var i = 0; i < elegidos.length; i++) {
+        if (resto <= 0) break;
+        var k = elegidos[i];
+        var p = Math.min(resto, porClave.get(k) || 0);
         if (p > 0) { partes.push({ cargoKey: k, monto: p / 100 }); resto -= p; }
-      });
+      }
       return partes;
     }
 
     /* Contexto ANTES de escribir el monto: cuanto debe y, si hay plan, cuanto
        falta para ponerse al dia. Sugerir ese numero ahorra la cuenta mental. */
     fetch(API + "/clientes/" + clienteId + "/cartera")
-      .then(function (r) { return r.json(); })
+      .then(function (r) {
+        if (!r.ok) throw new Error("Balance unavailable");
+        return r.json();
+      })
       .then(function (info) {
         consumosCargados = info && info.consumosPendientes || [];
         pintarConsumos(consumosCargados);
@@ -700,39 +1007,103 @@
             ? "Algunos consumos pertenecen a otro cliente según las ventas. No pueden asignarse aquí; revisa el historial sin borrar nada."
             : "Some purchases are linked to another customer. They cannot be paid here; review the history without deleting anything.";
         }
+        if (info && info.saldoProvisional) {
+          q("pp-ab-msg").style.color = "#B0183E";
+          q("pp-ab-msg").textContent = es ? "Saldo pendiente de verificación. Revisa el historial antes de asignar el pago." : "Balance pending verification. Review the history before allocating payment.";
+          q("pp-ab-ctx").textContent = "";
+          return;
+        }
         var debe = info && info.saldo < 0 ? -info.saldo : 0;
-        return global.AMG.PlanPagos.estadoDelPlan(clienteId).then(function (e) {
-          var t = debe > 0 ? "Owes " + fmt(debe) + "." : "No outstanding balance.";
-          if (e.hayPlan && e.diferencia < 0) {
+        saldoAntesDeAbonar = debe;
+        if (info && info.telefono) clienteTelefono = String(info.telefono);
+        var estadoSeguro = Promise.resolve().then(function () {
+          return global.AMG && global.AMG.PlanPagos && global.AMG.PlanPagos.estadoDelPlan
+            ? global.AMG.PlanPagos.estadoDelPlan(clienteId)
+            : { hayPlan: false, estado: "sin_plan" };
+        }).catch(function () { return { hayPlan: false, estado: "sin_plan" }; });
+        return Promise.all([estadoSeguro, referenciasListas]).then(function (resultados) {
+          var e = resultados[0] || { hayPlan: false, estado: "sin_plan" };
+          var t = debe > 0
+            ? (es ? "Debe " + fmt(debe) + "." : "Owes " + fmt(debe) + ".")
+            : (es ? "Sin deuda pendiente." : "No outstanding balance.");
+          if (e.hayPlan && e.estado === "en_revision") {
+            var porFecha = !!(e.fechaAmbigua || e.razonProvisional === "fecha_ambigua");
+            t += porFecha
+              ? (es ? " Revisa las fechas del historial antes de marcar el plan al día." : " Check payment dates in history before marking the plan current.")
+              : (es ? " Verifica el saldo en el historial antes de marcar el plan al día." : " Verify balance in history before marking the plan current.");
+          } else if (e.hayPlan && e.diferencia < 0) {
             var falta = -e.diferencia;
-            t += " " + fmt(falta) + " would bring them current.";
+            t += es ? (" Con " + fmt(falta) + " se pone al día.") : (" " + fmt(falta) + " would bring them current.");
             if (!anterior && !pendienteAsignacion && !elegidos.length && !q("pp-ab-monto").value) q("pp-ab-monto").value = falta.toFixed(2);
           } else if (e.hayPlan) {
-            t += " They are " + (e.diferencia > 0 ? "ahead of" : "on track with") + " their plan.";
+            t += es ? (e.diferencia > 0 ? " Está adelantado en su plan." : " Está al día con su plan.")
+                    : (" They are " + (e.diferencia > 0 ? "ahead of" : "on track with") + " their plan.");
           }
           q("pp-ab-ctx").textContent = t;
+          if (!resultados[1] || anterior || pendienteAsignacion || (info && info.consumosEnRevision) ||
+              !Number.isFinite(debe) || debe <= 0) return;
+          var sugeridos = [[es ? "Pagar todo" : "Pay full", debe]];
+          var cuota = Number(e.montoCuota);
+          if (e.hayPlan && cuota > 0 && cuota < debe)
+            sugeridos.push([es ? "1 cuota" : "1 installment", cuota]);
+          sugeridos.forEach(function (atajo) {
+            var boton = document.createElement("button");
+            boton.type = "button";
+            boton.textContent = atajo[0] + " (" + fmt(atajo[1]) + ")";
+            boton.addEventListener("click", function () {
+              var entrada = q("pp-ab-monto");
+              if (anterior || pendienteAsignacion || entrada.disabled || q("pp-ab-ok").disabled) return;
+              entrada.value = atajo[1].toFixed(2);
+              entrada.dispatchEvent(new Event("input", { bubbles: true }));
+            });
+            q("pp-ab-atajos").appendChild(boton);
+          });
         });
-      }).catch(function () { q("pp-ab-ctx").textContent = ""; });
+      }).catch(function () {
+        var ctxBox = q("pp-ab-ctx");
+        ctxBox.textContent = (es ? "No se pudo leer el saldo. " : "Could not load balance. ");
+        var rBtn = document.createElement("button");
+        rBtn.type = "button";
+        rBtn.className = "pp-anular";
+        rBtn.style.marginTop = "6px";
+        rBtn.textContent = es ? "Reintentar lectura" : "Retry read";
+        rBtn.addEventListener("click", function () { cerrar(); modalAbonar(clienteId, nombre); });
+        ctxBox.appendChild(rBtn);
+      });
 
     q("pp-ab-ok").addEventListener("click", function (ev) {
       var btn = ev.currentTarget;
       if (btn.disabled) return;
+      var textoBtnOriginal = btn.textContent;
       btn.disabled = true;
+      btn.textContent = es ? "Guardando..." : "Saving...";
       var bloqueoAlmacenamiento = false;
       var msg = q("pp-ab-msg"), monto = Number(q("pp-ab-monto").value);
       var errorAsignacion = function (e) {
         msg.style.color = "#B0183E";
-        msg.textContent = es
-          ? "Pago conservado; asignación pendiente: " + ((e && e.message) || "reintenta la asignación")
-          : "Payment preserved; allocation pending: " + ((e && e.message) || "retry allocation");
+        var confirmado = !!(pendienteAsignacion && pendienteAsignacion.abonoId) || !!(e && e.cobroConfirmado);
+        var conflicto = !!(e && e.status === 409);
+        var sinReferencia = !!(e && e.codigo === "F123_REFERENCIA_PAGO_NO_GUARDADA");
+        if (conflicto) msg.textContent = confirmado
+          ? (es ? "Pago confirmado; asignación en conflicto. Revisa el historial antes de continuar." : "Payment confirmed; allocation conflict. Review history before continuing.")
+          : (es ? "Conflicto de pago; recibo sin confirmar. Revisa la referencia original." : "Payment conflict; receipt unconfirmed. Review the original reference.");
+        else if (confirmado) msg.textContent = es
+          ? "Pago confirmado; asignación pendiente. No cobres de nuevo." : "Payment confirmed; allocation pending. Do not charge again.";
+        else if (sinReferencia) msg.textContent = es
+          ? "Referencia no guardada; verifica el estado del pago antes de reanudar." : "Reference not saved; verify payment status before resuming.";
+        else msg.textContent = es
+          ? "Pago sin confirmar. Reanuda con la misma referencia." : "Payment unconfirmed. Resume with the same reference.";
       };
       function finalizar() {
+        var montoFinal = monto;
+        var saldoRest = saldoAntesDeAbonar != null ? Math.max(0, +(saldoAntesDeAbonar - montoFinal).toFixed(2)) : null;
         cerrar();
+        mostrarReciboAbono({ monto: montoFinal, saldoRestante: saldoRest, telefono: clienteTelefono, nombre: nombre });
         if (global.pintarSaldoCartera) global.pintarSaldoCartera(clienteId);
         refrescarHoy();
       }
       if (pendienteAsignacion) {
-        reanudarAsignacion(clienteId, pendienteAsignacion).then(finalizar).catch(function (e) {
+        reanudarAsignacion(clienteId, pendienteAsignacion, observacionAsignacion).then(finalizar).catch(function (e) {
           if (e && e.codigo === "F123_REFERENCIA_PAGO_NO_GUARDADA") bloqueoAlmacenamiento = true;
           errorAsignacion(e);
         }).finally(function () { btn.disabled = bloqueoAlmacenamiento; });
@@ -745,13 +1116,56 @@
         return;
       }
       var partes = partesElegidas(monto);
+      if (recuperacionOriginal && partes.length) { btn.disabled = false; return; }
       var asignadoCentavos = partes.reduce(function (s, p) { return s + Math.round(p.monto * 100); }, 0);
-      if (elegidos.length && asignadoCentavos !== centavos) {
-        btn.disabled = false; msg.style.color = "#B0183E";
-        msg.textContent = es ? "El abono supera los consumos elegidos. Corrige el importe." : "Payment exceeds the selected purchases. Adjust the amount.";
+      if (elegidos.length && asignadoCentavos !== centavos && !permitirExcesoSinAsignar) {
+        btn.disabled = false;
+        btn.textContent = textoBtnOriginal;
+        msg.style.color = "#B0183E";
+        var sobraCents = centavos - asignadoCentavos;
+        msg.textContent = es
+          ? "El abono supera los consumos elegidos (" + fmt(asignadoCentavos / 100) + "). Elige qué hacer:"
+          : "Payment exceeds selected purchases (" + fmt(asignadoCentavos / 100) + "). Choose how to proceed:";
+        var exBox = q("pp-ab-exceso-acciones");
+        if (exBox && sobraCents > 0 && asignadoCentavos > 0) {
+          exBox.textContent = "";
+          exBox.style.display = "flex";
+          var bAjustar = document.createElement("button");
+          bAjustar.type = "button";
+          bAjustar.className = "pp-anular";
+          bAjustar.textContent = es ? ("Ajustar abono a " + fmt(asignadoCentavos / 100)) : ("Adjust payment to " + fmt(asignadoCentavos / 100));
+          bAjustar.addEventListener("click", function () {
+            q("pp-ab-monto").value = (asignadoCentavos / 100).toFixed(2);
+            exBox.style.display = "none";
+            msg.textContent = "";
+            actualizarResumenAbono(centavosElegidos());
+          });
+          var bDejar = document.createElement("button");
+          bDejar.type = "button";
+          bDejar.className = "pp-anular";
+          bDejar.textContent = es
+            ? ("Aplicar " + fmt(asignadoCentavos / 100) + " y dejar " + fmt(sobraCents / 100) + " sin asignar")
+            : ("Apply " + fmt(asignadoCentavos / 100) + " and leave " + fmt(sobraCents / 100) + " unassigned");
+          bDejar.addEventListener("click", function () {
+            permitirExcesoSinAsignar = true;
+            exBox.style.display = "none";
+            msg.textContent = "";
+            q("pp-ab-ok").click();
+          });
+          exBox.appendChild(bAjustar);
+          exBox.appendChild(bDejar);
+        }
         return;
       }
-      var motivo = anterior ? anterior.motivo : "Abono";
+      // A pending payment reference cannot be changed by editing the amount.
+      // Validate before persisting an allocation against its immutable opId.
+      if (anterior && Math.round(Number(anterior.monto) * 100) !== centavos) {
+        btn.disabled = false; msg.style.color = "#B0183E";
+        msg.textContent = es ? "Hay un abono anterior por confirmar. Usa su importe original antes de registrar otro." : "An earlier payment needs confirmation. Use its original amount before recording another.";
+        return;
+      }
+      var notaUsuario = (q("pp-ab-nota") && q("pp-ab-nota").value || "").trim();
+      var motivo = anterior ? anterior.motivo : (notaUsuario || "Abono");
       var tarea;
       if (partes.length) {
         // Persist the entire intention BEFORE touching money. After a reload,
@@ -763,15 +1177,15 @@
           abonoId: null, partes: partes, monto: monto, motivo: motivo
         };
         tarea = guardarReferenciaPagoDurable(
-          claveAsignacion(clienteId), pendienteAsignacion, false, clienteId, "allocation")
-          .then(function () { return reanudarAsignacion(clienteId, pendienteAsignacion); })
+          claveAsignacion(clienteId), pendienteAsignacion, false, clienteId, "allocation", observacionAsignacion)
+          .then(function (ctx) { return reanudarAsignacion(clienteId, pendienteAsignacion, { ctx: ctx }); })
           .catch(function (errorGuardar) {
             // Keep the exact pending reference if storage succeeded and the
             // network failed. Never create a new opId on an uncertain payment.
             throw errorGuardar;
           });
       } else {
-        tarea = global.ocEnviarAbono(clienteId, monto, motivo); // Legitimate unassigned payment.
+        tarea = global.ocEnviarAbono(clienteId, monto, motivo, { contextoPago: observacionAsignacion.ctx, directResume: (anterior && anterior.opId) || recuperacionOriginal, metodoPago: metodoPagoElegido });
       }
       Promise.resolve(tarea).then(finalizar).catch(function (e) {
         if (e && e.codigo === "F123_REFERENCIA_PAGO_NO_GUARDADA") bloqueoAlmacenamiento = true;
@@ -781,9 +1195,9 @@
           errorAsignacion(e);
         } else {
           msg.style.color = "#B0183E";
-          msg.textContent = (e && e.message) || "Could not confirm the payment.";
+          msg.textContent = (e && e.message) || (es ? "No se pudo confirmar el abono." : "Could not confirm the payment.");
         }
-      }).finally(function () { btn.disabled = bloqueoAlmacenamiento; });
+      }).finally(function () { btn.disabled = bloqueoAlmacenamiento; if (!pendienteAsignacion && !bloqueoAlmacenamiento) btn.textContent = textoBtnOriginal; });
     });
 
     q("pp-ab-monto").focus();
@@ -840,28 +1254,98 @@
   // B3 · la alerta en Hoy, y el filtro en Clientes
   // ---------------------------------------------------------------------------
   function clientesConEstado() {
-    if (!global.AMG || !global.AMG.PlanPagos) return Promise.resolve([]);
-    return fetch(API + "/clientes").then(function (r) { return r.json(); }).then(function (d) {
+    if (!global.AMG || !global.AMG.PlanPagos) return Promise.resolve(null);
+    return fetch(API + "/clientes").then(function (r) {
+      if (!r.ok) throw new Error("Customer list unavailable");
+      return r.json();
+    }).then(function (d) {
       var lista = ((d && d.clientes) || d || []).filter(function (c) { return c && !c.borrado && !c.despedido; });
-      return Promise.all(lista.map(function (c) {
-        return global.AMG.PlanPagos.estadoDelPlan(c.id).then(function (e) {
-          return { id: c.id, nombre: c.nombre, estado: e };
-        });
-      }));
-    }).catch(function () { return []; });
+      var planes = global.AMG.PlanPagos;
+      var estados = typeof planes.estadosDePlanes === "function"
+        ? planes.estadosDePlanes(lista.map(function (c) { return c.id; }))
+        : Promise.all(lista.map(function (c) { return planes.estadoDelPlan(c.id); }));
+      return estados.then(function (resultados) {
+        return lista.map(function (c, i) { return { id: c.id, nombre: c.nombre, estado: resultados[i] }; });
+      });
+    }).catch(function () { return null; });
   }
 
+  var revisionResumenHoy = 0, generacionSesionPlanes = 0;
+
+  function identidadPlanes() {
+    try {
+      var auth = global.OCAuth, tienda = global.OCTienda, persona = global.OCCurrentUser;
+      return JSON.stringify([generacionSesionPlanes, global.OC_AUTH_SESSION_EPOCH || 0,
+        auth && auth.rolActual(), tienda && tienda.licenciaActual && tienda.licenciaActual(), tienda && tienda.cuadernoId && tienda.cuadernoId(), persona && persona.id]);
+    } catch (_) { return null; }
+  }
+
+  function limpiarResumenHoy() {
+    var caja = document.getElementById("pp-hoy");
+    if (caja) { caja.classList.remove("hay"); caja.innerHTML = ""; }
+  }
+
+  var resumenEnCurso = null;
+  var _debounceHoyTimer = null;
+  var _debounceHoyPendiente = null;
+  function _ejecutarRefrescarHoyAhora(identidad) {
+    if (identidad === null || !esDueno()) { revisionResumenHoy++; limpiarResumenHoy(); return Promise.resolve(); }
+    if (resumenEnCurso && resumenEnCurso.identidad === identidad) {
+      resumenEnCurso.trailing = true;
+      revisionResumenHoy++;
+      return resumenEnCurso.promise;
+    }
+    var trabajo = { identidad: identidad, trailing: false };
+    resumenEnCurso = trabajo;
+    trabajo.promise = Promise.resolve().then(function repetir() {
+      if (resumenEnCurso !== trabajo || identidad !== identidadPlanes() || !esDueno()) return;
+      trabajo.trailing = false;
+      return Promise.resolve(ejecutarResumenHoy()).then(function () {
+        if (trabajo.trailing) return repetir();
+      });
+    }).finally(function () {
+      if (resumenEnCurso === trabajo) resumenEnCurso = null;
+    });
+    return trabajo.promise;
+  }
   function refrescarHoy() {
+    var identidad = identidadPlanes();
+    if (identidad === null || !esDueno()) {
+      if (_debounceHoyTimer) { clearTimeout(_debounceHoyTimer); _debounceHoyTimer = null; }
+      if (_debounceHoyPendiente) { var r = _debounceHoyPendiente.resolve; _debounceHoyPendiente = null; r(); }
+      revisionResumenHoy++;
+      limpiarResumenHoy();
+      return Promise.resolve();
+    }
+    if (_debounceHoyTimer) { clearTimeout(_debounceHoyTimer); _debounceHoyTimer = null; }
+    if (!_debounceHoyPendiente || _debounceHoyPendiente.identidad !== identidad) {
+      var resFn;
+      var p = new Promise(function (resolve) { resFn = resolve; });
+      _debounceHoyPendiente = { identidad: identidad, promise: p, resolve: resFn };
+    }
+    var actual = _debounceHoyPendiente;
+    _debounceHoyTimer = setTimeout(function () {
+      _debounceHoyTimer = null;
+      if (_debounceHoyPendiente === actual) _debounceHoyPendiente = null;
+      _ejecutarRefrescarHoyAhora(identidadPlanes()).then(actual.resolve, actual.resolve);
+    }, 150);
+    return actual.promise;
+  }
+
+  function ejecutarResumenHoy() {
     var caja = document.getElementById("pp-hoy");
     if (!caja) return;
-    if (!esDueno()) { caja.classList.remove("hay"); return; }
-    clientesConEstado().then(function (todos) {
-      var atrasados = todos.filter(function (x) {
+    var revision = ++revisionResumenHoy, identidad = identidadPlanes();
+    function sesionVigente() { return identidad !== null && esDueno() && identidad === identidadPlanes(); }
+    if (!sesionVigente()) { limpiarResumenHoy(); return; }
+    return clientesConEstado().then(function (todos) {
+      if (revision !== revisionResumenHoy || !sesionVigente() || document.getElementById("pp-hoy") !== caja) return;
+      var atrasados = (todos || []).filter(function (x) {
         if (!x.estado.hayPlan || x.estado.estado !== "atrasado") return false;
         // La casilla de avisarme manda tambien aca.
         try { return global.AMG.Cartera ? global.AMG.Cartera.alertaActiva(x.id) : true; } catch (_) { return true; }
       });
-      if (!atrasados.length) { caja.classList.remove("hay"); caja.innerHTML = ""; return; }
+      if (!atrasados.length) { limpiarResumenHoy(); return; }
       var total = atrasados.reduce(function (a, x) { return a + Math.abs(x.estado.diferencia); }, 0);
       var n = atrasados.length;
       caja.innerHTML =
@@ -871,36 +1355,49 @@
         '<button type="button" id="pp-ver">See who they are</button>';
       caja.classList.add("hay");
       caja.querySelector("#pp-ver").addEventListener("click", function () {
+        if (!sesionVigente()) return;
         var b = document.querySelector('nav button[data-vista="clientes"]');
         if (b) b.click();
-        setTimeout(function () { aplicarFiltro("atrasados"); }, 400);
+        setTimeout(function () { if (sesionVigente()) aplicarFiltro("atrasados"); }, 400);
       });
     });
   }
 
-  var filtroActual = "todos";
+  var solicitudFiltro = 0;
   function aplicarFiltro(cual) {
-    filtroActual = cual;
+    var solicitud = ++solicitudFiltro, identidad = identidadPlanes();
     var barra = document.getElementById("pp-filtro");
     if (barra) {
       barra.querySelectorAll("button").forEach(function (b) {
         b.classList.toggle("on", b.dataset.f === cual);
       });
     }
-    clientesConEstado().then(function (todos) {
-      var mapa = {};
-      todos.forEach(function (x) { mapa[x.id] = x.estado; });
-      document.querySelectorAll('[id^="cartera-"]').forEach(function (el) {
+    var estado = document.getElementById("pp-filtro-vacio");
+    if (estado) estado.hidden = true;
+    return (cual === "todos" ? Promise.resolve([]) : clientesConEstado()).then(function (todos) {
+      if (solicitud !== solicitudFiltro || !esDueno() || identidad === null || identidad !== identidadPlanes()) return;
+      var mapa = Object.create(null);
+      (todos || []).forEach(function (x) { mapa[x.id] = x.estado; });
+      var visibles = 0;
+      var tarjetas = document.querySelectorAll('#vista-clientes .cliente-card [id^="cartera-"]');
+      tarjetas.forEach(function (el) {
         var id = el.id.replace("cartera-", "");
         var e = mapa[id] || { hayPlan: false };
-        var mostrar = cual === "todos" ||
+        var mostrar = cual === "todos" || !todos ||
           (cual === "conplan" && e.hayPlan) ||
           (cual === "atrasados" && e.hayPlan && e.estado === "atrasado");
         // Se oculta la TARJETA entera, no solo el chip: filtrar a medias es peor
         // que no filtrar, porque deja al dueno contando tarjetas vacias.
-        var card = el.closest(".cliente-card") || el.parentElement;
-        if (card) card.style.display = mostrar ? "" : "none";
+        el.closest(".cliente-card").style.display = mostrar ? "" : "none";
+        if (mostrar) visibles += 1;
       });
+      if (!estado || cual === "todos" || (todos && (visibles || (!tarjetas.length && todos.length)))) return;
+      var es = global.OCI18n && String(global.OCI18n.locale()).startsWith("es");
+      estado.querySelector("[role=status]").textContent = !todos
+        ? (es ? "No se pudo aplicar el filtro." : "Could not apply the filter.")
+        : (es ? "Ningún cliente coincide con este filtro." : "No customers match this filter.");
+      estado.querySelector("button").textContent = es ? "Ver todos" : "Show all";
+      estado.hidden = false;
     });
   }
 
@@ -922,6 +1419,14 @@
       var ancla = cli.querySelector("details");
       if (ancla && ancla.nextSibling) cli.insertBefore(f, ancla.nextSibling);
       else cli.appendChild(f);
+      var estado = document.createElement("p");
+      estado.id = "pp-filtro-vacio";
+      estado.hidden = true;
+      estado.innerHTML = '<span role="status"></span> <button type="button" id="pp-filtro-reset">Show all</button>';
+      f.after(estado);
+      estado.querySelector("button").addEventListener("click", function () {
+        aplicarFiltro("todos").then(function () { f.querySelector('[data-f="todos"]').focus(); });
+      });
       f.querySelectorAll("button").forEach(function (b) {
         b.addEventListener("click", function () { aplicarFiltro(b.dataset.f); });
       });
@@ -929,7 +1434,11 @@
     refrescarHoy();
   }
 
-  global.addEventListener("oc-login", function () { setTimeout(montar, 600); });
+  global.addEventListener("oc-login", function () {
+    generacionSesionPlanes += 1;
+    limpiarResumenHoy();
+    setTimeout(montar, 600);
+  });
   global.addEventListener("oc-sync-merge", function () { try { refrescarHoy(); } catch (_) {} });
   global.addEventListener("oc-catalogo-cambiado", function () { try { refrescarHoy(); } catch (_) {} });
   try {
@@ -940,10 +1449,13 @@
   /* Al cerrar sesion la alerta desaparece: un encargado no debe ver la lista
      global de quien debe, ni siquiera de refilon. */
   global.addEventListener("oc-logout", function () {
-    var c = document.getElementById("pp-hoy");
-    if (c) { c.classList.remove("hay"); c.innerHTML = ""; }
+    solicitudFiltro += 1;
+    var estado = document.getElementById("pp-filtro-vacio");
+    if (estado) estado.hidden = true;
+    generacionSesionPlanes += 1;
+    limpiarResumenHoy();
   });
 
   global.AMG = global.AMG || {};
-  global.AMG.PlanPagosUI = { VERSION: "1.0.0", refrescarHoy: refrescarHoy, aplicarFiltro: aplicarFiltro, montar: montar };
+  global.AMG.PlanPagosUI = { VERSION: "1.0.0", refrescarHoy: refrescarHoy, aplicarFiltro: aplicarFiltro, montar: montar, normalizarTelefonoWA: normalizarTelefonoWA, enlaceWhatsAppRecibo: enlaceWhatsAppRecibo };
 })(typeof window !== "undefined" ? window : this);

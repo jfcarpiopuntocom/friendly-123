@@ -102,6 +102,43 @@ for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]]){
     assert.equal(await unknown.count(),1);
     assert.ok((await unknown.innerText()).includes('—'));
     assert.deepEqual(errors,[]);
+    // L22: actual Worker and table must not certify a conflicting receipt.
+    await run([sales[0],{...sales[0],precioUnit:10,comisionAsociado:3,netoCasa:7},sales[1]]);
+    await page.waitForFunction(()=>window.d3Table?.getDataCount('active')===2);
+    await page.waitForFunction(()=>window.d3Table?.getCalcResults()?.bottom?.recaudado===null);
+    const conflicted=await page.evaluate(()=>window.d3Table.getData());
+    assert.equal(conflicted.find(x=>x.nombre==='Taza').ganancia,null);
+    assert.equal(conflicted.find(x=>x.nombre==='Taza').unidades,null);
+    assert.equal(conflicted.find(x=>x.nombre==='Camiseta').ganancia,10.9);
+    assert.equal((await footer.innerText()).trim(),'—');
+    await run([sales[0],Object.fromEntries(Object.entries(sales[0]).reverse()),sales[1]]);
+    await page.waitForFunction(()=>window.d3Table?.getCalcResults()?.bottom?.ganancia===25.7);
+    assert.equal((await footer.innerText()).trim(),'$25.70');
+    assert.deepEqual(errors,[]);
+    // F27: safe final net survives unsafe intermediate sums in either order.
+    const huge={id:'huge',productoId:'extreme',productoNombre:'Synthetic extreme',cantidad:1,
+      precioUnit:90071992547409.9,costoUnit:0,noCommission:true,
+      fecha:'2026-11-17T12:00:00Z',devuelta:true,fechaDevolucion:'2026-11-17T13:00:00Z'};
+    const tiny={...huge,id:'tiny',precioUnit:.02,devuelta:false,fechaDevolucion:null};
+    for(const ordered of [[huge,tiny],[tiny,huge]]){
+      await run(ordered);
+      await page.waitForFunction(()=>window.d3Table?.getDataCount('active')===1);
+      await page.waitForFunction(()=>window.d3Table?.getCalcResults()?.bottom?.ganancia===.02);
+      assert.equal((await footer.innerText()).trim(),'$0.02');
+      const values=await page.evaluate(()=>window.d3Table.getData());
+      assert.equal(values[0].ganancia,.02);
+      assert.equal(values[0].recaudado,.02);
+    }
+
+    const correctedDay={...tiny,id:'corrected-business-day',productoId:'day',
+      productoNombre:'Synthetic business day',precioUnit:35,costoUnit:10,
+      fecha:'2026-11-17T04:59:00Z',relojDesfaseMs:120000};
+    await run([correctedDay]);
+    await page.waitForFunction(()=>window.d3Table?.getCalcResults()?.bottom?.ganancia===25);
+    assert.equal((await footer.innerText()).trim(),'$25.00');
+    const datedRows=await page.evaluate(()=>window.d3Table.getData());
+    assert.equal(datedRows[0].recaudado,35);
+    assert.deepEqual(errors,[]);
     await page.close();
    }finally{await browser?.close();}
  });

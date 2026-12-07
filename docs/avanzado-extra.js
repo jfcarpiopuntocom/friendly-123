@@ -374,7 +374,8 @@ var _avxEsDefer = !!(document.currentScript && document.currentScript.defer);
     descargaBox.innerHTML = `
       <h3 class="seccion" style="margin-top:0;">Accounting report</h3>
       <p style="font-size:14px;color:var(--ink-soft);margin-top:0;">P&amp;L, balance sheet, and valued inventory in one file, ready for Excel. Not a tax declaration — it's the input your accountant needs.</p>
-      <button id="oc-descargar-csv" class="ir" style="background:var(--azul-medio);color:var(--blanco-calido);border-color:var(--azul-oscuro);">Download accounting report (.csv)</button>
+      <button id="oc-descargar-csv" type="button" class="ir" style="background:var(--azul-medio);color:var(--blanco-calido);border-color:var(--azul-oscuro);">Download accounting report (.csv)</button>
+      <span id="oc-csv-estado" role="status" style="color:#152840"></span>
     `;
     cont.appendChild(descargaBox);
 
@@ -2672,6 +2673,7 @@ var _avxEsDefer = !!(document.currentScript && document.currentScript.defer);
             b.style.background = a ? (angosto ? "#B35A00" : "var(--azul-suave,#dde5ec)") : "none";
             b.style.color = a ? (angosto ? "#fff" : "var(--azul-medio,#2c4a68)") : "var(--ink-soft,#5d5340)";
             b.style.setProperty("-webkit-text-fill-color", a ? (angosto ? "#fff" : "var(--azul-medio,#2c4a68)") : "var(--ink-soft,#5d5340)");
+            if (a) b.setAttribute("aria-current", "location"); else b.removeAttribute("aria-current");
             if (angosto && a) b.style.borderRadius = "20px";
             else if (angosto) b.style.borderRadius = "";
           });
@@ -2682,6 +2684,15 @@ var _avxEsDefer = !!(document.currentScript && document.currentScript.defer);
           if (el) { try { el.scrollIntoView({ behavior: "smooth", block: "start" }); } catch (_) { el.scrollIntoView(true); } activo(id); try { localStorage.setItem("f123_riel_tab", id); } catch (_) {} }
         });
         try { const last = localStorage.getItem("f123_riel_tab"); if (last && document.getElementById(last)) activo(last); else if (secciones[0]) activo(secciones[0].id); } catch (_) { if (secciones[0]) activo(secciones[0].id); }
+        const scrollSpy = ("IntersectionObserver" in window) ? new IntersectionObserver((entries) => {
+          const visible = entries.filter((entry) => entry.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
+          if (visible) { activo(visible.target.id); try { localStorage.setItem("f123_riel_tab", visible.target.id); } catch (_) {} }
+        }, { rootMargin: "-12% 0px -72% 0px", threshold: 0 }) : null;
+        function observarSeccion(id) {
+          const el = document.getElementById(id);
+          if (scrollSpy && el) scrollSpy.observe(el);
+        }
+        secciones.forEach((s) => observarSeccion(s.id));
 
         const obs = new MutationObserver((muts) => {
           muts.forEach((m) => {
@@ -2698,6 +2709,7 @@ var _avxEsDefer = !!(document.currentScript && document.currentScript.defer);
               /* Inyectar icono del mapa ICONS al botón agregado tardíamente (MutationObserver) */
               const _icg2 = iconoDe(t); const ico2 = _icg2 ? `<span aria-hidden="true" style="display:inline-block;width:1.4em;text-align:center;color:var(--azul-medio,#2c4a68);-webkit-text-fill-color:var(--azul-medio,#2c4a68);">${_icg2}</span>` : "";
               b.innerHTML = ico2 + escHtml(t); rNav.appendChild(b);
+              observarSeccion(id);
               // B-11 (2026-08-26): re-aplicar estado activo después de agregar el
               // chip; de lo contrario el chip tardío aparece sin resaltar aunque
               // su sección sea la activa en este momento.
@@ -2969,14 +2981,28 @@ var _avxEsDefer = !!(document.currentScript && document.currentScript.defer);
     } catch (_) {}
     try { window.addEventListener("oc-lang-change", () => { pintarPinsVisibles(); renderEmpleados().catch(() => {}); }); } catch (_) {}
 
-    $("oc-descargar-csv").addEventListener("click", async () => {
+    $("oc-descargar-csv").addEventListener("click", async (event) => {
+      const btn = event.currentTarget;
+      if (btn.disabled || !desbloqueadaSesion) return;
+      const estado = $("oc-csv-estado");
+      const es = window.OCI18n?.getLang?.() === "es";
+      btn.disabled = true;
+      estado.textContent = es ? "Generando…" : "Generating…";
+      try {
+      const leer = async ruta => {
+        const res = await fetch(ruta);
+        if (!res.ok) throw new Error("Report request failed");
+        return res.json();
+      };
       const u = ubic();
       const [pl, bal, val] = await Promise.all([
-        fetch(`${API}/reportes/pl?ubicacionId=${u}`).then((r) => r.json()),
-        fetch(`${API}/reportes/balance?ubicacionId=${u}`).then((r) => r.json()),
-        fetch(`${API}/reportes/valorizado?ubicacionId=${u}`).then((r) => r.json()),
+        leer(`${API}/reportes/pl?ubicacionId=${u}`),
+        leer(`${API}/reportes/balance?ubicacionId=${u}`),
+        leer(`${API}/reportes/valorizado?ubicacionId=${u}`),
       ]);
-      const fila = (a, b) => `"${a}","${b}"`;
+      if (!desbloqueadaSesion || !btn.isConnected) return;
+      const escCsv = (v) => String(v == null ? "" : v).replace(/"/g, '""');
+      const fila = (a, b) => `"${escCsv(a)}","${escCsv(b)}"`;
       const filas = [
         fila("Accounting report — friendly-123", new Date().toLocaleString(window.OCI18n ? window.OCI18n.locale() : "en-US")),
         fila("NOTICE", "Input for your accountant. Not a valid tax declaration."),
@@ -3003,13 +3029,17 @@ var _avxEsDefer = !!(document.currentScript && document.currentScript.defer);
         fila("Product", "Stock,Costo,Venta,Utilidad potencial"),
         ...val.productos.map((p) => fila(p.nombre, `${p.stockActual},${money(p.valorCosto)},${money(p.valorVenta)},${money(p.utilidadPotencial)}`)),
       ];
-      const csv = "" + filas.join("\n"); // BOM para que Excel abra tildes bien
+      const csv = "\uFEFF" + filas.join("\n"); // BOM UTF-8 real para que Excel abra tildes bien
       const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
       a.download = `reporte-contable-friendly-${new Date().toISOString().slice(0, 10)}.csv`;
       a.click();
       URL.revokeObjectURL(a.href);
+      estado.textContent = es ? "Descargado ✓" : "Downloaded ✓";
+      } catch (_) {
+        estado.textContent = es ? "No se pudo descargar. Intenta de nuevo." : "Download failed. Try again.";
+      } finally { btn.disabled = false; }
     });
 
     // El respaldo incluye TANTO los datos del negocio (server/mock, vía
@@ -3558,7 +3588,7 @@ var _avxEsDefer = !!(document.currentScript && document.currentScript.defer);
       <div style="margin-bottom:16px;">
         <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:4px;">
           <strong>${escHtml(f.ubicacion)}</strong>
-          <span style="color:var(--ink-soft);">${fmtVentas(f.ventasBrutas)} sold · ${f.cumplimientoMeta ?? 0}% of target</span>
+          <span style="color:var(--ink-soft);">${fmtVentas(f.ventasBrutas)} sold · ${f.cumplimientoMeta == null ? ((window.OCI18n && window.OCI18n.getLang && window.OCI18n.getLang() === "es") ? "Sin meta" : "No target set") : f.cumplimientoMeta + "% of target"}</span>
         </div>
         <div style="background:var(--sim-azul-bg,#D4ECF5);border-radius:6px;overflow:hidden;height:22px;position:relative;">
           <div style="background:${(f.cumplimientoMeta || 0) >= 100 ? "var(--sim-verde,#00C87A)" : "var(--sim-azul,#5294AC)"};height:100%;width:${anchoMeta}%;transition:width .3s;"></div>
@@ -3602,7 +3632,7 @@ var _avxEsDefer = !!(document.currentScript && document.currentScript.defer);
   function initSeguro() { try { init(); } catch (e) { console.error("Avanzado init falló (aislado):", e); } }
   // v594: ver _avxEsDefer arriba (defer corre en readyState "interactive", antes de DOMContentLoaded).
   if (document.readyState === "loading" || _avxEsDefer) document.addEventListener("DOMContentLoaded", initSeguro);
-  else initSeguro();
+  else Promise.resolve().then(initSeguro);
 
   // ===========================================================================
   // ROL CONTADOR (JFC 2026-07-15): PIN 357 directo en el candado principal.

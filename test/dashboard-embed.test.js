@@ -30,8 +30,12 @@ for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]]) test(`dash
   const frame=dash.frameLocator('#dashboard-editor iframe');await frame.locator('#oc-pad').waitFor({state:'visible'});
   const embedded=dash.frames().find(f=>f.parentFrame());await embedded.waitForTimeout(1800);
   assert.match(embedded.url(),/editar=comisionproducto:/,'route survives while waiting for native PIN');
+  const beforeWrongPin=await frame.locator('#oc-msg').textContent();
   for(const digit of ['9','9','9'])await frame.locator('#oc-pad').getByRole('button',{name:digit,exact:true}).click();
-  await embedded.waitForFunction(()=>document.getElementById('oc-msg').textContent.length>0);
+  await embedded.waitForFunction(previous=>{
+   const pad=document.getElementById('oc-pad'),message=document.getElementById('oc-msg').textContent;
+   return pad.getAttribute('aria-busy')!=='true'&&message.trim()&&message!==previous;
+  },beforeWrongPin);
   assert.equal(await embedded.evaluate(()=>OCAuth.rolActual()),null,'the embed does not bypass PIN authorization');
   for(const digit of ['5','5','5'])await frame.locator('#oc-pad').getByRole('button',{name:digit,exact:true}).click();
   await embedded.waitForFunction(()=>window.OCAuth?.rolActual()==='admin');

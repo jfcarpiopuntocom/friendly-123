@@ -155,7 +155,7 @@ test('C15 HTTP 409 conflict enters hard quarantine (no retry, no silent fallback
   assert.equal(res.fallbackLegacy, false);
 });
 
-test('C15 HTTP 401/403 stops retrying ticket issuer while preserving legacy fallback', async () => {
+test('C15 post-send HTTP 401/403 preserves same-authority custody without automatic retry', async () => {
   const {dispatchTypedCommercialCommand} = await import(clientUrl);
   const cmd = {license: LICENSE, opId: 'c15-sale-403', kind: 'sale.record', productId: 'sku_1', quantity: 1, amountCents: 1500};
   for (const status of [401, 403]) {
@@ -165,9 +165,11 @@ test('C15 HTTP 401/403 stops retrying ticket issuer while preserving legacy fall
       getCredentials: creds, fetch: send, isVisible: () => true
     });
     assert.equal(res.committed, false);
-    assert.equal(res.stage, 'auth-denied');
+    assert.equal(res.stage, 'auth-denied-post-send');
     assert.equal(res.retryable, false);
-    assert.equal(res.fallbackLegacy, true);
+    assert.equal(res.fallbackLegacy, false);
+    assert.equal(res.reconcileRequired, true);
+    assert.equal(res.retryTarget, 'same-do-only');
   }
 });
 

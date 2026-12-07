@@ -126,6 +126,11 @@ function agregarAlCarrito(p) {
 }
 
 function pintarCarrito() {
+  const count = document.getElementById("basketUnitCount");
+  if (count) {
+    const units = _carritoVenta.reduce((total, line) => total + line.cantidad, 0);
+    count.textContent = units ? ` (${units})` : "";
+  }
   const panel = document.getElementById("panelCarrito");
   const lista = document.getElementById("listaCarrito");
   const subtotalEl = document.getElementById("subtotalCarrito");
@@ -276,9 +281,14 @@ document.getElementById("btnSellarVenta") && document.getElementById("btnSellarV
 async function cargarGridVender(){
   const grid = document.getElementById("gridVender");
   if (!grid) return;
+  const revision = grid.__f123Read = (grid.__f123Read || 0) + 1;
+  const contexto = () => JSON.stringify([ubicacionActual, window.OC_AUTH_SESSION_EPOCH || 0, window.OCTienda?.cuadernoId?.(), window.OCAuth?.rolActual?.(), window.OCAuth?.usuarioActual?.()?.id]);
+  const inicio = contexto();
+  const vigente = () => grid.__f123Read === revision && document.getElementById("gridVender") === grid && contexto() === inicio;
+  if (grid.__f123Scope !== inicio) { grid.innerHTML = ""; window._productosVenderCache = []; grid.__f123Scope = inicio; }
   let productos;
-  try { productos = await (await fetch(`${API}/productos?ubicacionId=${ubicacionActual}`)).json(); } catch (_) { return; }
-  if (!Array.isArray(productos)) return;
+  try { const res = await fetch(`${API}/productos?ubicacionId=${ubicacionActual}`); if (res.ok === false) return; productos = await res.json(); } catch (_) { return; }
+  if (!vigente() || !Array.isArray(productos)) return;
   window._productosVenderCache = productos;
   productos.sort((a, b) => (b.estrella - a.estrella) || a.nombre.localeCompare(b.nombre));
   /* Las categorias del pulldown salen de los productos REALES del negocio, no
@@ -318,7 +328,7 @@ async function cargarGridVender(){
          la PANTALLA DE DATOS DE VENTA (captura cliente/pago; obligatoria en tickets).
          El modal hace el refresh (gridVender/cierre) al confirmar. */
       const _pv = (window._productosVenderCache || []).find(x => x.id === b.dataset.venderTile);
-      abrirPanelVentaInfo(b.dataset.venderTile, !!(_pv && _pv.tipoProducto === "ticket"));
+      abrirPanelVentaInfo(b.dataset.venderTile, !!(_pv && _pv.tipoProducto === "ticket"), document.getElementById("ventaCliente")?.value);
     });
   }
   montarBuscadorVender(productos);
@@ -368,18 +378,41 @@ function montarBuscadorVender(productos){
     if (q && idx) {
       try { idsCoinciden = new Set(idx.search(q).map(r => r.id)); } catch (_) { idsCoinciden = null; }
     }
-    const qLower = q.toLowerCase();
+    const qNorm = typeof normalizarTexto === "function" ? normalizarTexto(q) : q.toLowerCase();
+    let visibles = 0;
+    const grid = document.getElementById("gridVender");
     document.querySelectorAll("#gridVender [data-vender-tile]").forEach(btn => {
       const p = productosPorId.get(btn.dataset.venderTile);
       if (!p) return;
+      const hay = (s) => (typeof normalizarTexto === "function" ? normalizarTexto(s || "") : String(s || "").toLowerCase()).includes(qNorm);
       const matchTexto = !q
         ? true
-        : idsCoinciden
-          ? idsCoinciden.has(p.id)
-          : (p.nombre.toLowerCase().includes(qLower) || (p.categoria || "").toLowerCase().includes(qLower));
+        : (idsCoinciden && idsCoinciden.size > 0)
+          ? (idsCoinciden.has(p.id) || hay(p.nombre) || hay(p.sku) || hay(p.barcode))
+          : (hay(p.nombre) || hay(p.categoria) || hay(p.sku) || hay(p.barcode));
       const matchCategoria = !_venderCategoriaActiva || (window.OCCategorias ? window.OCCategorias.normalizar(p.categoria) : p.categoria) === _venderCategoriaActiva;
-      btn.style.display = (matchTexto && matchCategoria) ? "" : "none";
+      const show = matchTexto && matchCategoria;
+      btn.style.setProperty("display", show ? "" : "none", show ? "" : "important");
+      if (show) visibles += 1;
     });
+    if (grid) {
+      let vacio = document.getElementById("venderVacioMsg");
+      if (visibles === 0 && (q || _venderCategoriaActiva)) {
+        if (!vacio) {
+          vacio = document.createElement("p");
+          vacio.id = "venderVacioMsg";
+          vacio.setAttribute("role", "status");
+          vacio.style.cssText = "grid-column:1/-1;margin:8px 0;padding:12px 14px;background:#FFFFFF;border:2px solid var(--linea,#CBD5E1);border-radius:10px;font-size:14px;color:#0F1923;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;";
+          grid.appendChild(vacio);
+        }
+        const es = window.OCI18n && window.OCI18n.locale && window.OCI18n.locale().startsWith("es");
+        vacio.innerHTML = `<span>${es ? "Sin productos para este filtro." : "No products match this filter."}</span><button type="button" id="venderLimpiarFiltros" style="min-height:44px;padding:6px 14px;border-radius:8px;border:2px solid var(--azul-medio,#2c4a68);background:#FFFFFF;color:#0F1923;font-weight:700;cursor:pointer;">${es ? "Limpiar filtros" : "Clear filters"}</button>`;
+        const btnL = document.getElementById("venderLimpiarFiltros");
+        if (btnL) btnL.onclick = () => { input.value = ""; _venderCategoriaActiva = ""; montarBuscadorVender(window._productosVenderCache || []); input.focus(); };
+      } else if (vacio) {
+        vacio.remove();
+      }
+    }
   }
   // A refresh replaces the search index too. The single input listener must
   // call the current filter, rather than retain the first catalog's index.
@@ -398,6 +431,9 @@ function montarBuscadorVender(productos){
   if (!input.dataset.listenerListo) {
     input.dataset.listenerListo = "1";
     input.addEventListener("input", () => input._ocAplicarFiltroVender());
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && input.value) { e.preventDefault(); input.value = ""; input._ocAplicarFiltroVender(); }
+    });
   }
   aplicarFiltro();
 }
@@ -990,48 +1026,75 @@ if (elVentasSold) elVentasSold.addEventListener("toggle", function(){ if (this.o
 // CSV. Todo aditivo — mismo patron que el selector de cliente, sin reordenar
 // nada. El backend ya acepta body.info.{nombreEvento,fechaEvento}.
 // ============================================================================
-let _eventoActivo = null;
-try { const _rawEv = localStorage.getItem("f123_evento_activo"); if (_rawEv) _eventoActivo = JSON.parse(_rawEv); } catch (_) {}
-function infoEventoActivo() {
-  if (_eventoActivo && _eventoActivo.nombre) return { nombreEvento: _eventoActivo.nombre, fechaEvento: _eventoActivo.fecha || "" };
-  return undefined;
+let _eventoActivo = null, _eventoLectura=0;
+try { const raw=localStorage.getItem("f123_evento_activo"); if(raw) _eventoActivo=JSON.parse(raw); } catch(_){}
+function _eventoCuaderno(){return String(window.OCTienda?.cuadernoId?.()||"")}
+function _eventoContexto(){return JSON.stringify([window.OC_AUTH_SESSION_EPOCH||0,window.OCAuth?.rolActual?.(),window.OCAuth?.usuarioActual?.()?.id,_eventoCuaderno()])}
+function _claveEventoFila(r){return window.OCBusinessReadModel.eventKey(r,localStorage.getItem("f123_timezone")||Intl.DateTimeFormat().resolvedOptions().timeZone)}
+function _eventoNuevo(nombre,fecha){
+ const eventoId=crypto.randomUUID?crypto.randomUUID():Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("");
+ return {nombre,fecha,eventoId,clave:"id:"+eventoId,cuaderno:_eventoCuaderno()};
 }
-function _guardarEventoActivo() {
-  try { if (_eventoActivo && _eventoActivo.nombre) localStorage.setItem("f123_evento_activo", JSON.stringify(_eventoActivo)); else localStorage.removeItem("f123_evento_activo"); } catch (_) {}
+function infoEventoActivo(){
+ const e=_eventoActivo;
+ if(!e||!e.nombre||!e.clave||e.cuaderno!==_eventoCuaderno())return undefined;
+ return {nombreEvento:e.nombre,fechaEvento:e.fecha||"",eventoFechaSeleccionada:e.fecha||"",...(e.eventoId?{eventoId:e.eventoId}:{eventoClave:e.clave})};
 }
-function _refrescarEventoUI() {
-  const activo = !!(_eventoActivo && _eventoActivo.nombre);
-  const inv = document.getElementById("btnEventoInvitados");
-  const exp = document.getElementById("btnEventoExport");
-  const hint = document.getElementById("oc-evento-hint");
-  if (inv) inv.style.display = activo ? "" : "none";
-  if (exp) exp.style.display = activo ? "" : "none";
-  if (hint) hint.style.display = activo ? "" : "none";
+function _guardarEventoActivo(){
+ try{if(_eventoActivo&&_eventoActivo.nombre)localStorage.setItem("f123_evento_activo",JSON.stringify(_eventoActivo));else localStorage.removeItem("f123_evento_activo")}catch(_){}
 }
-async function poblarSelectEventos() {
-  const sel = document.getElementById("ventaEvento");
-  if (!sel) return;
-  let rows = [];
-  try { rows = await (await fetch(`${API}/ventas/todas`)).json(); } catch (_) { rows = []; }
-  const mapa = new Map();
-  (rows || []).forEach((r) => { const n = (r.eventoNombre || "").trim(); if (n && !mapa.has(n)) mapa.set(n, r.eventoFecha || ""); });
-  // Un evento recien creado sin ventas aun no aparece en /ventas/todas: se agrega.
-  if (_eventoActivo && _eventoActivo.nombre && !mapa.has(_eventoActivo.nombre)) mapa.set(_eventoActivo.nombre, _eventoActivo.fecha || "");
-  const nombres = Array.from(mapa.keys()).sort((a, b) => a.localeCompare(b));
-  sel.innerHTML = `<option value="">${escHtml(t("sold.noEvent"))}</option>` +
-    nombres.map((n) => { const f = mapa.get(n) || ""; return `<option value="${escHtml(n)}" data-fecha="${escHtml(f)}">${escHtml(n)}${f ? ` · ${escHtml(String(f).slice(0, 10))}` : ""}</option>`; }).join("");
-  sel.value = (_eventoActivo && _eventoActivo.nombre) || "";
-  _refrescarEventoUI();
+function _refrescarEventoUI(){
+ const activo=!!infoEventoActivo();
+ const inv=document.getElementById("btnEventoInvitados"),exp=document.getElementById("btnEventoExport"),hint=document.getElementById("oc-evento-hint");
+ if(inv)inv.style.display=activo?"":"none";
+ if(exp)exp.style.display=activo?"":"none";
+ if(hint)hint.style.display=activo?"":"none";
 }
-async function _ventasDelEventoActivo() {
-  if (!(_eventoActivo && _eventoActivo.nombre)) return [];
-  let rows = [];
-  try { rows = await (await fetch(`${API}/ventas/todas`)).json(); } catch (_) { rows = []; }
-  const n = _eventoActivo.nombre;
-  return (rows || []).filter((r) => (r.eventoNombre || "").trim() === n);
+async function poblarSelectEventos(){
+ const sel=document.getElementById("ventaEvento");if(!sel)return;
+ const lectura=++_eventoLectura,contexto=_eventoContexto(),previo=_eventoActivo;
+ let rows;
+ try{const res=await fetch(`${API}/ventas/todas?proyeccion=destinos`);if(!res.ok)return;rows=await res.json()}catch(_){return}
+ if(!Array.isArray(rows)||lectura!==_eventoLectura||contexto!==_eventoContexto()||previo!==_eventoActivo||document.getElementById("ventaEvento")!==sel)return;
+ const mapa=new Map();
+ for(const r of rows){
+  const nombre=String(r.eventoNombre||"").trim(),clave=_claveEventoFila(r);
+  if(nombre&&clave&&!mapa.has(clave))mapa.set(clave,{nombre,fecha:r.eventoFecha||"",eventoId:r.eventoId||null,clave,cuaderno:_eventoCuaderno()});
+ }
+ if(_eventoActivo){
+  if(_eventoActivo.cuaderno&&_eventoActivo.cuaderno!==_eventoCuaderno())_eventoActivo=null;
+  else if(!_eventoActivo.clave){
+   const matches=[...mapa.values()].filter(e=>e.nombre===_eventoActivo.nombre&&(!_eventoActivo.fecha||e.fecha===_eventoActivo.fecha));
+   if(matches.length===1)_eventoActivo=matches[0];
+   else if(![...mapa.values()].some(e=>e.nombre===_eventoActivo.nombre)){
+    _eventoActivo=_eventoNuevo(_eventoActivo.nombre,_eventoActivo.fecha||"");mapa.set(_eventoActivo.clave,_eventoActivo);
+   }else _eventoActivo=null;
+  }else if(mapa.has(_eventoActivo.clave))_eventoActivo=mapa.get(_eventoActivo.clave);
+  else if(_eventoActivo.eventoId&&_eventoActivo.cuaderno===_eventoCuaderno())mapa.set(_eventoActivo.clave,_eventoActivo);
+  else _eventoActivo=null;
+  _guardarEventoActivo();
+ }
+ const eventos=[...mapa.values()].sort((a,b)=>a.nombre.localeCompare(b.nombre)||String(a.fecha).localeCompare(String(b.fecha))||a.clave.localeCompare(b.clave));
+ const etiquetas=new Map(),label=e=>e.nombre+(e.fecha?" · "+String(e.fecha).slice(0,10):"");
+ eventos.forEach(e=>etiquetas.set(label(e),(etiquetas.get(label(e))||0)+1));
+ sel.innerHTML=`<option value="">${escHtml(t("sold.noEvent"))}</option>`+eventos.map(e=>`<option value="${escHtml(e.clave)}" data-nombre="${escHtml(e.nombre)}" data-fecha="${escHtml(e.fecha)}" data-id="${escHtml(e.eventoId||"")}">${escHtml(label(e)+(etiquetas.get(label(e))>1?" · "+e.clave.slice(-8):""))}</option>`).join("");
+ sel.value=_eventoActivo?_eventoActivo.clave:"";
+ _refrescarEventoUI();
+}
+async function _ventasDelEventoActivo(){
+ const activo=_eventoActivo,contexto=_eventoContexto();
+ if(!infoEventoActivo())return null;
+ try{
+  const res=await fetch(`${API}/ventas/todas`);if(!res.ok)return null;
+  const rows=await res.json();
+  if(!Array.isArray(rows)||activo!==_eventoActivo||contexto!==_eventoContexto())return null;
+  return rows.filter(r=>_claveEventoFila(r)===activo.clave);
+ }catch(_){return null}
 }
 async function mostrarInvitados() {
+  const activo=_eventoActivo,contexto=_eventoContexto(),vigente=()=>activo===_eventoActivo&&contexto===_eventoContexto();
   const rows = await _ventasDelEventoActivo();
+  if(!rows||!vigente())return;
   const g = new Map();
   rows.forEach((r) => {
     const nombre = ((r.clienteNombre || r.pagador || "").trim()) || t("guests.counter");
@@ -1082,7 +1145,7 @@ async function mostrarInvitados() {
     : "";
   const overlay = document.createElement("div");
   overlay.style.cssText = "position:fixed;inset:0;z-index:9996;background:rgba(21,40,64,.82);display:flex;align-items:flex-end;justify-content:center;";
-  const titulo = `${t("guests.titlePrefix")} — ${_eventoActivo.nombre}`;
+  const titulo = `${t("guests.titlePrefix")} — ${activo.nombre}${activo.fecha?" · "+activo.fecha:""}`;
   overlay.innerHTML = `<div style="background:var(--blanco-calido,#fbf5e8);width:100%;max-width:520px;border-radius:16px 16px 0 0;padding:20px 18px 28px;max-height:80vh;overflow:auto;">
     <div style="display:flex;align-items:center;gap:10px;margin-bottom:14px;">
       <strong style="font-family:var(--font-display);font-size:17px;color:var(--ink);flex:1;">${escHtml(titulo)}</strong>
@@ -1096,18 +1159,21 @@ async function mostrarInvitados() {
   // #10 (JFC 2026-09-02): dueño/admin renombra el evento y cambia su fecha.
   const btnEvEdit = overlay.querySelector("#oc-inv-editar");
   if (btnEvEdit) btnEvEdit.addEventListener("click", async () => {
-    const nuevo = await ocPrompt(t("guests.newEventName"), _eventoActivo.nombre || "");
+    if(!vigente()){cerrar();return}
+    const nuevo = await ocPrompt(t("guests.newEventName"), activo.nombre || "");
     if (nuevo == null) return;
     const nombreNuevo = String(nuevo).trim();
     if (!nombreNuevo) { await ocAlert(t("guests.needEventName")); return; }
-    let fechaNueva = _eventoActivo.fecha || "";
+    let fechaNueva = activo.fecha || "";
     try { const f = await ocPrompt(t("guests.newEventDate"), fechaNueva); if (f != null) fechaNueva = String(f).trim(); } catch (_) {}
+    if(!vigente()){cerrar();return}
     try {
-      const res = await fetch(`${API}/eventos`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ nombreAnterior: _eventoActivo.nombre, nombreNuevo, fechaNueva }) });
+      const res = await fetch(`${API}/eventos`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ nombreAnterior: activo.nombre, eventoClave:activo.clave, nombreNuevo, fechaNueva }) });
       const data = await res.json();
+      if(!vigente()){cerrar();return}
       if (!res.ok) { await ocAlert(data.error || "Could not edit the event."); return; }
-      _eventoActivo = { nombre: nombreNuevo, fecha: fechaNueva };
-      try { localStorage.setItem("f123_evento_activo", JSON.stringify(_eventoActivo)); } catch (_) {}
+      _eventoActivo = {...activo,nombre:nombreNuevo,fecha:fechaNueva};
+      _guardarEventoActivo();
       cerrar();
       if (typeof poblarSelectEventos === "function") poblarSelectEventos();
       mostrarInvitados();
@@ -1118,8 +1184,10 @@ async function mostrarInvitados() {
     btn.addEventListener("click", async () => {
       const id = btn.getAttribute("data-id");
       const actual = btn.getAttribute("data-nombre") || "";
+      if(!vigente()){cerrar();return}
       const nuevo = await ocPrompt(t("guests.editBuyer") + ":", actual);
       if (nuevo == null) return;
+      if(!vigente()){cerrar();return}
       try {
         const res = await fetch(`${API}/ventas/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ info: { nombrePagador: String(nuevo).trim() } }) });
         const data = await res.json();
@@ -1137,6 +1205,7 @@ async function mostrarInvitados() {
       if (!(await ocConfirm(tf("guests.cancelConfirm", { amount: fmtMoney(Number(monto)) })))) return;
       let motivo = "";
       try { motivo = (await ocPrompt(t("guests.cancelReason"))) || ""; } catch (_) {}
+      if(!vigente()){cerrar();return}
       try {
         const res = await fetch(`${API}/ventas/${id}/cancelar`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ motivo }) });
         const data = await res.json();
@@ -1149,7 +1218,9 @@ async function mostrarInvitados() {
   });
 }
 async function exportarEventoCSV() {
+  const activo=_eventoActivo,contexto=_eventoContexto();
   const rows = await _ventasDelEventoActivo();
+  if(!rows||activo!==_eventoActivo||contexto!==_eventoContexto())return;
   if (!rows.length) { await ocAlert(t("guests.export.nothing")); return; }
   const head = ["Date", "Product", "SKU", "Qty", "Unit", "Total", "Customer", "Event", "EventDate"];
   const q = (s) => `"${String(s == null ? "" : s).replace(/"/g, '""')}"`;
@@ -1177,7 +1248,7 @@ async function exportarEventoCSV() {
   const btnExp = document.getElementById("btnEventoExport");
   if (sel) sel.addEventListener("change", () => {
     const o = sel.selectedOptions[0];
-    _eventoActivo = sel.value ? { nombre: sel.value, fecha: (o && o.dataset.fecha) || "" } : null;
+    _eventoActivo = sel.value&&o?{nombre:o.dataset.nombre,fecha:o.dataset.fecha||"",eventoId:o.dataset.id||null,clave:sel.value,cuaderno:_eventoCuaderno()}:null;
     _guardarEventoActivo(); _refrescarEventoUI();
     if (wrapNuevo) wrapNuevo.style.display = "none";
   });
@@ -1189,7 +1260,7 @@ async function exportarEventoCSV() {
   if (btnFijar) btnFijar.addEventListener("click", async () => {
     const nombre = (inpNombre.value || "").trim();
     if (!nombre) { if (inpNombre) inpNombre.focus(); await ocAlert(t("sold.eventNameRequired")); return; }
-    _eventoActivo = { nombre: nombre, fecha: (inpFecha.value || "") };
+    _eventoActivo = _eventoNuevo(nombre,inpFecha.value||"");
     _guardarEventoActivo();
     inpNombre.value = ""; inpFecha.value = "";
     if (wrapNuevo) wrapNuevo.style.display = "none";
@@ -1386,7 +1457,7 @@ function tarjetaCliente(c, esDueno){
       Alert me if this client owes money
     </label>` : "";
   const carteraHtml = `
-    <div id="cartera-${c.id}" style="margin-top:8px;"></div>
+    <div id="cartera-${c.id}" data-cliente-nombre="${escHtml(c.nombre)}" style="margin-top:8px;"></div>
     <div style="display:flex;gap:8px;margin-top:6px;">
       <button style="font-size:13px;padding:4px 12px;background:#FDECEA;border:1.5px solid #E8365D;border-radius:6px;color:#B8123C !important;-webkit-text-fill-color:#B8123C !important;cursor:pointer;"
         onclick="fiarCliente(${argHtml(c.id)},${argHtml(c.nombre)})">Record debt (fiado)</button>
@@ -1506,18 +1577,167 @@ async function guardarContactoCliente(id) {
 }
 // Pinta el saldo derivado (nunca un numero guardado) en el placeholder de la
 // tarjeta. Formato: "Owes $40.00" / "Credit $10.00" / sin nada si esta en 0.
-async function pintarSaldoCartera(clienteId) {
+function pintarCarterasVisibles(visibles) {
+  const rol = window.OCAuth?.rolActual?.();
+  if (!window.OC_DEMO || window.OC_PB_CONNECTED || (rol !== "dueno" && rol !== "admin")) {
+    visibles.forEach(c => pintarSaldoCartera(c.id)); return;
+  }
+  const ids = [...new Set(visibles.map(c => String(c.id)))];
+  for (let i = 0; i < ids.length; i += 32) {
+    const lote = ids.slice(i,i+32), q = new URLSearchParams();
+    lote.forEach(id=>q.append("id",id));
+    const datos = fetch(API + "/clientes/carteras?" + q.toString()).then(async res => {
+      if (!res.ok) throw Error("Balance batch unavailable");
+      const body = await res.json();
+      if (!Array.isArray(body.resultados)) throw Error("Balance batch unavailable");
+      return new Map(body.resultados.map(r=>[String(r.id),r.info]));
+    }).catch(()=>new Map());
+    // The plan projection has its own single-snapshot API from H04.
+    const planes = window.AMG?.PlanPagos?.estadosDePlanes;
+    const estados = planes ? Promise.resolve().then(()=>planes(lote)).catch(()=>null) : null;
+    lote.forEach((id,j)=>pintarSaldoCartera(id,datos.then(m=>m.get(id)),estados && estados.then(r=>r && r[j])));
+  }
+}
+const consultarEstadoCuentaFiado = (() => {
+'use strict';
+
+// Read-only projection from the existing role-filtered Cartera response.
+function statement(view) {
+  if (view.puedeExportar !== true) return { status: 'restricted' };
+  if (view.historialEnConflicto || view.consumosEnRevision) return { status: 'ownership-conflict' };
+  if (view.saldoProvisional || view.conflictosAplicacion ||
+      view.integridad?.ok !== true || !Array.isArray(view.historial)) return { status: 'pending' };
+
+  function cents(value) {
+    if (!Number.isFinite(value)) return null;
+    const rounded = Math.round(value * 100);
+    return Number.isSafeInteger(rounded) && Math.abs(rounded / 100 - value) < 1e-8
+      ? rounded : null;
+  }
+
+  const totals = { charges: 0, payments: 0, chargesOpen: 0, unapplied: 0 };
+  const rows = [];
+  for (const movement of view.historial) {
+    const { id, tipo, fecha, motivo } = movement;
+    const charge = tipo === 'cargo';
+    if (!charge && tipo !== 'abono') return { status: 'pending' };
+    const amount = cents(movement.monto);
+    const remainder = cents(charge ? movement.pendiente : movement.sinAsignar);
+    if (amount === null || remainder === null || remainder < 0 || remainder > amount)
+      return { status: 'pending' };
+
+    totals[charge ? 'charges' : 'payments'] += amount;
+    totals[charge ? 'chargesOpen' : 'unapplied'] += remainder;
+    rows.push({ id, tipo, fecha, motivo, amount, applied: amount - remainder, remainder });
+  }
+
+  const balance = cents(view.saldo);
+  if (!Object.values(totals).every(Number.isSafeInteger) ||
+      balance === null || balance !== totals.payments - totals.charges ||
+      balance !== totals.unapplied - totals.chargesOpen) return { status: 'pending' };
+  return { status: 'ready', rows, ...totals, due: Math.max(0, -balance), credit: Math.max(0, balance) };
+}
+
+
+'use strict';
+
+
+
+function renderStatement(view, { customer, locale = 'es-EC', currency = 'USD' } = {}) {
+  const model = statement(view);
+  if (model.status !== 'ready') return model;
+
+  const es = locale.startsWith('es');
+  const t = es ? {
+    title: 'Estado de cuenta', cut: 'Al corte de este dispositivo', due: 'Saldo por cobrar', credit: 'Crédito a favor',
+    open: 'Consumos por aplicar', unapplied: 'Abonos sin asignar', date: 'Fecha',
+    movement: 'Movimiento', amount: 'Importe vigente', applied: 'Aplicado',
+    remainder: 'Sin aplicar', charge: 'Consumo', payment: 'Abono', empty: 'Sin movimientos',
+  } : {
+    title: 'Account statement', cut: 'As of this device’s latest available records', due: 'Balance due', credit: 'Customer credit',
+    open: 'Unpaid purchases', unapplied: 'Unallocated payments', date: 'Date',
+    movement: 'Transaction', amount: 'Current amount', applied: 'Applied',
+    remainder: 'Unallocated', charge: 'Purchase', payment: 'Payment', empty: 'No transactions',
+  };
+  const money = new Intl.NumberFormat(locale, { style: 'currency', currency });
+  const date = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'America/Guayaquil' });
+  const html = value => String(value ?? '').replace(/[&<>"']/g, ch => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  })[ch]);
+  const formatMoney = cents => html(money.format(cents / 100));
+  const totals = [[t.due, model.due], [t.credit, model.credit], [t.open, model.chargesOpen],
+    [t.unapplied, model.unapplied]].map(([label, cents]) =>
+    '<div><dt>' + label + '</dt><dd>' + formatMoney(cents) + '</dd></div>').join('');
+  const rows = model.rows.map(row => {
+    const when = new Date(row.fecha);
+    const description = row.tipo === 'cargo' ? t.charge : t.payment;
+    return '<tr><td>' + (row.fecha > 0 && Number.isFinite(when.getTime()) ? html(date.format(when)) : '—') +
+      '</td><th scope="row">' + description + (row.motivo ? ' · ' + html(row.motivo) : '') +
+      '</th><td>' + formatMoney(row.amount) + '</td><td>' + formatMoney(row.applied) +
+      '</td><td>' + formatMoney(row.remainder) + '</td></tr>';
+  }).join('');
+  return { status: 'ready', html: '<!doctype html><html lang="' + html(locale) +
+    '"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
+    '<title>' + t.title + '</title><style>' +
+    'body{font:1rem system-ui,sans-serif;color:#172634;background:white;margin:1rem auto;padding:0 1rem;max-width:52rem}' +
+    'dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:.75rem}dd{margin:.25rem 0;font-weight:700}' +
+    '.scroll{overflow:auto}table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:.45rem;border-bottom:1px solid #bcc4cc}' +
+    'td:nth-child(n+3){white-space:nowrap;font-variant-numeric:tabular-nums;text-align:right}' +
+    '@media print{body{margin:0;padding:0;max-width:none}.scroll{overflow:visible}thead{display:table-header-group}tr{break-inside:avoid}}' +
+    '</style><main><h1>' + t.title + '</h1><p>' + html(customer) + '</p><p>' + t.cut + '</p><dl>' + totals +
+    '</dl><div class="scroll"><table><thead><tr>' + [t.date,t.movement,t.amount,t.applied,t.remainder]
+      .map(label => '<th scope="col">' + label + '</th>').join('') + '</tr></thead><tbody>' +
+    (rows || '<tr><td colspan="5">' + t.empty + '</td></tr>') + '</tbody></table></div></main></html>' };
+}
+async function fetchStatement({ customerId, customer, locale, currentScope, fetch }) {
+  const scope = currentScope();
+  if (!scope?.key || !['dueno', 'admin'].includes(scope.role)) return { status: 'restricted' };
+  const stillAuthorized = () => {
+    const current = currentScope();
+    return current?.key === scope.key && current.role === scope.role;
+  };
+  const id = String(customerId);
+  try {
+    const response = await fetch('/api/clientes/carteras?' + new URLSearchParams({ id }));
+    if (!stillAuthorized()) return { status: 'restricted' };
+    if (!response.ok) return { status: response.status === 403 ? 'restricted' : 'pending' };
+    const { resultados } = await response.json();
+    if (!stillAuthorized()) return { status: 'restricted' };
+    const info = resultados?.find(row => row.id === id)?.info;
+    return info ? renderStatement(info, { customer, locale }) : { status: 'pending' };
+  } catch {
+    return { status: stillAuthorized() ? 'pending' : 'restricted' };
+  }
+}
+
+
+return fetchStatement;
+})();
+async function pintarSaldoCartera(clienteId, datoPrometido) {
   const el = document.getElementById(`cartera-${clienteId}`);
   if (!el) return;
-  const lectura = el.__carteraLectura = (el.__carteraLectura || 0) + 1;
+  const scope = () => JSON.stringify([window.OC_AUTH_SESSION_EPOCH || 0, window.OCAuth?.rolActual?.(), window.OCAuth?.usuarioActual?.()?.id, window.OCTienda?.cuadernoId?.(), window.OCTienda?.licenciaActual?.()]);
+  const lectura = el.__carteraLectura = (el.__carteraLectura || 0) + 1, contexto = scope();
+  const vigente = () => document.getElementById("cartera-" + clienteId) === el && el.__carteraLectura === lectura && contexto === scope();
   try {
-    const info = await (await fetch(`${API}/clientes/${clienteId}/cartera`)).json();
-    if (el.__carteraLectura !== lectura) return; // a late read cannot undo a payment repaint
+    let dato;
+    if (datoPrometido !== undefined) dato = await datoPrometido;
+    else {
+      const response = await fetch(`${API}/clientes/${clienteId}/cartera`);
+      if (!response.ok) throw new Error("Balance request failed");
+      dato = await response.json();
+    }
+    const valor = dato && dato.saldo;
+    if ((typeof valor !== "number" && !(typeof valor === "string" && valor.trim())) ||
+        !Number.isFinite(Number(valor))) throw new Error("Balance unavailable");
+    const info = { ...dato, saldo: Number(valor) };
+    if (!vigente()) return false; // a late read cannot undo a payment repaint
     const es = window.OCI18n && window.OCI18n.locale && String(window.OCI18n.locale()).startsWith("es");
-    const integridadPendiente = !!(info && info.integridad && !info.integridad.ok);
+    const saldoProvisional = !!(info && info.saldoProvisional);
+    const integridadPendiente = saldoProvisional || !!(info && info.integridad && !info.integridad.ok);
     const avisoIntegridad = integridadPendiente
       ? '<span style="display:inline-block;margin-left:8px;font-size:12px;color:#19354B;font-weight:600;">' + (es ? 'Saldo pendiente de verificar — ' : 'Balance pending verification — ') +
-        escHtml(info.integridad.razon || "sync incomplete") + '</span>'
+        escHtml((info.integridad && info.integridad.razon) || (saldoProvisional ? (es ? "identidad de pago en conflicto" : "payment identity conflict") : "sync incomplete")) + '</span>'
       : "";
     // HOTFIX 2026-10-02: an integrity warning is diagnostic, not a reason to hide
     // a debt already computed by /cartera or the owner's existing payment action.
@@ -1528,13 +1748,14 @@ async function pintarSaldoCartera(clienteId) {
     // JFC 2026-09-02: credit/abono (saldo a favor) = VERDE; debt/fiado (debe) = ROJO.
     // Paleta semáforo exacta: verde #00C87A, rojo #E8365D.
     const debe = info.saldo < 0;
-    const color = debe ? "#E8365D" : "#00704A";
+    const color = debe ? "#E8365D" : (integridadPendiente ? "#19354B" : "#00704A");
     // BUG FIX (JFC 2026-09-02): esta línea se borró por accidente en v1.7.79, así
     // que `texto` quedaba indefinido → ReferenceError → el saldo NO se pintaba
     // (ni crédito a favor ni deuda). Restaurada.
     const texto = info.saldo === 0
       ? (integridadPendiente ? `${es ? 'Saldo registrado' : 'Recorded balance'} ${fmtMoney(0)}` : `${es ? 'Cuenta saldada · Pagado' : 'Account settled · Paid'} · ${fmtMoney(0)}`)
-      : debe ? `${es ? "Deuda" : "Debt"} ${fmtMoney(-info.saldo)}` : `${es ? "Pagado · Saldo a favor" : "Paid · Credit balance"} ${fmtMoney(info.saldo)}`;
+      : debe ? `${es ? "Deuda" : "Debt"} ${fmtMoney(-info.saldo)}`
+      : (integridadPendiente ? `${es ? 'Saldo registrado' : 'Recorded balance'} ${fmtMoney(info.saldo)}` : `${es ? "Pagado · Saldo a favor" : "Paid · Credit balance"} ${fmtMoney(info.saldo)}`);
     // #3 (JFC 2026-09-02): fecha coherente con el idioma activo en toda la app.
     const fmtFechaLoc = (ymd) => { try { const p = ymd.split("-").map(Number); return new Date(p[0], p[1] - 1, p[2]).toLocaleDateString((window.OCI18n && window.OCI18n.locale()) || "en-US"); } catch (_) { return ymd; } };
     // Ítems y expiración del crédito (abono): "el credit solo se puede gastar en
@@ -1610,11 +1831,61 @@ async function pintarSaldoCartera(clienteId) {
       ? ` <span role="alert" style="display:block;color:#B0183E;font-size:12px;font-weight:700;">${es ? "Hay asignaciones de pagos que requieren revisión entre aparatos; los pagos originales se conservan." : "Some purchase allocations need cross-device review; original payments are preserved."}</span>`
       : "";
     el.innerHTML = `<span style="font-size:14px;font-weight:700;color:${color} !important;-webkit-text-fill-color:${color} !important;${deco}">${texto}</span>${restringido}${badge}${btnPagar}${avisoIntegridad}${avisoAsignacion}${detalle}`;
+    if (["dueno", "admin"].includes(window.OCAuth?.rolActual?.()) && movimientos.length) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "oc-edit-btn";
+      button.textContent = es ? "Estado de cuenta" : "Account statement";
+      const status = document.createElement("span");
+      status.setAttribute("role", "status");
+      button.onclick = async () => {
+        if (!vigente()) return;
+        status.textContent = "";
+        const popup = window.open("", "_blank");
+        if (!popup) {
+          status.textContent = es ? "Permite la ventana de impresión y vuelve a intentar." : "Allow the print window and try again.";
+          return;
+        }
+        popup.opener = null;
+        let printed = false;
+        button.disabled = true;
+        try {
+          const result = await consultarEstadoCuentaFiado({
+            customerId: clienteId,
+            customer: el.dataset.clienteNombre || clienteId,
+            locale: es ? "es-EC" : "en-US",
+            currentScope: () => vigente() ? { key: scope(), role: window.OCAuth?.rolActual?.() } : null,
+            fetch: url => window.fetch(url),
+          });
+          if (!vigente() || popup.closed) return;
+          if (result.status !== "ready") {
+            status.textContent = result.status === "ownership-conflict"
+              ? (es ? "Un consumo figura a nombre de otro cliente. Comprueba el cliente de la venta en Vendido antes de emitir el estado de cuenta."
+                    : "A purchase is linked to another customer. Check the customer on the sale in Sold before issuing the statement.")
+              : (es ? "No se pudo confirmar el saldo. Vuelve a intentar."
+                    : "The balance could not be verified. Try again.");
+            return;
+          }
+          popup.document.open();
+          popup.document.write(result.html);
+          popup.document.close();
+          popup.focus();
+          popup.print();
+          printed = true;
+          return;
+        } finally {
+          button.disabled = false;
+          if (!printed && !popup.closed) popup.close();
+        }
+      };
+      el.append(button, status);
+    }
   } catch (e) {
-    if (el.__carteraLectura !== lectura) return;
+    if (!vigente()) return false;
     console.error("[pintarSaldoCartera]", e);
-    el.innerHTML = '<span style="color:#B0183E;font-weight:700;">' +
+    el.innerHTML = '<span role="status" style="color:#B0183E;font-weight:700;">' +
       (window.OCI18n && String(window.OCI18n.locale()).startsWith('es') ? 'No se pudo consultar el saldo. No vuelvas a registrar el pago sin revisar su historial.' : 'Could not check the balance. Review the payment history before recording it again.') + '</span>';
+    return false;
   }
 }
 /* Claude 2026-10-07 — LA DEUDA DE UNA VENTA FIADA SIGUE A LA VENTA.
@@ -1650,12 +1921,17 @@ function _refrescarTrasVinculo(clienteId, vista) {
   pintarSaldoCartera(clienteId);
 }
 async function ocVincularCargo(clienteId, cargoId) {
-  const res = await fetch(`${API}/clientes/${clienteId}/cartera/${encodeURIComponent(cargoId)}/opciones`);
-  const r = await res.json().catch(() => ({}));
+  const contexto = () => JSON.stringify([window.OC_AUTH_SESSION_EPOCH || 0, window.OCTienda?.cuadernoId?.(), window.OCAuth?.rolActual?.(), window.OCAuth?.usuarioActual?.()?.id]);
+  const inicio = contexto(), url = `${API}/clientes/${clienteId}/cartera/${encodeURIComponent(cargoId)}/opciones?preview=`;
+  let res, r;
+  try { res = await fetch(url); r = await res.json(); }
+  catch (_) { if (inicio === contexto()) await ocAlert(t("cust.linkNone")); return false; }
+  if (inicio !== contexto()) return false;
   if (!res.ok || !r.opciones || !r.opciones.length) { await ocAlert(r.error || t("cust.linkNone")); return false; }
   return new Promise((resolve) => {
     if (_ocModalResolve) { _ocModalResolve(null); _ocModalResolve = null; }
-    _ocModalResolve = () => resolve(false);
+    const resolverVinculo = () => resolve(false);
+    _ocModalResolve = resolverVinculo;
     const overlay = document.getElementById("oc-modal-overlay");
     const msgEl = document.getElementById("oc-modal-msg");
     const botonesEl = document.getElementById("oc-modal-botones");
@@ -1668,12 +1944,30 @@ async function ocVincularCargo(clienteId, cargoId) {
       <select id="oc-vinc-sel" style="margin-top:8px;width:100%;padding:8px 10px;border:2px solid var(--azul-medio,#2c4a68);border-radius:7px;font-size:15px;box-sizing:border-box;">${opts}</select>
       <div id="oc-vinc-prev" style="margin-top:8px;font-weight:700;"></div>`;
     const sel = document.getElementById("oc-vinc-sel");
-    const pintarPrev = () => {
-      const o = r.opciones.find((x) => x.ventaId === sel.value) || r.opciones[0];
-      document.getElementById("oc-vinc-prev").textContent = `${t("cust.linkBefore")}: ${_textoSaldoCartera(o.saldoAntes)}  →  ${t("cust.linkAfter")}: ${_textoSaldoCartera(o.saldoDespues)}`;
+    const prev = document.getElementById("oc-vinc-prev");
+    let revisionPrev = 0, verificada = "";
+    const vigente = () => _ocModalResolve === resolverVinculo && sel.isConnected && inicio === contexto();
+    const pintarPrev = async (inicial) => {
+      const revision = ++revisionPrev, elegido = sel.value;
+      if (!vigente()) return;
+      verificada = ""; ok.disabled = true;
+      let o = inicial ? r.opciones.find(x => String(x.ventaId) === elegido) : null;
+      if (!o || !Number.isFinite(o.saldoDespues)) {
+        prev.textContent = "…";
+        try {
+          const rr = await fetch(url + encodeURIComponent(elegido));
+          if (!rr.ok) throw new Error("Preview unavailable");
+          const nuevo = await rr.json();
+          o = (nuevo.opciones || []).find(x => String(x.ventaId) === elegido);
+        } catch (_) { o = null; }
+      }
+      if (!vigente() || revision !== revisionPrev || sel.value !== elegido) return;
+      if (!o || !Number.isFinite(o.saldoAntes) || !Number.isFinite(o.saldoDespues)) {
+        prev.textContent = t("cust.linkNone"); return;
+      }
+      prev.textContent = `${t("cust.linkBefore")}: ${_textoSaldoCartera(o.saldoAntes)}  →  ${t("cust.linkAfter")}: ${_textoSaldoCartera(o.saldoDespues)}`;
+      verificada = elegido; ok.disabled = false;
     };
-    sel.addEventListener("change", pintarPrev);
-    pintarPrev();
     botonesEl.innerHTML = "";
     const cancel = document.createElement("button");
     cancel.textContent = t("common.cancel");
@@ -1682,6 +1976,7 @@ async function ocVincularCargo(clienteId, cargoId) {
     ok.textContent = t("common.accept");
     ok.setAttribute("data-ui", "cartera.link-accept");
     ok.addEventListener("click", async () => {
+      if (!vigente() || ok.disabled || !verificada || sel.value !== verificada) return;
       const ventaId = sel.value;
       overlay.style.display = "none"; _ocModalResolve = null;
       const rr = await fetch(`${API}/clientes/${clienteId}/vincular`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cargoId, ventaId }) });
@@ -1693,6 +1988,8 @@ async function ocVincularCargo(clienteId, cargoId) {
     botonesEl.appendChild(cancel);
     botonesEl.appendChild(ok);
     overlay.style.display = "flex";
+    sel.addEventListener("change", () => pintarPrev(false));
+    pintarPrev(true);
   });
 }
 async function ocDesvincularCargo(clienteId, cargoId) {
@@ -1902,16 +2199,13 @@ const _saldoDeuda = {};
 let _pendNoVerif = 0;
 let _estadoListaClientes = null;
 function _deudaDe(info) {
-  if (!info) return null;
-  const tieneSaldo = info.saldo != null;
-  const n = tieneSaldo ? Number(info.saldo) : NaN;
-  // v448 GOLDEN: una deuda numérica ya calculada es un hecho utilizable aunque
-  // la secuencia siga bajo verificación. La advertencia permanece visible; lo
-  // que no puede hacer es esconder al deudor del filtro Pending payment.
-  if (tieneSaldo && Number.isFinite(n) && n < 0) return true;
-  if (info.integridad && !info.integridad.ok) return null;
-  if (!tieneSaldo) return false;
-  return Number.isFinite(n) ? false : null;
+  const saldo = info && info.saldo;
+  if ((typeof saldo !== "number" && !(typeof saldo === "string" && saldo.trim())) ||
+      !Number.isFinite(Number(saldo))) return null;
+  // A recorded debt stays discoverable while the notebook is under verification.
+  if (Number(saldo) < 0) return true;
+  if (info.saldoProvisional || (info.integridad && !info.integridad.ok)) return null;
+  return false;
 }
 async function _prepararPendientes(lista) {
   const cola = lista.slice();
@@ -1982,7 +2276,7 @@ async function cargarClientes(){
       alCambiarEstado: (e) => { _estadoListaClientes = e; },
       // Tras cualquier repintado (búsqueda, orden, filtro) se vuelven a pintar
       // los saldos de las tarjetas visibles.
-      alPintar: (visibles) => visibles.forEach((c) => pintarSaldoCartera(c.id)),
+      alPintar: pintarCarterasVisibles,
     });
   } else {
     // Respaldo si el script no cargó: comportamiento anterior, sin romper la pantalla.
@@ -1990,7 +2284,7 @@ async function cargarClientes(){
     // Saldo de cartera: se pinta DESPUES del render (lectura async a IndexedDB
     // via AMG.Hechos). Con ListaDinamica ya lo hace alPintar (v347, Codex #7:
     // antes se leía dos veces por tarjeta).
-    todos.forEach((c) => pintarSaldoCartera(c.id));
+    pintarCarterasVisibles(todos);
   }
   // Matriz de estaciones 2x2 — solo dueno. Eje horizontal: qué tan reciente
   // compra. Eje vertical: cuánto valor deja. Es la lectura RFM en un vistazo.
@@ -2514,8 +2808,9 @@ if (elLogoHeader) elLogoHeader.addEventListener("click", () => {
 // --- Navegación ---
 document.querySelectorAll("nav button").forEach(btn => {
   btn.addEventListener("click", () => {
-    document.querySelectorAll("nav button").forEach(b => b.classList.remove("activo"));
+    document.querySelectorAll("nav button").forEach(b => { b.classList.remove("activo"); b.removeAttribute("aria-current"); });
     btn.classList.add("activo");
+    btn.setAttribute("aria-current", "page");
     document.querySelectorAll(".vista").forEach(v => v.classList.remove("activa"));
     document.getElementById(`vista-${btn.dataset.vista}`).classList.add("activa");
     refrescarVistaActiva();
@@ -2719,17 +3014,17 @@ async function cargarHoy(){
   // tampoco le revela la ganancia al encargado — solo el conteo de ventas.
   const esDuenoHoy = (window.OCAuth && window.OCAuth.puedeGestionar && window.OCAuth.puedeGestionar());
   document.getElementById("heroSubtitulo").textContent = esDuenoHoy
-    ? tf("hoy.subOwner", { monto: fmtMoneyPend(data.resumenDia.gananciaHoy), n: data.resumenDia.ventasCount })
-    : tf("hoy.subStaff", { n: data.resumenDia.ventasCount });
+    ? tf("hoy.subOwner", { monto: fmtMoneyPend(data.resumenDia.gananciaHoy), n: data.resumenDia.ventasCount ?? "—" })
+    : tf("hoy.subStaff", { n: data.resumenDia.ventasCount ?? "—" });
   document.querySelectorAll(".fin-dueno").forEach(el => el.style.display = esDuenoHoy ? "" : "none");
 
   document.getElementById("resEntra").textContent = fmtMoneyPend(data.resumenDia.entra);
   document.getElementById("resSale").textContent = fmtMoneyPend(data.resumenDia.sale);
   document.getElementById("resGanancia").textContent = fmtMoneyPend(data.resumenDia.gananciaHoy);
   document.getElementById("resInventario").textContent = fmtMoneyPend(data.resumenDia.inventarioValorizado);
-  document.getElementById("resVentasCount").textContent = data.resumenDia.ventasCount;
+  document.getElementById("resVentasCount").textContent = data.resumenDia.ventasCount ?? "—";
   // v506: con "entra" desconocido (null) el promedio tambien es desconocido; antes null/n = 0 -> "$0.00".
-  const ticketProm = data.resumenDia.entra === null || data.resumenDia.entra === undefined ? null : (data.resumenDia.ventasCount > 0 ? data.resumenDia.entra / data.resumenDia.ventasCount : 0);
+  const ticketProm = data.resumenDia.entra === null || data.resumenDia.entra === undefined || data.resumenDia.ventasCount == null ? null : (data.resumenDia.ventasCount > 0 ? data.resumenDia.entra / data.resumenDia.ventasCount : 0);
   document.getElementById("resTicketProm").textContent = fmtMoneyPend(ticketProm);
 
   const puntito = (color) => `<span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:currentColor;margin-right:9px;flex-shrink:0;"></span>`;
@@ -2794,11 +3089,29 @@ async function cargarHoy(){
     const estrellas = (Array.isArray(prods) ? prods : []).filter(p => p.estrella && p.stockActual > 0 && !(p.perecible && p.diasParaVencer < 0));
     const cont = document.getElementById("estrellaHoy");
     if (cont) {
+      const sold = document.querySelector('nav button[data-vista="escanear"]');
+      const canOpenSold = sold && !sold.disabled && sold.getClientRects().length;
+      const action = window.OCI18n?.locale?.().startsWith("es") ? "Vender ›" : "Sell ›";
       cont.innerHTML = estrellas.length ? `
         <h3 class="seccion">${t("hoy.boostHeading")}</h3>
-        <ul class="lista-alertas">${estrellas.map(p =>
-          `<li class="amarillo" style="background:#FFFFFF;color:#0F1923;border:2px solid var(--sim-amarillo);"><span style="margin-right:8px;">⭐</span>${escHtml(p.nombre)} · ${p.stockActual} ${t("hoy.inStock")} · ${fmtMoney(p.precio)}</li>`
-        ).join("")}</ul>` : "";
+        <ul class="lista-alertas">${estrellas.map(p => {
+          const label = `<span><span aria-hidden="true" style="margin-right:8px;">⭐</span>${escHtml(p.nombre)} · ${p.stockActual} ${t("hoy.inStock")} · ${fmtMoney(p.precio)}</span>`;
+          const content = canOpenSold ? `<button type="button" data-boost-nombre="${escHtml(p.nombre)}" style="width:100%;min-height:44px;display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left;padding:0;border:0;background:transparent;color:inherit;font:inherit;cursor:pointer;">${label}<strong>${action}</strong></button>` : label;
+          return `<li class="amarillo" style="background:#FFFFFF;color:#0F1923;border:2px solid var(--sim-amarillo);">${content}</li>`;
+        }).join("")}</ul>` : "";
+      if (!cont.dataset.boostWired) {
+        cont.dataset.boostWired = "1";
+        cont.addEventListener("click", e => {
+          const button = e.target.closest("button[data-boost-nombre]");
+          const nav = document.querySelector('nav button[data-vista="escanear"]');
+          const search = document.getElementById("venderBuscarInput");
+          if (!button || !nav || nav.disabled || !nav.getClientRects().length || !search) return;
+          _venderCategoriaActiva = "";
+          search.value = button.dataset.boostNombre;
+          nav.click();
+          search.dispatchEvent(new Event("input", { bubbles: true }));
+        });
+      }
     }
   } catch (_) { /* sin estrellas: el bloque queda vacío */ }
 
@@ -3492,6 +3805,9 @@ function pedirCantidadStock(){
         <strong id="oc-cant-tit" style="display:block;font-size:18px;margin-bottom:12px;">${t("inv.qtyTitle")}</strong>
         <label style="display:block;font-size:15px;font-weight:700;margin-bottom:6px;" for="oc-cant-n">${t("inv.qtyLabel")}</label>
         <input id="oc-cant-n" type="number" inputmode="numeric" step="1" style="display:block;width:100%;padding:12px;border:2px solid #152840;border-radius:8px;font-size:18px;box-sizing:border-box;color:#152840;background:#FFFFFF;">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+          ${[1, 5, 10].map(n => `<button type="button" data-cant-atajo="${n}" style="min-height:44px;min-width:44px;border:2px solid #152840;border-radius:8px;background:#FFFFFF;color:#152840;font-weight:700;cursor:pointer;">+${n}</button>`).join("")}
+        </div>
         <div data-cant-err role="alert" style="display:none;margin-top:8px;color:#7C1024;font-weight:700;font-size:14px;"></div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;">
           <button data-cant-sumar style="flex:1;min-height:44px;padding:10px 14px;border:2px solid #152840;border-radius:8px;background:#FFFFFF;color:#152840;font-size:15px;font-weight:700;cursor:pointer;">${t("inv.qtyAdd")}</button>
@@ -3512,13 +3828,26 @@ function pedirCantidadStock(){
     setTimeout(() => { try { input.focus(); } catch (_) {} }, 0);
     const cerrar = (val) => {
       if (viewport) { viewport.removeEventListener("resize", ajustarViewport); viewport.removeEventListener("scroll", ajustarViewport); }
+      modal.onkeydown = null;
+      modal.onclick = null;
       modal.style.display = "none"; resolve(val);
     };
     const leer = (modo) => {
       const n = Number(input.value);
-      const valido = Number.isInteger(n) && (modo === "fijar" ? n >= 0 : n !== 0);
+      const valido = input.value.trim() !== "" && Number.isInteger(n) && (modo === "fijar" ? n >= 0 : n !== 0);
       if (!valido) { err.textContent = modo === "fijar" ? t("inv.qtyInvalidSet") : t("inv.qtyInvalidAdd"); err.style.display = "block"; return; }
       cerrar({ modo, n });
+    };
+    modal.querySelectorAll("[data-cant-atajo]").forEach(b => {
+      b.onclick = () => { input.value = b.dataset.cantAtajo; err.style.display = "none"; };
+    });
+    modal.onkeydown = ev => {
+      if (ev.isComposing || ev.defaultPrevented) return;
+      if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); cerrar(null); }
+      if (ev.key === "Enter" && !ev.repeat && ev.target === input) {
+        ev.preventDefault();
+        leer("sumar");
+      }
     };
     modal.querySelector("[data-cant-sumar]").onclick = () => leer("sumar");
     modal.querySelector("[data-cant-fijar]").onclick = () => leer("fijar");
@@ -3531,6 +3860,7 @@ function pedirMotivoAjuste(delta){
     const esMas = delta > 0;
     const opciones = esMas ? MOTIVOS_AJUSTE.mas : MOTIVOS_AJUSTE.menos;
     let modal = document.getElementById("oc-motivo-modal");
+    if (modal && modal.style.display === "flex") { resolve(null); return; }
     if (!modal){
       modal = document.createElement("div");
       modal.id = "oc-motivo-modal";
@@ -3554,14 +3884,20 @@ function pedirMotivoAjuste(delta){
         </div>
       </div>`;
     modal.style.display = "flex";
-    const cerrar = (val) => { modal.style.display = "none"; resolve(val); };
+    const onMotKey = (ev) => { if (ev.key === "Escape" && !ev.isComposing) { ev.preventDefault(); cerrar(null); } };
+    document.addEventListener("keydown", onMotKey, true);
+    const cerrar = (val) => { document.removeEventListener("keydown", onMotKey, true); modal.onclick = null; modal.style.display = "none"; resolve(val); };
     modal.querySelectorAll("[data-mot]").forEach(b => b.addEventListener("click", () => cerrar(b.dataset.mot)));
     modal.querySelector("[data-mot-cancel]").addEventListener("click", () => cerrar(null));
-    modal.addEventListener("click", (e) => { if (e.target === modal) cerrar(null); });
+    modal.onclick = (e) => { if (e.target === modal) cerrar(null); };
     const otroWrap = modal.querySelector("[data-mot-otrowrap]");
+    const otroTxt = modal.querySelector("[data-mot-otrotxt]");
+    if (otroTxt) otroTxt.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter" && !ev.isComposing) { ev.preventDefault(); modal.querySelector("[data-mot-otrook]").click(); }
+    });
     modal.querySelector("[data-mot-otro]").addEventListener("click", () => {
       otroWrap.style.display = "block";
-      const t = modal.querySelector("[data-mot-otrotxt]"); if (t) setTimeout(() => t.focus(), 60);
+      if (otroTxt) otroTxt.focus();
     });
     modal.querySelector("[data-mot-otrook]").addEventListener("click", () => {
       const t = modal.querySelector("[data-mot-otrotxt]");
@@ -3635,6 +3971,26 @@ function _comisionBarraHtml(escalas){
     ${escalas.map(e => `<div style="flex:1;text-align:center;">≤${e.hasta}%</div>`).join('')}
   </div>`;
 }
+function _comisionTramosHtml(escalas, pad){
+  return `${pad}<div style="margin-top:14px;font-size:14px;font-weight:700;">${window.t("comm.ed.tiers")}</div>
+${pad}<div id="oc-com-barra">${_comisionBarraHtml(escalas)}</div>
+${pad}<div id="oc-com-filas">${escalas.map((e, i) => _comisionFilaHtml(e.hasta, e.comision, i)).join('')}</div>
+${pad}<button type="button" id="oc-com-agregar" style="margin-top:10px;font-size:14px;padding:6px 12px;">${window.t("comm.ed.addTier")}</button>`;
+}
+function _comisionFooterHtml(){
+  return `      <div id="oc-com-msg" style="font-size:14px;margin-top:10px;font-weight:700;"></div>
+      <div class="acciones-rapidas" style="margin-top:12px;">
+        <button class="vender" id="oc-com-guardar">${window.t("comm.ed.save")}</button>
+        <button type="button" onclick="cerrarEditorComision()">${window.t("comm.ed.cancel")}</button>
+      </div>`;
+}
+function _comisionAtarAgregar(caja, contador){
+  const agregarFila = () => {
+    caja.querySelector('#oc-com-filas').insertAdjacentHTML('beforeend', _comisionFilaHtml(100, 0, contador++));
+    _atarFilasComision(caja);
+  };
+  document.getElementById('oc-com-agregar').addEventListener('click', agregarFila);
+}
 function _comisionLeerFilas(caja){
   return [...caja.querySelectorAll('.oc-com-fila')].map(f => ({
     hasta: Number(f.querySelector('.oc-com-hasta').value) || 0,
@@ -3701,24 +4057,12 @@ async function abrirEditorComision(id, u){
             <p style="font-size:13px;color:var(--ink);margin:4px 0 0;">${es ? "El precio de lista no cambia: la rebaja se aplica al vender y cada venta guarda su precio. Today avisa 3 días antes." : "The list price never changes: the markdown applies at the sale and each sale keeps its price. Today warns 3 days before."}</p>`;
         })()}
         <div id="oc-com-modalidad" style="margin-top:12px;padding:10px;border-radius:6px;background:var(--paper-deep,#E2E8ED);font-size:14px;"></div>
-        <div style="margin-top:14px;font-size:14px;font-weight:700;">${window.t("comm.ed.tiers")}</div>
-        <div id="oc-com-barra">${_comisionBarraHtml(escalas)}</div>
-        <div id="oc-com-filas">${escalas.map((e, i) => _comisionFilaHtml(e.hasta, e.comision, i)).join('')}</div>
-        <button type="button" id="oc-com-agregar" style="margin-top:10px;font-size:14px;padding:6px 12px;">${window.t("comm.ed.addTier")}</button>
+${_comisionTramosHtml(escalas, '        ')}
       </div>
-      <div id="oc-com-msg" style="font-size:14px;margin-top:10px;font-weight:700;"></div>
-      <div class="acciones-rapidas" style="margin-top:12px;">
-        <button class="vender" id="oc-com-guardar">${window.t("comm.ed.save")}</button>
-        <button type="button" onclick="cerrarEditorComision()">${window.t("comm.ed.cancel")}</button>
-      </div>
+${_comisionFooterHtml()}
     </div>`;
   overlay.style.display = 'flex';
-  let contador = escalas.length;
-  const agregarFila = () => {
-    caja.querySelector('#oc-com-filas').insertAdjacentHTML('beforeend', _comisionFilaHtml(100, 0, contador++));
-    _atarFilasComision(caja);
-  };
-  document.getElementById('oc-com-agregar').addEventListener('click', agregarFila);
+  _comisionAtarAgregar(caja, escalas.length);
   (function () {
     const inAso = document.getElementById('oc-com-base');
     const inCasa = document.getElementById('oc-com-casa');
@@ -4066,7 +4410,9 @@ async function abrirEdicionDesdeInventario(id){
 // --- VISTA ESCANEAR ---
 async function ejecutarEscaneo(){
   fichaTargetActual = "fichaResultado"; // el buscador siempre pinta en su propio panel
-  const codigo = document.getElementById("inputEscaner").value.trim();
+  const campo = document.getElementById("inputEscaner");
+  const codigo = campo.value.trim();
+  const focoAlEscanear = document.activeElement;
   const contenedor = document.getElementById("fichaResultado");
   if (!codigo){
     contenedor.innerHTML = "";
@@ -4099,6 +4445,9 @@ async function ejecutarEscaneo(){
   const p = await res.json();
   pintarFicha(p);
   sonarBeepExito();
+  if (document.activeElement === focoAlEscanear && campo.value.trim() === codigo && !modalEscaneoAbierto()) {
+    campo.select();
+  }
 }
 
 // --- Beep de confirmación (tronco de UX de escaneo) ---
@@ -4125,6 +4474,13 @@ function sonarBeepExito(){
 // "apuntar y escanear" sin tener que tocar la pantalla entre cada lectura.
 // Se cancela si el usuario está escribiendo en otro input (ej. el formulario
 // de "nuevo producto" que vive en esta misma vista) para no robarle el foco.
+function modalEscaneoAbierto() {
+  if (document.querySelector("dialog[open], #modalFicha.activo")) return true;
+  return ["oc-ventainfo-overlay", "oc-nuevo-cli-modal", "oc-showcli-modal", "oc-cantidad-modal", "oc-motivo-modal"].some(id => {
+    const modal = document.getElementById(id);
+    return modal && modal.style.display && modal.style.display !== "none";
+  });
+}
 let refocoTimer = null;
 document.getElementById("inputEscaner").addEventListener("blur", () => {
   clearTimeout(refocoTimer);
@@ -4132,7 +4488,7 @@ document.getElementById("inputEscaner").addEventListener("blur", () => {
     const vistaActiva = document.getElementById("vista-escanear");
     const activo = document.activeElement;
     const otroInputEnfocado = activo && activo !== document.body && activo.id !== "inputEscaner" && (activo.tagName === "INPUT" || activo.tagName === "SELECT" || activo.tagName === "TEXTAREA");
-    if (vistaActiva && vistaActiva.classList.contains("activa") && !otroInputEnfocado) {
+    if (vistaActiva && vistaActiva.classList.contains("activa") && !otroInputEnfocado && !modalEscaneoAbierto()) {
       document.getElementById("inputEscaner").focus();
     }
   }, 2000);
@@ -4179,19 +4535,30 @@ function ocLimpiarOtroFormProducto(destino) {
   } catch (_) {}
 }
 
-function mostrarFormNuevoProducto(codigoEscaneado){
-  ocLimpiarOtroFormProducto("fichaResultado");
-  const contenedor = document.getElementById("fichaResultado");
-  contenedor.innerHTML = `
-    <div class="ficha-producto tag-card" style="text-align:left;">
-      <div class="titulo">${t("form.newProduct")}</div>
-      ${codigoEscaneado
-        ? `<div class="linea"><strong>Code:</strong> ${codigoEscaneado}</div>`
-        : `<label style="display:block;margin-top:10px;font-size:14px;">${t("form.barcodeLabel")}<br>
-            <input id="np-barcode" type="text" placeholder="${t('form.barcodePlaceholder')}" style="width:100%;padding:8px;margin-top:4px;border:2px solid var(--azul-medio);border-radius:5px;"></label>`}
-      <label style="display:block;margin-top:10px;font-size:14px;"><span data-i18n="common.name">Name</span><br>
-        <input id="np-nombre" type="text" style="width:100%;padding:8px;margin-top:4px;border:2px solid var(--azul-medio);border-radius:5px;"></label>
-      <label style="display:block;margin-top:10px;font-size:14px;">Product type<br>
+function activarTecladoProducto(contenedor, prefijo, guardarSelector){
+  const ficha = contenedor.querySelector(".ficha-producto");
+  if (!ficha) return;
+  const codigo = prefijo === "np" && ficha.querySelector("#np-barcode");
+  const campo = codigo && !codigo.value.trim() ? codigo : ficha.querySelector("#" + prefijo + "-nombre");
+  const guardar = ficha.querySelector(guardarSelector);
+  const cerrar = ficha.closest("#modalFicha")?.querySelector("#cerrarModalFicha");
+  ficha.addEventListener("keydown", ev => {
+    if (ev.isComposing || ev.defaultPrevented) return;
+    if (ev.key === "Escape" && cerrar) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      cerrar.click();
+    } else if (ev.key === "Enter" && !ev.repeat && guardar && !guardar.disabled &&
+        ev.target.matches('input[type="text"],input[type="number"]')) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      guardar.click();
+    }
+  });
+  campo?.focus({ preventScroll: true });
+}
+
+function ocAltaTipoPrecioHtml(){return `      <label style="display:block;margin-top:10px;font-size:14px;">Product type<br>
         <select id="np-tipo-producto" style="width:100%;padding:8px;margin-top:4px;border:2px solid var(--azul-medio);border-radius:5px;">
           <option value="normal">Normal</option>
           <option value="ticket">Ticket / Event</option>
@@ -4215,7 +4582,40 @@ function mostrarFormNuevoProducto(codigoEscaneado){
         <label style="flex:1;font-size:14px;">${t("form.cost")}<br>
           <input id="np-costo" type="number" min="0" step="any" style="width:100%;padding:8px;margin-top:4px;border:2px solid var(--azul-medio);border-radius:5px;"></label>
       </div>
-      <!-- PRECIO DE CASA / ARTISTA (JFC/Belén 2026-09-15): segundo precio opcional
+`;}
+
+function ocAltaCaducidadHtml(){return `      <label style="display:flex;align-items:center;gap:8px;margin-top:14px;font-size:15px;font-weight:700;">
+        <input id="np-perecible" type="checkbox" style="width:20px;height:20px;"> <span>${t("form.expiresQ")}</span></label>
+      <!-- v361: producto exento de impuesto (comida, libros... según el país). -->
+      <label style="display:flex;align-items:center;gap:8px;margin-top:10px;min-height:44px;font-size:15px;font-weight:700;">
+        <input id="np-exento" type="checkbox" style="width:20px;height:20px;"> <span>${t("form.taxExempt")}</span></label>
+      <!-- v557: "Pieza unica / no se repone". Marcada (por defecto) = sus avisos de reposicion van al panel plegable Avisos. Desmarcada = alertas normales. Perecederos: siempre logica normal. -->
+      <label style="display:flex;align-items:center;gap:8px;margin-top:6px;min-height:44px;font-size:15px;font-weight:700;">
+        <input id="np-unica" type="checkbox" checked style="width:20px;height:20px;"> <span>${t("form.piezaUnica")}</span></label>
+      <div id="np-fecha-wrap" style="display:none;margin-top:8px;">
+        <label style="display:block;font-size:14px;">${t("form.expiryDate")}<br>
+          <input id="np-fecha" type="date" style="width:100%;padding:8px;margin-top:4px;border:2px solid var(--azul-medio);border-radius:5px;"></label>
+        <label style="display:block;margin-top:8px;font-size:14px;">${t("form.sellOrder")}<br>
+          <select id="np-metodo" style="width:100%;padding:8px;margin-top:4px;border:2px solid var(--azul-medio);border-radius:5px;">
+            <option value="FIFO">${t("form.fifo")}</option>
+            <option value="LIFO">${t("form.lifo")}</option>
+          </select></label>
+      </div>
+`;}
+
+function mostrarFormNuevoProducto(codigoEscaneado){
+  ocLimpiarOtroFormProducto("fichaResultado");
+  const contenedor = document.getElementById("fichaResultado");
+  contenedor.innerHTML = `
+    <div class="ficha-producto tag-card" style="text-align:left;">
+      <div class="titulo">${t("form.newProduct")}</div>
+      ${codigoEscaneado
+        ? `<div class="linea"><strong>Code:</strong> ${codigoEscaneado}</div>`
+        : `<label style="display:block;margin-top:10px;font-size:14px;">${t("form.barcodeLabel")}<br>
+            <input id="np-barcode" type="text" placeholder="${t('form.barcodePlaceholder')}" style="width:100%;padding:8px;margin-top:4px;border:2px solid var(--azul-medio);border-radius:5px;"></label>`}
+      <label style="display:block;margin-top:10px;font-size:14px;"><span data-i18n="common.name">Name</span><br>
+        <input id="np-nombre" type="text" style="width:100%;padding:8px;margin-top:4px;border:2px solid var(--azul-medio);border-radius:5px;"></label>
+${ocAltaTipoPrecioHtml()}      <!-- PRECIO DE CASA / ARTISTA (JFC/Belén 2026-09-15): segundo precio opcional
            y más bajo para la gente de la casa. En la venta aparece un botón que
            lo aplica de un toque. Vacío = no hay precio de casa. -->
       <label style="display:block;margin-top:10px;font-size:14px;">House / Artist price (optional)<br>
@@ -4234,24 +4634,7 @@ function mostrarFormNuevoProducto(codigoEscaneado){
       ${flechaComisionHtml("np-direccion", "casaPaga")}
       <label style="display:block;margin-top:10px;font-size:14px;">${t("form.photoAltaLabel")}<br>
         <input id="np-foto" type="file" accept="image/*" style="width:100%;padding:8px;margin-top:4px;border:2px solid var(--azul-medio);border-radius:5px;"></label>
-      <label style="display:flex;align-items:center;gap:8px;margin-top:14px;font-size:15px;font-weight:700;">
-        <input id="np-perecible" type="checkbox" style="width:20px;height:20px;"> <span>${t("form.expiresQ")}</span></label>
-      <!-- v361: producto exento de impuesto (comida, libros... según el país). -->
-      <label style="display:flex;align-items:center;gap:8px;margin-top:10px;min-height:44px;font-size:15px;font-weight:700;">
-        <input id="np-exento" type="checkbox" style="width:20px;height:20px;"> <span>${t("form.taxExempt")}</span></label>
-      <!-- v557: "Pieza unica / no se repone". Marcada (por defecto) = sus avisos de reposicion van al panel plegable Avisos. Desmarcada = alertas normales. Perecederos: siempre logica normal. -->
-      <label style="display:flex;align-items:center;gap:8px;margin-top:6px;min-height:44px;font-size:15px;font-weight:700;">
-        <input id="np-unica" type="checkbox" checked style="width:20px;height:20px;"> <span>${t("form.piezaUnica")}</span></label>
-      <div id="np-fecha-wrap" style="display:none;margin-top:8px;">
-        <label style="display:block;font-size:14px;">${t("form.expiryDate")}<br>
-          <input id="np-fecha" type="date" style="width:100%;padding:8px;margin-top:4px;border:2px solid var(--azul-medio);border-radius:5px;"></label>
-        <label style="display:block;margin-top:8px;font-size:14px;">${t("form.sellOrder")}<br>
-          <select id="np-metodo" style="width:100%;padding:8px;margin-top:4px;border:2px solid var(--azul-medio);border-radius:5px;">
-            <option value="FIFO">${t("form.fifo")}</option>
-            <option value="LIFO">${t("form.lifo")}</option>
-          </select></label>
-      </div>
-      <div id="np-msg" style="font-size:14px;margin-top:10px;font-weight:700;"></div>
+${ocAltaCaducidadHtml()}      <div id="np-msg" style="font-size:14px;margin-top:10px;font-weight:700;"></div>
       <button class="ir" style="margin-top:12px;" onclick="crearProductoNuevo('${escHtml(codigoEscaneado).replace(/'/g, "\\'")}')">${t("form.saveProduct")}</button>
     </div>
   `;
@@ -4278,6 +4661,7 @@ function mostrarFormNuevoProducto(codigoEscaneado){
       if (_c) window.OCBorradores.enganchar(_c.closest(".ficha-producto"), "alta-producto", { msgId: "np-msg" });
     }
   } catch (_) {}
+  activarTecladoProducto(contenedor, "np", 'button[onclick^="crearProductoNuevo"]');
 }
 
 /* (JFC 2026-10-28) Anti doble toque: un solo alta a la vez y boton deshabilitado durante todo el flujo async
@@ -4475,35 +4859,40 @@ async function mostrarFormEditarProducto(id){
   });
   /* Comisionista (JFC 2026-08-27): poblar el dropdown y preseleccionar el del producto. */
   poblarSelectComisionistas("ed-comisionista", p.comisionistaId || null);
+  activarTecladoProducto(contenedor, "ed", 'button[onclick^="guardarEdicionProducto"]');
 }
 
 // Redimensiona la foto en el navegador (lado mayor 320px, JPEG 82%) a dataURL.
 function leerFotoRedimensionada(fileInput){
-  return new Promise((resolve) => {
-    const f = fileInput && fileInput.files && fileInput.files[0];
-    if (!f) return resolve(null);
-    const img = new Image();
-    // Item 24: revocar el objectURL al terminar — sin esto, cada foto subida
-    // en una sesion larga filtraba memoria.
-    const urlTemporal = URL.createObjectURL(f);
-    img.onload = () => {
-      // JFC 2026-10-01: una imagen sin tamano daba "data:," (foto vacia guardada como buena).
-      if (!img.width || !img.height) { URL.revokeObjectURL(urlTemporal); return resolve(null); }
-      const MAX = 320, esc = Math.min(1, MAX / Math.max(img.width, img.height));
-      const c = document.createElement("canvas");
-      try {
-        c.width = Math.max(1, Math.round(img.width * esc)); c.height = Math.max(1, Math.round(img.height * esc));
-        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
-        URL.revokeObjectURL(urlTemporal);
-        const d = c.toDataURL("image/jpeg", 0.82);
-        resolve(d.indexOf("data:image/") === 0 && d.length > 200 ? d : null);
-      } finally {
-        c.width = 0; c.height = 0;
-        img.onload = img.onerror = null; img.src = "";
-      }
+  return new Promise(resolve => {
+    const f=fileInput&&fileInput.files&&fileInput.files[0];
+    if(!f)return resolve(null);
+    let img,c,url,timer,terminado=false;
+    const finish=valor=>{
+      if(terminado)return;terminado=true;clearTimeout(timer);
+      if(url)try{URL.revokeObjectURL(url)}catch(_){}
+      if(c){c.width=0;c.height=0}
+      if(img){img.onload=img.onerror=null;img.src=""}
+      resolve(valor);
     };
-    img.onerror = () => { URL.revokeObjectURL(urlTemporal); resolve(null); };
-    img.src = urlTemporal;
+    try {
+      img=new Image();url=URL.createObjectURL(f);
+      // No durable write has started. A decoder that never answers is retryable.
+      timer=setTimeout(()=>finish(null),15000);
+      img.onerror=()=>finish(null);
+      img.onload=()=>{
+        try{
+          if(!img.width||!img.height)return finish(null);
+          const MAX=320,esc=Math.min(1,MAX/Math.max(img.width,img.height));
+          c=document.createElement("canvas");
+          c.width=Math.max(1,Math.round(img.width*esc));c.height=Math.max(1,Math.round(img.height*esc));
+          c.getContext("2d").drawImage(img,0,0,c.width,c.height);
+          const d=c.toDataURL("image/jpeg",0.82);
+          finish(d.indexOf("data:image/")===0&&d.length>200?d:null);
+        }catch(_){finish(null)}
+      };
+      img.src=url;
+    }catch(_){finish(null)}
   });
 }
 
@@ -4610,31 +4999,7 @@ async function abrirAltaProducto(){
         <input id="np-barcode" type="text" placeholder="${t('form.barcodePlaceholder')}" ${inp}></label>
       <label style="display:block;margin-top:10px;font-size:14px;"><span data-i18n="common.name">Name</span><br>
         <input id="np-nombre" type="text" ${inp}></label>
-      <label style="display:block;margin-top:10px;font-size:14px;">Product type<br>
-        <select id="np-tipo-producto" ${inp}>
-          <option value="normal">Normal</option>
-          <option value="ticket">Ticket / Event</option>
-          <option value="bar">Bar (count by serving)</option>
-        </select></label>
-      <!-- JFC 2026-09-30 (v430): la fecha del evento/clase se pone AL CREAR el ticket; en la venta ya no es obligatoria. -->
-      <div id="np-ticket-wrap" style="display:none;margin-top:10px;">
-        <label style="display:block;font-size:14px;"><span data-i18n="sale.lblEventDate">${escHtml(t("sale.lblEventDate"))}</span><br>
-          <input id="np-fecha-evento" type="date" value="" style="width:100%;padding:8px;margin-top:4px;border:2px solid var(--azul-medio);border-radius:5px;"></label>
-      </div>
-      <div id="np-bar-wrap" style="display:none;margin-top:10px;">
-        <div style="display:flex;gap:10px;">
-          <label style="flex:1;font-size:14px;">Serving size (ml)<br><input id="np-serving-ml" type="number" min="1" step="1" value="50" ${inp}></label>
-          <label style="flex:1;font-size:14px;">Bottle size (ml)<br><input id="np-botella-ml" type="number" min="1" step="1" value="750" ${inp}></label>
-        </div>
-        <p style="font-size:13px;color:var(--ink-soft);margin:6px 0 0;">Stock is counted in servings. 1 bottle (750 ml) ≈ 15 servings at 50 ml.</p>
-      </div>
-      <div style="display:flex;gap:10px;margin-top:10px;">
-        <label style="flex:1;font-size:14px;">${t("form.salePrice")}<br>
-          <input id="np-precio" type="number" min="0" step="any" ${inp}></label>
-        <label style="flex:1;font-size:14px;">${t("form.cost")}<br>
-          <input id="np-costo" type="number" min="0" step="any" ${inp}></label>
-      </div>
-      <!-- PRECIO DE CASA / ARTISTA (JFC/Belén 2026-09-15): ver la otra copia del
+${ocAltaTipoPrecioHtml()}      <!-- PRECIO DE CASA / ARTISTA (JFC/Belén 2026-09-15): ver la otra copia del
            alta arriba. Los IDs np-* están duplicados a propósito (dos plantillas
            de alta); guardarNuevoProducto lee por scope.querySelector el activo. -->
       <label style="display:block;margin-top:10px;font-size:14px;">House / Artist price (optional)<br>
@@ -4665,24 +5030,7 @@ async function abrirAltaProducto(){
         <input id="np-pct-asociado" type="number" min="0" max="100" step="0.01" inputmode="decimal" placeholder="${t("form.assocPctPh")}" value="" ${inp}></label>
       <div style="font-size:13px;margin-top:4px;">${t("form.assocPctHint")}</div>
       ${flechaComisionHtml("np-direccion", "casaPaga")}
-      <label style="display:flex;align-items:center;gap:8px;margin-top:14px;font-size:15px;font-weight:700;">
-        <input id="np-perecible" type="checkbox" style="width:20px;height:20px;"> <span>${t("form.expiresQ")}</span></label>
-      <!-- v361: producto exento de impuesto (comida, libros... según el país). -->
-      <label style="display:flex;align-items:center;gap:8px;margin-top:10px;min-height:44px;font-size:15px;font-weight:700;">
-        <input id="np-exento" type="checkbox" style="width:20px;height:20px;"> <span>${t("form.taxExempt")}</span></label>
-      <!-- v557: "Pieza unica / no se repone". Marcada (por defecto) = sus avisos de reposicion van al panel plegable Avisos. Desmarcada = alertas normales. Perecederos: siempre logica normal. -->
-      <label style="display:flex;align-items:center;gap:8px;margin-top:6px;min-height:44px;font-size:15px;font-weight:700;">
-        <input id="np-unica" type="checkbox" checked style="width:20px;height:20px;"> <span>${t("form.piezaUnica")}</span></label>
-      <div id="np-fecha-wrap" style="display:none;margin-top:8px;">
-        <label style="display:block;font-size:14px;">${t("form.expiryDate")}<br>
-          <input id="np-fecha" type="date" ${inp}></label>
-        <label style="display:block;margin-top:8px;font-size:14px;">${t("form.sellOrder")}<br>
-          <select id="np-metodo" ${inp}>
-            <option value="FIFO">${t("form.fifo")}</option>
-            <option value="LIFO">${t("form.lifo")}</option>
-          </select></label>
-      </div>
-      <div id="np-msg" style="font-size:14px;margin-top:10px;font-weight:700;"></div>
+${ocAltaCaducidadHtml()}      <div id="np-msg" style="font-size:14px;margin-top:10px;font-weight:700;"></div>
       <button class="ir" style="margin-top:12px;" onclick="crearProductoNuevo('')">${t("form.saveProduct")}</button>
     </div>`;
   document.getElementById("np-perecible").addEventListener("change", (e) => {
@@ -4710,6 +5058,7 @@ async function abrirAltaProducto(){
     }
   } catch (_) {}
   modal.classList.add("activo");
+  activarTecladoProducto(body, "np", 'button[onclick^="crearProductoNuevo"]');
 }
 
 document.getElementById("btnEscanear").addEventListener("click", ejecutarEscaneo);
@@ -4857,7 +5206,7 @@ async function venderUno(id){
    mano (REGLA 1b), traducido a inglés (friendly es la app en inglés), reusando
    los helpers propios de friendly (pintarFicha/mostrarToastAnular/cargarGridVender). */
 let _ventaInfoProductoCache = null;
-async function abrirPanelVentaInfo(id, esTicket){
+async function abrirPanelVentaInfo(id, esTicket, clienteElegido = ""){
   let p, clientes = [];
   try { p = await (await fetch(`${API}/productos/${id}`)).json(); }
   catch (err) { console.error("[abrirPanelVentaInfo]", err); await ocAlert("Could not reach the server."); return; }
@@ -4874,6 +5223,7 @@ async function abrirPanelVentaInfo(id, esTicket){
   const inp = 'style="width:100%;padding:8px;margin-top:4px;border:2px solid var(--azul-medio);border-radius:4px;"';
   const req = esTicket ? ' <span style="color:var(--rojo-ink,#a3392a);">*</span>' : '';
   const esBar = p.tipoProducto === "bar";
+  const esAtajos = window.OCI18n?.locale()?.startsWith("es");
   const vencido = !!(p.perecible && p.diasParaVencer < 0);
   const _servPorBotella = esBar ? Math.max(1, Math.round((Number(p.botellaMl) || 750) / (Number(p.servingMl) || 50))) : 0;
   /* TÍTULO DEL PANEL DE VENTA TRADUCIBLE EN VIVO (JFC 2026-09-22, cierra el
@@ -4987,8 +5337,14 @@ async function abrirPanelVentaInfo(id, esTicket){
           style="margin-left:6px;font-size:13px;font-weight:700;padding:4px 9px;border:2px solid var(--azul-medio,#2c4a68);border-radius:6px;background:transparent;color:var(--azul-medio,#2c4a68);cursor:pointer;">✎</button>
         <input id="vi-pagador" type="text" data-i18n-attr="placeholder:sale.phGroup" placeholder="${escHtml(t("sale.phGroup"))}" style="display:none;width:100%;padding:8px;margin-top:4px;border:2px solid var(--azul-medio);border-radius:4px;"></label>
       ${(!esBar && !esTicket) ? `
-      <label id="vi-cant-wrap" style="display:block;margin-top:10px;font-size:14px;"><span data-i18n="sale.lblQty">${escHtml(t("sale.lblQty"))}</span><br>
-        <input id="vi-cantidad" type="number" min="1" step="1" value="1" ${inp}></label>` : ""}
+      <div id="vi-cant-wrap" style="margin-top:10px;font-size:14px;">
+        <label for="vi-cantidad" data-i18n="sale.lblQty">${escHtml(t("sale.lblQty"))}</label>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <button type="button" data-vi-step="-1" aria-label="${esAtajos ? "Disminuir cantidad" : "Decrease quantity"}" style="min-width:44px;min-height:44px;color:#152840;background:#FFFFFF;border:2px solid #152840;border-radius:8px;">−</button>
+          <div style="flex:1;min-width:0;"><input id="vi-cantidad" type="number" inputmode="numeric" min="1" step="1" value="1" ${inp}></div>
+          <button type="button" data-vi-step="1" aria-label="${esAtajos ? "Aumentar cantidad" : "Increase quantity"}" style="min-width:44px;min-height:44px;color:#152840;background:#FFFFFF;border:2px solid #152840;border-radius:8px;">+</button>
+        </div>
+      </div>` : ""}
       <!-- Compacto (JFC 2026-09-08): Payment method + Cortesía + Fiado en UNA
            línea, sin estirar el modal hacia abajo. -->
       <div style="margin-top:10px;display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;">
@@ -5038,11 +5394,36 @@ async function abrirPanelVentaInfo(id, esTicket){
       <p id="vi-impuesto" style="display:none;font-size:15px;font-weight:700;margin:10px 0 0;color:#0F1923 !important;-webkit-text-fill-color:#0F1923 !important;"></p>
       <div id="vi-msg" role="status" aria-live="polite" style="font-size:14px;margin-top:10px;font-weight:700;"></div>
       <div class="acciones-rapidas" style="margin-top:12px;display:flex;gap:10px;flex-wrap:wrap;">
-        <button class="vender" onclick="confirmarVentaConInfo(${argHtml(p.id)}, ${esTicket ? "true" : "false"})" data-i18n="sale.btnConfirm" ${vencido ? "disabled" : ""}>${escHtml(t("sale.btnConfirm"))}</button>
+        <button type="button" id="vi-confirmar" class="vender" onclick="confirmarVentaConInfo(${argHtml(p.id)}, ${esTicket ? "true" : "false"})" ${vencido ? "disabled" : ""}><span data-i18n="sale.btnConfirm">${escHtml(t("sale.btnConfirm"))}</span><span id="vi-total"></span></button>
         <button onclick="cancelarPanelVentaInfo()" data-i18n="sale.btnCancel">${escHtml(t("sale.btnCancel"))}</button>
       </div>
     </div>`;
   overlay.style.display = "flex";
+  const cantidad = caja.querySelector("#vi-cantidad");
+  const confirmar = caja.querySelector("#vi-confirmar");
+  caja.querySelectorAll("[data-vi-step]").forEach(b => {
+    b.onclick = () => {
+      if (Number(b.dataset.viStep) > 0) cantidad.stepUp();
+      else cantidad.stepDown();
+      cantidad.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+  });
+  caja.onkeydown = ev => {
+    if (ev.isComposing || ev.defaultPrevented) return;
+    if (ev.key === "Escape") {
+      ev.preventDefault();
+      ev.stopPropagation();
+      cancelarPanelVentaInfo();
+    } else if (ev.key === "Enter" && !ev.repeat && !confirmar.disabled &&
+        ev.target.matches('input[type="text"],input[type="number"]') &&
+        !ev.target.id.startsWith("vi-newcli-")) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      confirmar.click();
+    }
+  };
+  caja.tabIndex = -1;
+  caja.focus({ preventScroll: true });
   const selCli = document.getElementById("vi-cliente");
   // JFC 2026-09-04: "+ New" abre un mini-form INLINE en la fila siguiente (sin
   // modal posterior). Al guardar, se crea el cliente, se agrega al select y
@@ -5125,12 +5506,12 @@ async function abrirPanelVentaInfo(id, esTicket){
       _pt.addEventListener("click", () => {
         const abrir = _pb.style.display === "none";
         _pb.style.display = abrir ? "block" : "none";
-        if (abrir) { if (!_pi.value) _pi.value = Number(precioEntradaElegido(p) ?? p.precio).toFixed(2); _pi.focus(); _pi.select(); }
+        if (abrir) { if (!_pi.value) { _pi.value = Number(precioEntradaElegido(p) ?? p.precio).toFixed(2); _pi.dispatchEvent(new Event("input", { bubbles: true })); } _pi.focus(); _pi.select(); }
       });
       const _casaBtn = document.getElementById("vi-precio-casa-btn");
-      if (_casaBtn) _casaBtn.addEventListener("click", () => { _pi.value = Number(p.precioCasa).toFixed(2); _pi.focus(); });
+      if (_casaBtn) _casaBtn.addEventListener("click", () => { _pi.value = Number(p.precioCasa).toFixed(2); _pi.dispatchEvent(new Event("input", { bubbles: true })); _pi.focus(); });
       const _listaBtn = document.getElementById("vi-precio-lista-btn");
-      if (_listaBtn) _listaBtn.addEventListener("click", () => { _pi.value = Number(p.precio).toFixed(2); _pi.focus(); });
+      if (_listaBtn) _listaBtn.addEventListener("click", () => { _pi.value = Number(p.precio).toFixed(2); _pi.dispatchEvent(new Event("input", { bubbles: true })); _pi.focus(); });
     }
   }
   // CORTESÍA / FIADO (JFC 2026-09-08). Cortesía = sin precio (el costo sí cuenta);
@@ -5185,7 +5566,12 @@ async function abrirPanelVentaInfo(id, esTicket){
     } catch (_) {}
   };
   selCli.addEventListener("change", avisarCredito);
-  avisarCredito();
+  if (clienteElegido && Array.from(selCli.options).some(o => o.value === clienteElegido)) {
+    selCli.value = clienteElegido;
+    selCli.dispatchEvent(new Event("change", { bubbles: true }));
+  } else {
+    avisarCredito();
+  }
   /* v361: impuesto de ESTA venta, con la configuración del cuaderno. Solo
      informa; el cálculo que se guarda lo hace el backend al confirmar. */
   let _viCfgImp = null;
@@ -5193,20 +5579,35 @@ async function abrirPanelVentaInfo(id, esTicket){
     const el2 = document.getElementById("vi-impuesto");
     if (!el2) return;
     const c = _viCfgImp;
-    if (!c || !c.activo || !(c.tasa > 0) || p.exentoImpuesto) { el2.style.display = "none"; return; }
-    const g = (id) => document.getElementById(id);
-    const cant = Math.max(1, Number((g("vi-servings") || g("vi-cantidad") || g("vi-personas") || {}).value) || 1); // v430: ticket = personas
+    const g = (id) => caja.querySelector("#" + id);
+    const cant = Math.max(1, Number((g("vi-servings") || cantidad || g("vi-personas") || {}).value) || 1); // v430: ticket = personas
     const ov = g("vi-precio-override");
-    const precio = (ov && ov.value !== "" && isFinite(Number(ov.value))) ? Number(ov.value) : Number(precioEntradaElegido(p) ?? p.precio) || 0;
-    const baseC = (g("vi-cortesia") && g("vi-cortesia").checked) ? 0 : Math.round(precio * cant * 100);
-    if (baseC <= 0) { el2.style.display = "none"; return; }
-    const montoC = c.modo === "agregado" ? Math.round(baseC * c.tasa / 100) : baseC - Math.round(baseC / (1 + c.tasa / 100));
+    const cortesia = !!g("vi-cortesia")?.checked;
+    const manual = ov && ov.value !== "" ? Number(ov.value) : null;
+    const precio = manual ?? Number(precioEntradaElegido(p) ?? (cantidad ? p.precioRebajado : null) ?? p.precio);
+    const precioCentavos = precio >= 0 && Number.isFinite(precio) ? Math.round(precio + "e2") : NaN;
+    const baseC = cortesia ? 0 : cantidad ? precioCentavos * cant : Math.round(precio * cant * 100);
+    const gravado = c && c.activo && c.tasa > 0 && !p.exentoImpuesto;
+    const montoC = !gravado ? 0 : c.modo === "agregado" ? Math.round(baseC * c.tasa / 100) : baseC - Math.round(baseC / (1 + c.tasa / 100));
+    const total = g("vi-total");
+    const totalCentavos = baseC + (gravado && c.modo === "agregado" ? montoC : 0);
+    if (total && cantidad) {
+      const entradasValidas = cantidad.value !== "" && cantidad.checkValidity() &&
+        (cortesia || !ov || ov.checkValidity());
+      total.textContent = !caja.querySelector("#vi-confirmar")?.disabled && entradasValidas && Number.isSafeInteger(totalCentavos) && (c || cortesia || p.exentoImpuesto)
+        ? " · " + fmtMoney(totalCentavos / 100) : "";
+    }
+    if (!gravado || !(baseC > 0)) { el2.style.display = "none"; return; }
     el2.textContent = c.modo === "agregado"
       ? t("sale.taxAdded").replace("{name}", c.nombre).replace("{rate}", c.tasa).replace("{tax}", fmtMoney(montoC / 100)).replace("{total}", fmtMoney((baseC + montoC) / 100))
       : t("sale.taxIncluded").replace("{name}", c.nombre).replace("{rate}", c.tasa).replace("{tax}", fmtMoney(montoC / 100));
     el2.style.display = "block";
   };
-  fetch(`${API}/config/impuesto`).then((r) => r.json()).then((c) => { _viCfgImp = c; pintarImpuestoVenta(); }).catch(() => {});
+  fetch(`${API}/config/impuesto`).then(r => r.ok ? r.json() : null).then(c => {
+    if (!c || !caja.contains(confirmar)) return;
+    _viCfgImp = c;
+    pintarImpuestoVenta();
+  }).catch(() => {});
   ["vi-cantidad", "vi-servings", "vi-precio-override", "vi-personas", "vi-modalidad"].forEach((id) => { const e3 = document.getElementById(id); if (e3) { e3.addEventListener("input", pintarImpuestoVenta); e3.addEventListener("change", pintarImpuestoVenta); } });
   const modalidad = document.getElementById("vi-modalidad");
   if (modalidad) modalidad.addEventListener("change", () => {
@@ -5215,8 +5616,9 @@ async function abrirPanelVentaInfo(id, esTicket){
     if (lealtad) lealtad.dataset.precio = precio ?? p.precio;
     if (selCli) selCli.dispatchEvent(new Event("change", { bubbles: true }));
   });
-  { const cc = document.getElementById("vi-cortesia"); if (cc) cc.addEventListener("change", pintarImpuestoVenta); }
+  { const cc = document.getElementById("vi-cortesia"); if (cc) cc.addEventListener("change", pintarImpuestoVenta); if (chkFia) chkFia.addEventListener("change", pintarImpuestoVenta); }
   _viPintarImpuesto = pintarImpuestoVenta;
+  pintarImpuestoVenta();
   if (esBar) {
     const sInp = document.getElementById("vi-servings");
     const bEl = document.getElementById("vi-botellas");
@@ -5245,7 +5647,7 @@ function cancelarPanelVentaInfo(){
   const overlay = document.getElementById("oc-ventainfo-overlay");
   if (overlay) overlay.style.display = "none";
   const caja = document.getElementById("oc-ventainfo-caja");
-  if (caja) caja.innerHTML = "";
+  if (caja) { caja.onkeydown = null; caja.innerHTML = ""; }
   _ventaInfoProductoCache = null;
   window._viRefrescarTextos = null; _viBarActualizar = null;
 }
@@ -5286,8 +5688,11 @@ async function confirmarVentaConInfo(id, esTicket){
     (_ovEl.validity.badInput || (_ovRaw !== "" &&
       (!Number.isFinite(_ovNum) || _ovNum < 0 || !_ovEl.checkValidity())));
   const _tieneOverride = !_cortesiaOn && Number.isFinite(_ovNum) && _ovNum >= 0;
+  const eventoVenta=infoEventoActivo();
   const info = {
-    fechaVenta: g("vi-fecha-venta"), fechaEvento: g("vi-fecha"), numPersonas: g("vi-personas"), nombrePagador: g("vi-pagador"),
+    ...eventoVenta,
+    ...(esTicket ? {fechaEventoTicket:g("vi-fecha")} : {}),
+    fechaVenta: g("vi-fecha-venta"), fechaEvento: g("vi-fecha") || (!esTicket && eventoVenta ? eventoVenta.fechaEvento : ""), numPersonas: g("vi-personas"), nombrePagador: g("vi-pagador"),
     formaPago: _fiadoOn ? "fiado" : g("vi-forma-pago"),
     /* A durable fiado sale includes its debt obligation in the same sale. */
     ...(_fiadoOn && clienteId ? { fiadoAtomico: true } : {}),
@@ -5433,6 +5838,7 @@ async function confirmarVentaConInfo(id, esTicket){
 async function cargarVentasSold(){
   const cont = document.getElementById("ventasSoldLista");
   if (!cont) return;
+  cont._ocEditarVenta = null;
   const audit = document.getElementById("ventasSoldAudit");
   if (audit) audit.innerHTML = ""; // A failed reload must not leave yesterday's totals visible.
   cont.innerHTML = '<p style="color:var(--ink-soft);font-size:14px;">Loading…</p>';
@@ -5459,16 +5865,21 @@ async function cargarVentasSold(){
   const _opcionesAudit = {
     lang: window.OCI18n && window.OCI18n.getLang(),
     onFilter: (ids, activo) => { _filtroVS.ids = activo ? new Set(ids) : null; _aplicarFiltroVS(); },
-    onEdit: (id) => {
+    onEdit: (id, fromLink) => {
       const _buscarFila = () => Array.prototype.find.call(cont.querySelectorAll('.oc-vs-row'), (r) => String(r.getAttribute('data-id')) === String(id));
       let row = _buscarFila();
       if (!row && _montarVS) { _montarVS(new Set([String(id)])); row = _buscarFila(); } // C239
-      if (!row) return;
+      if (!row) return false;
       row.style.display = '';
       const editor = row.querySelector('.oc-vs-editor');
       _llenarClientesVS(row, id); // C237
-      if (editor) editor.style.display = 'block';
+      const edit = row.querySelector('.oc-vs-edit');
+      if (edit && editor) editor.style.display = 'block';
+      const focus = edit && editor ? editor.querySelector('input:not(:disabled),select:not(:disabled)') : null;
+      if (focus) focus.focus({preventScroll:true});
+      if (!edit && fromLink) void ocAlert(_tx('You can view this sale here. Your current access does not allow editing.', 'Puedes consultar esta venta aquí. Tu acceso actual no permite editarla.'));
       try { row.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (_) { row.scrollIntoView(); }
+      return true;
     }
   };
   if (window.OCSalesAuditUI) window.OCSalesAuditUI.mount(document.getElementById("ventasSoldAudit"), rows, _opcionesAudit);
@@ -5549,8 +5960,8 @@ async function cargarVentasSold(){
       </div>
       <div class="oc-vs-editor" style="display:none;margin-top:10px;padding-top:10px;border-top:1px solid var(--linea,#D7E0E8);">
         <div style="display:flex;gap:10px;flex-wrap:wrap;">
-          <label style="font-size:13px;flex:1;min-width:90px;">${_tx("Quantity","Cantidad")}<br><input class="vs-cant" type="number" min="1" step="1" value="${v.cantidad}" ${bloqueada ? "disabled" : ""} style="width:100%;padding:6px;border:2px solid var(--azul-medio);border-radius:4px;"></label>
-          <label style="font-size:13px;flex:1;min-width:110px;">${_tx("Unit price ($)","Precio unitario ($)")}<br><input class="vs-precio" type="number" min="0" step="any" value="${Number(v.precioUnit) || 0}" ${bloqueada ? "disabled" : ""} title="Correct the amount if it was entered wrong" style="width:100%;padding:6px;border:2px solid var(--azul-medio);border-radius:4px;"></label>
+          <label style="font-size:13px;flex:1;min-width:90px;">${_tx("Quantity","Cantidad")}<br><input class="vs-cant" type="number" min="1" step="1" value="${escHtml(v.cantidad ?? "")}" ${bloqueada ? "disabled" : ""} style="width:100%;padding:6px;border:2px solid var(--azul-medio);border-radius:4px;"></label>
+          <label style="font-size:13px;flex:1;min-width:110px;">${_tx("Unit price ($)","Precio unitario ($)")}<br><input class="vs-precio" type="number" min="0" step="any" value="${escHtml(v.precioUnit ?? "")}" ${bloqueada ? "disabled" : ""} title="Correct the amount if it was entered wrong" style="width:100%;padding:6px;border:2px solid var(--azul-medio);border-radius:4px;"></label>
           <label style="font-size:13px;flex:1 1 100%;min-width:120px;">${_tx("Customer","Cliente")}<br>
             <select class="vs-cliente" ${bloqueada && !v.clienteId && v.formaPago !== 'fiado' ? 'data-first-debtor="true"' : ''} ${(bloqueada || v.formaPago === "fiado") ? "disabled" : ""} style="width:100%;padding:6px;border:2px solid var(--azul-medio);border-radius:4px;">${_opcionCliInicial(v)}</select></label>
           <label style="font-size:13px;flex:1;min-width:120px;">${_tx("Payment method","Forma de pago")}<br>
@@ -5625,6 +6036,11 @@ async function cargarVentasSold(){
       };
       // v489: send the customer only when it changed, so an untouched editor
       // never trips the backend's receipt/settlement guards.
+      if (!row.querySelector(".vs-precio").disabled && (!payload.cantidad || !payload.precioUnit)) {
+        msg.style.color = "var(--rojo-ink,#a3392a)";
+        msg.textContent = _tx("Enter the quantity and price from the original receipt.", "Ingresa la cantidad y el precio del recibo original.");
+        return;
+      }
       const _ventaVS = rows.find(v => v.id === id) || {};
       const _selCli = row.querySelector(".vs-cliente");
       const _cliElegido = _selCli ? _selCli.value : (_ventaVS.clienteId || "");
@@ -5694,6 +6110,7 @@ async function cargarVentasSold(){
     if (wrap) wrap.insertAdjacentHTML("beforebegin", html); else cont.insertAdjacentHTML("beforeend", html);
     cont.querySelectorAll(".oc-vs-row").forEach(_wireSoldRow);
   };
+  cont._ocEditarVenta = _opcionesAudit.onEdit;
   const btnMoreVS = cont.querySelector("#oc-vs-show-more");
   if (btnMoreVS) {
     btnMoreVS.addEventListener("click", () => {
@@ -5853,14 +6270,22 @@ async function ajustar(id, delta){
 // --- VISTA ETIQUETAS ---
 async function cargarEtiquetas(){
   const grid = document.getElementById("gridEtiquetas");
+  if (!grid) return;
+  const revision = grid.__f123Read = (grid.__f123Read || 0) + 1;
+  const contexto = () => JSON.stringify([ubicacionActual, window.OC_AUTH_SESSION_EPOCH || 0, window.OCTienda?.cuadernoId?.(), window.OCAuth?.rolActual?.(), window.OCAuth?.usuarioActual?.()?.id]);
+  const inicio = contexto();
+  const vigente = () => grid.__f123Read === revision && document.getElementById("gridEtiquetas") === grid && contexto() === inicio;
+  if (grid.__f123Scope !== inicio) { grid.innerHTML = ""; grid.__f123Scope = inicio; }
   let productos;
   try {
     const res = await fetch(`${API}/productos?ubicacionId=${ubicacionActual}`);
+    if (res.ok === false) throw new Error("Labels unavailable");
     productos = await res.json();
   } catch (_) {
-    grid.innerHTML = `<p>${window.t("err.labelsLoad")}</p>`;
+    if (vigente()) grid.innerHTML = `<p>${window.t("err.labelsLoad")}</p>`;
     return;
   }
+  if (!vigente()) return;
   if (!Array.isArray(productos)){
     grid.innerHTML = `<p>${window.t("err.labelsRead")}</p>`;
     return;
@@ -5868,7 +6293,7 @@ async function cargarEtiquetas(){
   // Mismo patrón escHtml que el resto del archivo (pintarFicha, el log,
   // el escáner, la grilla de inventario) — esta era la última vista que
   // insertaba nombre/SKU crudos en innerHTML. XSS almacenado cerrado aquí.
-  grid.innerHTML = productos.map(p => `
+  const tarjetas = lista => lista.map(p => `
     <div class="etiqueta-card tag-card" onclick="abrirEtiqueta(${argHtml(p.id)})">
       <div class="nombre-prod">${escHtml(p.nombre)}</div>
       <div class="precio-prod">${fmtMoney(p.precio)}</div>
@@ -5876,6 +6301,47 @@ async function cargarEtiquetas(){
       ${p.perecible ? `<div style="font-size:13px;font-weight:700;color:var(--rust-ink);margin-top:4px;">🕓 Perecible</div>` : ""}
     </div>
   `).join("");
+  // H18: preserve the existing small-list UI. For large lists keep only a
+  // bounded page in the DOM, but search the entire verified snapshot.
+  const LIMITE = 60;
+  if (productos.length <= LIMITE) { grid.innerHTML = tarjetas(productos); return; }
+  const es = document.documentElement.lang === "es";
+  grid.innerHTML = `<div style="grid-column:1/-1">
+    <input type="search" id="oc-label-query" aria-label="${es ? "Buscar etiquetas" : "Search labels"}" placeholder="${es ? "Nombre, SKU o código" : "Name, SKU or barcode"}">
+    <button type="button" id="oc-label-prev" class="ir">${es ? "Anterior" : "Previous"}</button>
+    <button type="button" id="oc-label-next" class="ir">${es ? "Siguiente" : "Next"}</button>
+    <span id="oc-label-count" role="status" aria-live="polite"></span>
+  </div><div id="oc-label-page" style="display:contents"></div>`;
+  const buscar = grid.querySelector("#oc-label-query"), anterior = grid.querySelector("#oc-label-prev"),
+    siguiente = grid.querySelector("#oc-label-next"), contador = grid.querySelector("#oc-label-count"),
+    pagina = grid.querySelector("#oc-label-page");
+  const normalizar = v => String(v ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const indice = productos.map(p => [p, normalizar([p.nombre, p.sku, p.barcode].join(" "))]);
+  let offset = 0, lista = productos;
+  function pintarPagina() {
+    if (!vigente()) return;
+    pagina.innerHTML = tarjetas(lista.slice(offset, offset + LIMITE));
+    pagina.querySelectorAll('.etiqueta-card').forEach(card => {
+      card.tabIndex = 0; card.setAttribute('role','button');
+      card.addEventListener('keydown', ev => {
+        if (!vigente() || ev.repeat || ev.isComposing || (ev.key !== 'Enter' && ev.key !== ' ')) return;
+        ev.preventDefault(); card.click();
+      });
+    });
+    anterior.disabled = offset === 0;
+    siguiente.disabled = offset + LIMITE >= lista.length;
+    contador.textContent = (lista.length ? offset + 1 : 0) + "–" + Math.min(offset + LIMITE, lista.length) + " / " + lista.length;
+  }
+  pagina.addEventListener('click', ev => { if (!vigente()) { ev.preventDefault(); ev.stopImmediatePropagation(); } }, true);
+  buscar.addEventListener("input", () => {
+    if (!vigente()) return;
+    const q = normalizar(buscar.value.trim());
+    lista = q ? indice.filter(x => x[1].includes(q)).map(x => x[0]) : productos;
+    offset = 0; pintarPagina();
+  });
+  anterior.addEventListener("click", () => { if (offset >= LIMITE) { offset -= LIMITE; pintarPagina(); } });
+  siguiente.addEventListener("click", () => { if (offset + LIMITE < lista.length) { offset += LIMITE; pintarPagina(); } });
+  pintarPagina();
 }
 
 async function abrirEtiqueta(id){
@@ -5884,7 +6350,9 @@ async function abrirEtiqueta(id){
   let res, data;
   try {
     res = await fetch(`${API}/productos/${id}/etiqueta`);
+    if (!res.ok) throw new Error("Label unavailable");
     data = await res.json();
+    if (!data || !data.producto || typeof data.producto.nombre !== "string") throw new Error("Invalid label");
   } catch (err) {
     console.error("[abrirEtiqueta]", err);
     await ocAlert("Could not reach the server. Check your connection and try again.");
@@ -5954,39 +6422,55 @@ function mostrarMenuBarcode(e, svgBarcode, producto){
 function imprimirSoloBarcode(svgBarcode, producto){
   if (!svgBarcode || !producto) return;
   document.body.classList.add("oc-print-barcode-only");
-  const limpiar = () => document.body.classList.remove("oc-print-barcode-only");
-  window.addEventListener("afterprint", limpiar, { once:true });
-  window.print();
-  setTimeout(limpiar, 1500); // Safari puede omitir afterprint al cancelar.
+  let timer;
+  const limpiar=()=>{
+    clearTimeout(timer);
+    window.removeEventListener("afterprint",limpiar);
+    document.body.classList.remove("oc-print-barcode-only");
+  };
+  window.addEventListener("afterprint",limpiar,{once:true});
+  timer=setTimeout(limpiar,1500); // Safari puede omitir afterprint al cancelar.
+  try{window.print()}catch(e){limpiar();throw e}
 }
 
 function guardarBarcodeComoImagen(svgBarcode, producto){
-  const svgBlob = new Blob([svgBarcode], { type: "image/svg+xml;charset=utf-8" });
-  const url = URL.createObjectURL(svgBlob);
-  const img = new Image();
-  img.onload = () => {
-    const escala = 3;
-    const canvas = document.createElement("canvas");
-    canvas.width = img.width * escala;
-    canvas.height = img.height * escala;
-    const ctx = canvas.getContext("2d");
-    ctx.fillStyle = "#fff";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-    URL.revokeObjectURL(url);
-    canvas.toBlob((blob) => {
-      canvas.width = 0; canvas.height = 0;
-      img.onload = img.onerror = null; img.src = "";
-      if (!blob) return;
-      const pngUrl = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = pngUrl;
-      a.download = `barcode-${producto.sku || producto.barcode}.png`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(pngUrl), 1500);
-    }, "image/png");
-  };
-  img.src = url;
+  return new Promise(resolve=>{
+    let img,canvas,url,timer,terminado=false;
+    const finish=ok=>{
+      if(terminado)return;terminado=true;clearTimeout(timer);
+      if(url)try{URL.revokeObjectURL(url)}catch(_){}
+      if(canvas){canvas.width=0;canvas.height=0}
+      if(img){img.onload=img.onerror=null;img.src=""}
+      resolve(ok);
+    };
+    try{
+      const svgBlob=new Blob([svgBarcode],{type:"image/svg+xml;charset=utf-8"});
+      url=URL.createObjectURL(svgBlob);img=new Image();
+      timer=setTimeout(()=>finish(false),15000);
+      img.onerror=()=>finish(false);
+      img.onload=()=>{
+        try{
+          if(!img.width||!img.height)return finish(false);
+          canvas=document.createElement("canvas");canvas.width=img.width*3;canvas.height=img.height*3;
+          const ctx=canvas.getContext("2d");ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);
+          ctx.drawImage(img,0,0,canvas.width,canvas.height);
+          canvas.toBlob(blob=>{
+            if(terminado)return;
+            if(!blob)return finish(false);
+            let pngUrl,ok=false;
+            try{
+              pngUrl=URL.createObjectURL(blob);
+              const a=document.createElement("a");a.href=pngUrl;a.download=`barcode-${producto.sku||producto.barcode}.png`;a.click();ok=true;
+            }catch(_){}finally{
+              if(pngUrl)setTimeout(()=>URL.revokeObjectURL(pngUrl),1500);
+              finish(ok);
+            }
+          },"image/png");
+        }catch(_){finish(false)}
+      };
+      img.src=url;
+    }catch(_){finish(false)}
+  });
 }
 
 function cerrarModalEtiqueta(){
@@ -6115,6 +6599,10 @@ async function renderGestionPromotoras(){
     (prods||[]).forEach(p => { if (p.tipoProveedor === "consignacion" && p.proveedor) nombres.add(p.proveedor); });
     proveedoresConsig = [...nombres].sort((a,b) => a.localeCompare(b));
   } catch (_) { proveedoresConsig = []; }
+  const anterior = box.querySelector("[data-comm-directory-fold]");
+  const abierto = !anterior || anterior.open;
+  const buscarAnterior = box.querySelector("#promBuscar");
+  const queryAnterior = buscarAnterior ? buscarAnterior.value : "";
   box.innerHTML = `
     <h3 class="seccion" style="font-size:16px;margin-top:0;">${window.t("comm.g.heading")}</h3>
     <div class="tag-card" style="padding:14px;display:flex;flex-direction:column;gap:10px;">
@@ -6148,7 +6636,7 @@ async function renderGestionPromotoras(){
       <p style="font-size:14px;color:var(--ink-soft);margin:0;">${window.t("comm.g.dualRoleNote")}</p>
     </div>
     <p id="promMsg" style="font-size:14px;font-weight:700;margin:8px 0 0;"></p>
-    <h3 class="seccion" style="font-size:16px;margin:22px 0 0;">${window.t("comm.g.listHeading")}</h3>
+    <details data-belen-fold data-comm-directory-fold${abierto ? " open" : ""} style="margin-top:22px;"><summary style="cursor:pointer;min-height:44px;color:var(--ink);"><h3 class="seccion" style="font-size:16px;margin:0;">${window.t("comm.g.listHeading")}</h3></summary>
     <div class="tag-card" style="padding:10px 14px;display:flex;align-items:center;gap:12px;margin-top:12px;">
       <svg width="26" height="26" viewBox="0 0 16 16" aria-hidden="true" style="flex-shrink:0;">
         <circle cx="6.6" cy="6.6" r="4.8" fill="none" stroke="var(--azul-medio,#2E6278)" stroke-width="2.2"/>
@@ -6158,14 +6646,29 @@ async function renderGestionPromotoras(){
         style="flex:1;min-width:0;padding:10px 12px;font-size:16px;border:2px solid var(--azul-medio);border-radius:4px;">
     </div>
     <p id="promBuscarConteo" style="font-size:14px;color:var(--ink-soft);margin:6px 2px 0;"></p>
-    <div id="listaPromotoras" style="margin-top:10px;"></div>`;
+    <div id="listaPromotoras" style="margin-top:10px;"></div></details>`;
   _promotorasVivasCache = lista.slice().sort((a, b) => a.nombre.localeCompare(b.nombre));
   window.OCPromotorasCache = _promotorasVivasCache;
   const buscarPromEl = document.getElementById("promBuscar");
-  renderListaPromotorasViva(buscarPromEl ? buscarPromEl.value : "");
+  if (buscarPromEl) buscarPromEl.value = queryAnterior;
+  const directorio = box.querySelector("[data-comm-directory-fold]");
+  let pintado = false;
+  const pintar = () => {
+    renderListaPromotorasViva(buscarPromEl ? buscarPromEl.value : "");
+    pintado = true;
+  };
+  if (!directorio || directorio.open || queryAnterior) pintar();
+  if (directorio && typeof directorio.addEventListener === "function") {
+    directorio.addEventListener("toggle", () => {
+      if (directorio.open && !pintado && (directorio.isConnected ?? true)) pintar();
+    });
+  }
   if (buscarPromEl && !buscarPromEl.dataset.listo) {
     buscarPromEl.dataset.listo = "1";
-    buscarPromEl.addEventListener("input", () => renderListaPromotorasViva(buscarPromEl.value));
+    buscarPromEl.addEventListener("input", () => {
+      if (directorio && !directorio.open) directorio.open = true;
+      pintar();
+    });
   }
   const inputTexto = document.getElementById("promNombre");
   const selectNombre = document.getElementById("promNombreSelect");
@@ -6220,6 +6723,16 @@ async function renderGestionPromotoras(){
     renderGestionPromotoras();
   });
 }
+function rankingComisionistasPlegable(ranking, es, titulo, tarjeta) {
+  if (!Array.isArray(ranking) || !ranking.length) return "";
+  const cont = document.getElementById("rankingComisiones");
+  const anterior = cont && cont.querySelector("[data-comm-ranking-fold]");
+  const sinAnterior = cont && cont.querySelector("[data-comm-ranking-zero]");
+  const con = [], sin = [];
+  ranking.forEach((r, i) => (r.comision === 0 ? sin : con).push(tarjeta(r, i)));
+  return '<details data-belen-fold data-comm-ranking-fold'+(!anterior || anterior.open ? ' open' : '')+' style="margin-bottom:20px;"><summary style="cursor:pointer;min-height:44px;color:var(--ink);"><h3 class="seccion" style="font-size:16px;margin-top:0;">'+titulo+'</h3></summary>'
+    +con.join("")+(sin.length?'<details data-comm-ranking-zero'+(sinAnterior && sinAnterior.open?' open':'')+'><summary style="cursor:pointer;min-height:44px;color:var(--ink);font-weight:700;">'+(es?"Sin comisiones":"No commissions")+' ('+sin.length+')</summary>'+sin.join("")+'</details>':"")+'</details>';
+}
 async function abrirEditorComisionista(id, pr){
   if (!pr) {
     try { const lista = await (await fetch(`${API}/promotoras`)).json(); pr = lista.find(x => x.id === id); } catch (_) { pr = null; }
@@ -6247,23 +6760,11 @@ async function abrirEditorComisionista(id, pr){
       </div>
       <label style="display:block;margin-top:10px;font-size:14px;">${window.t("comm.g.address")}<br><input id="oc-com-direccion" type="text" value="${escHtml(pr.direccion||'')}" ${inp}></label>
       <label style="display:block;margin-top:10px;font-size:14px;">${window.t("comm.g.notesLabel")}<br><textarea id="oc-com-notas" style="width:100%;padding:8px;margin-top:4px;border:2px solid var(--azul-medio);border-radius:4px;min-height:50px;font-family:inherit;">${escHtml(pr.notas||'')}</textarea></label>
-      <div style="margin-top:14px;font-size:14px;font-weight:700;">${window.t("comm.ed.tiers")}</div>
-      <div id="oc-com-barra">${_comisionBarraHtml(escalas)}</div>
-      <div id="oc-com-filas">${escalas.map((e, i) => _comisionFilaHtml(e.hasta, e.comision, i)).join('')}</div>
-      <button type="button" id="oc-com-agregar" style="margin-top:10px;font-size:14px;padding:6px 12px;">${window.t("comm.ed.addTier")}</button>
-      <div id="oc-com-msg" style="font-size:14px;margin-top:10px;font-weight:700;"></div>
-      <div class="acciones-rapidas" style="margin-top:12px;">
-        <button class="vender" id="oc-com-guardar">${window.t("comm.ed.save")}</button>
-        <button type="button" onclick="cerrarEditorComision()">${window.t("comm.ed.cancel")}</button>
-      </div>
+${_comisionTramosHtml(escalas, '      ')}
+${_comisionFooterHtml()}
     </div>`;
   overlay.style.display = 'flex';
-  let contador = escalas.length;
-  const agregarFila = () => {
-    caja.querySelector('#oc-com-filas').insertAdjacentHTML('beforeend', _comisionFilaHtml(100, 0, contador++));
-    _atarFilasComision(caja);
-  };
-  document.getElementById('oc-com-agregar').addEventListener('click', agregarFila);
+  _comisionAtarAgregar(caja, escalas.length);
   document.getElementById('oc-com-guardar').addEventListener('click', async () => {
     const msg = document.getElementById('oc-com-msg');
     const filas = _comisionLeerFilas(caja);
@@ -6328,32 +6829,38 @@ async function cargarGastos(){
   const cont = document.getElementById("listaGastos");
   const resumen = document.getElementById("gastosResumen");
   const fechaEl = document.getElementById("gastoFecha");
+  const revision = window._f123GastosRead = (window._f123GastosRead || 0) + 1;
+  const contexto = () => JSON.stringify([window.OC_AUTH_SESSION_EPOCH || 0, window.OCTienda?.cuadernoId?.(), window.OCAuth?.rolActual?.(), window.OCAuth?.usuarioActual?.()?.id, localStorage.getItem('f123_timezone'), localStorage.getItem('f123_lang')]);
+  const inicio = contexto();
+  const vigente = () => revision === window._f123GastosRead && inicio === contexto() && cont === document.getElementById("listaGastos") && resumen === document.getElementById("gastosResumen");
   if (fechaEl && !fechaEl.value) fechaEl.value = window.OCBusinessReadModel.day(new Date().toISOString(),localStorage.getItem('f123_timezone') || Intl.DateTimeFormat().resolvedOptions().timeZone);
   let corteFinanciero = null;
   const rolCorte = (window.OCAuth && window.OCAuth.rolActual) ? window.OCAuth.rolActual() : "";
-  if (["dueno","admin","contador","demo"].includes(rolCorte)) {
+  const verDinero = ["dueno","admin","contador"].includes(rolCorte);
+  if (verDinero) {
     try { const r = await fetch(`${API}/reporting/corte`); if(r.ok){const c=await r.json();if(c&&c.schema===1&&Array.isArray(c.ventas)&&Array.isArray(c.gastos)&&Array.isArray(c.ajustesComision))corteFinanciero=c;} } catch (_) {}
   }
   let data;
   try { const response = corteFinanciero ? {ok:true,json:async()=>({gastos:corteFinanciero.gastos})} : await fetch(`${API}/gastos`); if (!response.ok) throw new Error('expenses unavailable'); data = await response.json(); if (!data || !Array.isArray(data.gastos)) throw new Error('invalid expenses'); }
-  catch (_) { if (resumen) resumen.textContent='Expense totals unavailable.'; if (cont) cont.innerHTML = '<p style="font-size:14px;color:var(--rojo-ink,#a3392a);">Could not load expenses. Reload the view.</p>'; return; }
+  catch (_) { if (!vigente()) return; if (resumen) resumen.textContent='Expense totals unavailable.'; if (cont) cont.innerHTML = '<p style="font-size:14px;color:var(--rojo-ink,#a3392a);">Could not load expenses. Reload the view.</p>'; return; }
   const gastos = (data && data.gastos) || [];
   const zone = localStorage.getItem('f123_timezone') || Intl.DateTimeFormat().resolvedOptions().timeZone;
   const _mesActual = window.OCSalesAudit.dayOf({fecha:new Date().toISOString()},zone).slice(0,7);
   // Ingresos del mes (ventas) para el neto.
   let ventasMes = null, margenTrasGastos = null, resultadoCasa = null;
-  let ventasParaGastos = [];
+  let ventasParaGastos = null;
   /* v521 flecha de comision: comisiones del mes por direccion. Casa paga = gasto; asociado paga = ingreso
      (la parte de la casa). Monto desconocido -> null -> "—", nunca 0 inventado. Mismas ventas, cero red extra. */
   let comPaga = null, comRecibe = null;
-  try {
+  if (verDinero || window.OCExpenseReceipt) try {
     // 2026-10-13: /dashboard has no resumenMes. Use canonical sales
     // across the business just like /gastos; failed reads never invent zero.
-    const response = corteFinanciero ? {ok:true,json:async()=>corteFinanciero.ventas} : await fetch(`${API}/ventas/todas`);
+    const response = corteFinanciero ? {ok:true,json:async()=>corteFinanciero.ventas} : await fetch(`${API}/ventas/todas${verDinero ? "" : "?proyeccion=destinos"}`);
     if (!response.ok) throw new Error('sales unavailable');
     const sales = await response.json();
     if (!Array.isArray(sales)) throw new Error('invalid sales');
     ventasParaGastos = sales;
+    if (verDinero) {
     const month = _mesActual;
     const last = new Date(Number(month.slice(0,4)),Number(month.slice(5,7)),0).getDate();
     const projection=window.OCBusinessReadModel.monthly(sales,gastos,month,zone);
@@ -6365,6 +6872,7 @@ async function cargarGastos(){
     margenTrasGastos = projection.marginLessExpensesCents === null ? null : projection.marginLessExpensesCents / 100;
     comPaga = houseReport.commissionPayableCents === null ? null : houseReport.commissionPayableCents / 100;
     comRecibe = houseReport.commissionReceivableCents === null ? null : houseReport.commissionReceivableCents / 100;
+    }
   } catch (_) {}
   const totalGastos = window.OCBusinessReadModel.sum(gastos.filter(g=>!g.borrado).map(g=>window.OCBusinessReadModel.number(g.monto)));
   /* Enriquecimiento (JFC 2026-08-28): separar "este mes" de "todo el tiempo" y
@@ -6382,25 +6890,66 @@ async function cargarGastos(){
      (ni fiado ni cortesia, no anuladas/devueltas) + abonos de fiados del mes. Los creditos a
      favor (motivo con [for:] o [exp:]) NO son dinero recibido. Si algo no se puede leer: "—". */
   let recibidoMes = null;
-  try {
-    const centsVentas = ventasParaGastos.filter((v) => {
-      if (!v || v.anulada || v.devuelta) return false;
-      const fp = (v.info && v.info.formaPago) || "";
-      return fp !== "fiado" && fp !== "cortesia" && window.OCSalesAudit.dayOf(v, zone).slice(0, 7) === _mesActual;
-    }).reduce((n, v) => n + Math.round((Number(v.precioUnit) || 0) * (Number(v.cantidad) || 0) * 100), 0);
-    let centsAbonos = 0;
-    if (window.AMG && window.AMG.Hechos && window.AMG.Hechos.todos) {
-      const hs = await window.AMG.Hechos.todos();
-      hs.forEach((h) => {
-        if (!h || h.tipo !== "cartera_abono") return;
-        const d = (h.datos && h.datos.payload) ? h.datos.payload : (h.datos || {});
-        if (/\[(for|exp):/.test(String(d.motivo || ""))) return;
-        const mes = window.OCBusinessReadModel.day(new Date(Number(h.ts) || 0).toISOString(), zone).slice(0, 7);
-        if (mes === _mesActual) centsAbonos += Math.round((Number(d.monto) || 0) * 100);
-      });
+  if (verDinero) try {
+    const hechos = window.AMG && window.AMG.Hechos;
+    if (!Array.isArray(ventasParaGastos) || !hechos || typeof hechos.todos !== "function") throw new Error("Incomplete cash coverage");
+    let centsVentas = 0;
+    for (const v of ventasParaGastos) {
+      if (!v || v.borrado || v.anulada || v.devuelta) continue;
+      const fp = v.formaPago || (v.info && v.info.formaPago) || "";
+      if (fp === "fiado" || fp === "cortesia" || v.cortesia || (v.info && v.info.cortesia)) continue;
+      const dia = window.OCSalesAudit.dayOf(v, zone);
+      if (!dia) throw new Error("Unknown sale date");
+      if (dia.slice(0, 7) !== _mesActual) continue;
+      const precio = window.OCBusinessReadModel.number(v.precioUnit);
+      const cantidad = window.OCBusinessReadModel.number(v.cantidad);
+      const cents = precio === null || cantidad === null ? NaN : Math.round(precio * cantidad * 100);
+      if (!Number.isSafeInteger(cents)) throw new Error("Unknown sale amount");
+      centsVentas += cents;
     }
-    recibidoMes = (centsVentas + centsAbonos) / 100;
+    const hs = await window.AMG.Hechos.todos("cartera_abono");
+    if (!Array.isArray(hs)) throw new Error("Missing payment coverage");
+    const vistos = new Map();
+    let centsAbonos = 0;
+    for (const h of hs) {
+      if (!h || h.tipo !== "cartera_abono") continue;
+      const d = (h.datos && h.datos.payload) ? h.datos.payload : (h.datos || {});
+      const motivo = String(d.motivo || "");
+      const importe = window.OCBusinessReadModel.number(d.monto);
+      const ts = window.OCBusinessReadModel.number(h.ts);
+      const mes = ts === null ? "" : window.OCBusinessReadModel.day(new Date(ts).toISOString(), zone).slice(0, 7);
+      const cash = !/\[(for|exp):/.test(motivo);
+      const cents = importe === null ? NaN : Math.round(importe * 100);
+      const key = d.opId ? "op:" + String(d.opId) : h.id ? "fact:" + String(h.id) : "";
+      if (key) {
+        const firma = JSON.stringify([d.clienteId || "", importe, motivo, mes]);
+        const anterior = vistos.get(key);
+        if (anterior) {
+          if (anterior.firma !== firma && (!anterior.mes || !mes || anterior.mes === _mesActual || mes === _mesActual)) throw new Error("Conflicting payment operation");
+          continue;
+        }
+        vistos.set(key, { firma, mes });
+      }
+      if (!cash) continue;
+      if (!mes) throw new Error("Unknown payment date");
+      if (mes !== _mesActual) continue;
+      if (!Number.isSafeInteger(cents)) throw new Error("Unknown payment amount");
+      centsAbonos += cents;
+    }
+    const total = centsVentas + centsAbonos;
+    if (Number.isSafeInteger(total)) recibidoMes = total / 100;
   } catch (_) { recibidoMes = null; }
+  let perchasParaGastos = [];
+  if (window.OCExpenseReceipt) {
+    try {
+      const response = await fetch(`${API}/ubicaciones`);
+      if (response.ok) {
+        const shelves = await response.json();
+        if (Array.isArray(shelves)) perchasParaGastos = shelves;
+      }
+    } catch (_) {}
+  }
+  if (!vigente()) return;
   const tarjeta = (label, valor, color) => `<div style="flex:1;min-width:120px;background:#FFFFFF;border:2px solid var(--linea,#D7E0E8);border-radius:10px;padding:12px 14px;">
     <div style="font-size:13px;color:var(--ink-soft);">${label}</div>
     <div style="font-size:20px;font-weight:700;color:${color};">${valor === null ? '—' : fmtMoney(valor)}</div></div>`;
@@ -6437,6 +6986,8 @@ async function cargarGastos(){
         importe
       ]);
     });
+  function pintarFiltroGastos() {
+  if (!vigente()) return;
   const catCont = document.getElementById("gastosPorCategoria");
   if (catCont) {
     const orden = Object.entries(catDelMes).sort((a,b) => (b[1]===null?-Infinity:b[1]) - (a[1]===null?-Infinity:a[1]));
@@ -6453,20 +7004,10 @@ async function cargarGastos(){
       : "";
     catCont.querySelectorAll(".oc-gasto-chip").forEach((b) => b.addEventListener("click", () => {
       const c = b.getAttribute("data-cat");
+      if (!vigente()) return;
       _gastoCatFiltro = (c && c === _gastoCatFiltro) ? "" : c;
-      cargarGastos();
+      pintarFiltroGastos();
     }));
-  }
-  if (window.OCExpenseReceipt) {
-    let perchasParaGastos = [];
-    try {
-      const response = await fetch(`${API}/ubicaciones`);
-      if (response.ok) {
-        const shelves = await response.json();
-        if (Array.isArray(shelves)) perchasParaGastos = shelves;
-      }
-    } catch (_) {}
-    window.OCExpenseReceipt.destinations(ventasParaGastos, zone, perchasParaGastos);
   }
   if (!gastos.length) { if (cont) cont.innerHTML = '<p style="font-size:14px;color:var(--ink-soft);">No expenses recorded yet. Add the first one above.</p>'; return; }
   _gastosCache = gastos;
@@ -6483,6 +7024,9 @@ async function cargarGastos(){
       ${_puedeEditarGasto ? `<button onclick="editarGasto(${argHtml(g.id)})" title="Edit this expense" class="oc-edit-btn oc-edit-btn--warn">✎</button>` : ""}
       ${_puedeEditarGasto ? `<button onclick="anularGasto(${argHtml(g.id)})" title="Delete this expense" style="font-size:13px;padding:3px 8px;background:#FDECEA;border:1.5px solid #C0392B;border-radius:6px;color:#C0392B !important;-webkit-text-fill-color:#C0392B !important;cursor:pointer;">✕</button>` : ""}
     </div>`).join("");
+  }
+  if (window.OCExpenseReceipt) window.OCExpenseReceipt.destinations(ventasParaGastos || [], zone, perchasParaGastos);
+  pintarFiltroGastos();
 }
 async function registrarGasto(){
   if (registrarGasto.enCurso) return;
@@ -6492,8 +7036,8 @@ async function registrarGasto(){
   const msg = document.getElementById("gastoMsg");
   const concepto = (conceptoEl.value || "").trim();
   const monto = Number(montoEl.value);
-  if (!concepto) { msg.style.color = "var(--rojo-ink,#a3392a)"; msg.textContent = "Enter a description for the expense."; return; }
-  if (!Number.isFinite(monto) || monto <= 0) { msg.style.color = "var(--rojo-ink,#a3392a)"; msg.textContent = "Enter a valid amount."; return; }
+  if (!concepto) { msg.style.color = "var(--rojo-ink,#a3392a)"; msg.textContent = "Enter a description for the expense."; conceptoEl.focus(); return; }
+  if (!Number.isFinite(monto) || monto <= 0) { msg.style.color = "var(--rojo-ink,#a3392a)"; msg.textContent = "Enter a valid amount."; montoEl.focus(); return; }
   const catEl = document.getElementById("gastoCategoria");
   const categoria = catEl ? catEl.value : "other";
   const facturaEl = document.getElementById("gastoFactura");
@@ -6516,9 +7060,25 @@ async function registrarGasto(){
   conceptoEl.value = ""; montoEl.value = ""; if (facturaEl) facturaEl.value = "";
   const fotoEl = document.getElementById("gastoFoto"); if (fotoEl) fotoEl.value = "";
   msg.style.color = "var(--sim-verde-dk,#1a6e3c)"; msg.textContent = "Expense recorded.";
+  if (document.getElementById("vista-gastos")?.contains(document.activeElement)) conceptoEl.focus();
+  clearTimeout(registrarGasto.aviso);
+  registrarGasto.aviso = setTimeout(() => {
+    if (msg.textContent === "Expense recorded.") msg.textContent = "";
+  }, 4000);
   cargarGastos();
   } finally { registrarGasto.enCurso = false; }
 }
+document.getElementById("gastoConcepto")?.addEventListener("keydown", event => {
+  if (event.key !== "Enter" || event.repeat || event.isComposing) return;
+  event.preventDefault();
+  document.getElementById("gastoMonto")?.focus();
+});
+document.getElementById("gastoMonto")?.addEventListener("keydown", event => {
+  if (event.key !== "Enter" || event.repeat || event.isComposing) return;
+  event.preventDefault();
+  registrarGasto();
+});
+
 function fechaGastoVisible(fecha){
  const zone=localStorage.getItem('f123_timezone') || Intl.DateTimeFormat().resolvedOptions().timeZone;
  const day=window.OCBusinessReadModel.day(fecha,zone);
@@ -6866,7 +7426,7 @@ async function girarFlechaComision(btn){
   } catch (_) { alert(t("flecha.fallo")); }
   finally { btn.disabled = false; }
 }
-function resumenComisionPorProductoHtml(prods, cuadre){
+function resumenComisionPorProductoHtml(prods, cuadre, zeroOnly){
   // JFC 2026-09-24: esta seccion no desaparece si el mes aun no tiene filas.
   // Asi Commissions conserva siempre el orden mental: producto primero, pago por percha despues.
   /* JFC 2026-09-30 (v431): el resumen del mes ("This month" + "Everything sold") va ARRIBA de
@@ -6899,7 +7459,8 @@ function resumenComisionPorProductoHtml(prods, cuadre){
       <div class="rotulo">${label}</div>
       <div class="cifra" style="color:${color};">${fmtMoney(val)}</div></button>`;
   const _conCom = (d) => d.unid > 0 || d.socio > 0 || d.pendSocio > 0 || (d.candidatas || []).length > 0;
-  const _con = prods.filter(_conCom), _sin = prods.filter((d) => !_conCom(d));
+  const visibles = zeroOnly ? prods.filter(d=>!zeroOnly.has(String(d.productoId||d.producto))||d.socio!==0||d.pendSocio!==0||d.casaEnAsociado||d.revisarDir||(d.candidatas||[]).length||(d.moneyReview||[]).length) : prods;
+  const _con = visibles.filter(_conCom), _sin = visibles.filter((d) => !_conCom(d));
   return _secc + `<h4 class="seccion" style="font-size:14px;margin:0 0 8px;">${_ocMesComisiones ? escHtml(_ocMesEtiqueta(_ocMesComisiones)) : t("comm.totalsHeading")}</h4>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-bottom:18px;">
       ${tile(t("comm.q.withCommission"), tot.bruto, "var(--ink)")}${tile(esTotals ? t("shelves.split.associateTakes") : "Associates take", tot.socio, "var(--ink)")}
@@ -7215,19 +7776,18 @@ function resumenComisionesGlobalHtml(sales){
   const _yaFiltrado=window._ocComVentasFiltradas===sales;
   sales=_yaFiltrado?sales:window.OCCommissionHistory.filterSales({sales:_ventasTodas,..._ftxt});
   const _filtrosCard=(!window._ocComOmitirFiltros&&typeof filtrosComisionesHtml==="function")?filtrosComisionesHtml(_ventasTodas,_ftxt):""; // typeof: tests load this function alone
-  const view=window.OCCommissionHistory.project({sales:sales,group:group,lang:es?"es":"en"});
+  const projected=window.OCCommissionHistory.project({sales:sales,group:group,lang:es?"es":"en"});
+  const view={...projected,groups:window.OCCommissionHistory.visibleCommissionGroups(projected,sales)};
   const totals=view.totals;
   const money=(v,unknown)=>unknown||v===null||!Number.isFinite(v)?(es?"Por verificar":"Needs review"):fmtMoney(v);
   const tile=(name,value)=>'<div class="tag-card ventana-estado" style="padding:10px 12px;margin:0;text-align:left;box-shadow:none;">'
     +'<div class="rotulo">'+name+'</div>'
     +'<div class="cifra">'+value+'</div></div>';
-  const titles={total:es?"Todas las ventas y comisiones (RAW)":"All sales & commissions (raw)",
+  const titles={total:es?"Detalle de comisiones":"Commission details",
     producto:es?"Por producto":"By product",percha:es?"Por percha / evento":"By rack / event",
     cliente:es?"Por cliente":"By customer",comisionista:es?"Por comisionista":"By associate",
     mes:es?"Por período":"By period"};
-  const warnings=(totals.conflicts||totals.splitConflicts||totals.customerConflicts||totals.associateConflicts)
-    ?'<p role="alert" style="font-size:14px;color:var(--rojo-ink,#a3392a);margin:8px 0;">'
-      +(es?"Hay recibos o repartos por verificar.":"Some receipts or allocations need review.")+'</p>':"";
+  const warnings=window.OCCommissionHistory.reviewHtml(view,["dueno","admin"].includes(window.OCAuth?.rolActual?.()));
   const rich10=typeof flechaComisionHtml==="function";
   const metaByGroup=new Map(),saleById=new Map(),rankByPerson=new Map();
   if(rich10&&Array.isArray(sales)){
@@ -7285,7 +7845,7 @@ function resumenComisionesGlobalHtml(sales){
   }
   window._ocComHistorySaleById=saleById;
   const byGroup=new Map();
-  view.rows.forEach(function(v){
+  window.OCCommissionHistory.visibleCommissionRows(view,sales).forEach(function(v){
     let entries=byGroup.get(v.group);
     if(!entries){entries=[];byGroup.set(v.group,entries);}
     entries.push(v);
@@ -7380,11 +7940,11 @@ function resumenComisionesGlobalHtml(sales){
           comision:+r.comision.toFixed(2),diasSinVenta:Number.isFinite(ts)?Math.max(0,Math.floor((Date.now()-ts)/86400000)):null,
           topSku:top?{sku:top[0],unidades:top[1]}:null};
       }).sort(function(a,b){return b.ventasBrutas-a.ventasBrutas;});
-      const rankHtml=arr.length?'<h3 class="seccion" style="font-size:16px;margin-top:0;">'+(typeof t==="function"?t("comm.rankingHeading"):(es?"Ranking de comisionistas":"Associate ranking"))+'</h3><div style="margin-bottom:20px;">'+arr.map(function(r,i){
+      const rankHtml=rankingComisionistasPlegable(arr,es,(typeof t==="function"?t("comm.rankingHeading"):(es?"Ranking de comisionistas":"Associate ranking")),function(r,i){
         const dormido=(r.diasSinVenta!=null&&r.diasSinVenta>=7)?'<span class="badge-estado rojo" style="margin-left:8px;font-size:13px;">dormant '+r.diasSinVenta+'d</span>':"";
         const top=r.topSku?' · top SKU: '+escHtml(r.topSku.sku)+' ('+r.topSku.unidades+'u)':"";
         return '<div class="tag-card" style="display:flex;align-items:center;gap:12px;padding:12px 14px;margin-bottom:8px;"><span style="font-size:16px;font-weight:700;line-height:1;min-width:22px;">'+(i+1)+'.</span><div style="flex:1;"><strong>'+escHtml(r.nombre)+'</strong>'+dormido+'<div style="font-size:13px;color:var(--ink-soft);">'+r.ventasCount+' sold · gross '+fmtMoney(r.ventasBrutas)+top+'</div></div><strong style="color:#0B7A4B;font-size:16px;">'+fmtMoney(r.comision)+'</strong></div>';
-      }).join("")+'</div>':"";
+      });
       rankCont.innerHTML=rankHtml+matrizComisionistasHtml(arr);
     }
   }
@@ -7403,7 +7963,7 @@ function resumenComisionesGlobalHtml(sales){
     +tile(es?"Ventas":"Sales",String(totals.count))+'</div>'
     +'<h3 class="seccion" style="font-size:16px;margin:0 0 10px;">'+titles[group]+'</h3>'
     +searchBar
-    +'<div id="comm-groups-container" data-comm-groups-container>'+(cards||'<p style="font-size:14px;">'+(es?"No hay ventas registradas en esta vista.":"No recorded sales in this view.")+'</p>')+'</div>'
+    +'<div id="comm-groups-container" data-comm-groups-container>'+(cards||'<p style="font-size:14px;">'+(projected.groups.length?(es?"No hay grupos con comisiones para mostrar.":"No commission groups to display."):totals.conflicts?(es?"No hay grupos verificados para mostrar.":"No verified groups to display."):(es?"No hay ventas registradas en esta vista.":"No recorded sales in this view."))+'</p>')+'</div>'
     +moreBtn
     +'</section>';
 }
@@ -7674,6 +8234,9 @@ async function cargarComisiones(){
   const btnExport = `<button class="tecla" style="margin:0;min-height:44px;" aria-label="Export CSV" title="Export CSV" onclick="exportarComisionesCSV()">⤓ CSV</button>`; // JFC 2026-10-07: textos cortos, caben en una linea
 
   const porProducto = agruparVentasPorProducto(ventasTodas, true, _ocMesComisiones, true);
+  const monthSales=(Array.isArray(ventasTodas)?ventasTodas:[]).filter(v=>v&&v.mes===_ocMesComisiones);
+  const zeroProduct=window.OCCommissionHistory.zeroOnlyCommissionGroups(monthSales,'producto');
+  const zeroRack=window.OCCommissionHistory.zeroOnlyCommissionGroups(monthSales,'percha');
   // Product summaries carry the same review guard as the rack that pays them.
   porProducto.forEach(d=>{d.moneyReview=filas.filter(f=>f.needsReview && d.ubicacionIds.has(f.ubicacionId));});
   // v681: The automatic previous-month jump is only a temporary empty-current
@@ -7702,9 +8265,7 @@ async function cargarComisiones(){
     }
   }
   // Rec 04 + 09: ranking de asociados/as con su mejor SKU y alerta de dormido.
-  const rankHtml = (Array.isArray(ranking) && ranking.length) ? `
-    <h3 class="seccion" style="font-size:16px;margin-top:0;">${t("comm.rankingHeading")}</h3>
-    <div style="margin-bottom:20px;">${ranking.map((r, i) => {
+  const rankHtml = rankingComisionistasPlegable(ranking, document.documentElement.lang === "es", t("comm.rankingHeading"), (r, i) => {
       const med = `${i + 1}.`; // JFC 2026-09-23: sin medallas emoji (regla sin-emojis en la UI)
       const dormido = (r.diasSinVenta != null && r.diasSinVenta >= 7)
         ? `<span class="badge-estado rojo" style="margin-left:8px;font-size:13px;">dormant ${r.diasSinVenta}d</span>` : "";
@@ -7715,7 +8276,7 @@ async function cargarComisiones(){
           <div style="font-size:13px;color:var(--ink-soft);">${r.ventasCount} sold · gross ${fmtMoney(r.ventasBrutas)}${top}</div></div>
         <strong style="color:#0B7A4B;font-size:16px;">${fmtMoney(r.comision)}</strong>
       </div>`;
-    }).join("")}</div>` : "";
+    });
 
   // MEJORA 1 — Termómetro de meta animado.
   // Genera HTML de barra + etiqueta de color según el % alcanzado.
@@ -7909,8 +8470,9 @@ async function cargarComisiones(){
      para ver o corregir su trato. */
   // 2026-09-24: una percha que solo vendio de la casa (COUNTER SALES) SI tuvo ventas: no va a "sin ventas".
   const _tuvoVentas = (f) => f.estado !== "sin ventas" || (f.ventasCasa && f.ventasCasa.ventas > 0);
-  const conVentas = filas.filter(_tuvoVentas);
-  const sinVentas = filas.filter(f => !_tuvoVentas(f));
+  const filasVisibles=filas.filter(f=>!zeroRack.has(String(f.ubicacionId||f.ubicacion))||window.OCCommissionHistory.hasCommissionLedgerEvidence(f));
+  const conVentas = filasVisibles.filter(_tuvoVentas);
+  const sinVentas = filasVisibles.filter(f => !_tuvoVentas(f));
   const tarjetaPercha = f => {
     const _payRows = f.needsReview ? [] : (f.payoutBalances || []).filter(p => Number(p.due) > 0.00001);
     const _paymentStatus = f.paymentStatus || (f.estado === "pagado" ? "paid" : f.estado === "sin ventas" ? "no-sales" : "due");
@@ -7973,7 +8535,7 @@ async function cargarComisiones(){
     ${cardsHtml || `<div class="tag-card" style="text-align:left;padding:14px 16px;font-size:14px;">${t("comm.rackEmpty")}</div>`}
   </section>`;
   // JFC 2026-09-23: primero por producto; las tarjetas por percha (pagar, corregir %) al fondo.
-  cont.innerHTML = barraComisionesHtml(meses, btnWA + btnExport) + resumenComisionPorProductoHtml(porProducto, cuadreMes) + cardsSection;
+  cont.innerHTML = barraComisionesHtml(meses, btnWA + btnExport) + resumenComisionPorProductoHtml(porProducto, cuadreMes, zeroProduct) + cardsSection;
   if (window._ocMesAuto && _ocMesComisiones === window._ocMesAuto) { // v442: aviso del salto automatico
     const _hoyMes = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, "0")}`;
     cont.insertAdjacentHTML("afterbegin", `<div class="tag-card" data-commissions-auto-month role="status" style="text-align:left;padding:12px 16px;margin:0 0 14px;font-size:16px;color:var(--ink);border:2px solid #1F7A55;">${escHtml(window.tf("comm.autoPrevMonth", { nuevo: _ocMesEtiqueta(_hoyMes), anterior: _ocMesEtiqueta(window._ocMesAuto) }))}</div>`);
@@ -8197,8 +8759,8 @@ async function enviarResumenWhatsApp(){
   const L = ["*Daily summary — friendly-123*"];
   // v506: el mensaje que el dueno manda por WhatsApp no puede decir $0 si el monto es desconocido.
   L.push(rd.entra === null || rd.entra === undefined
-    ? `Today's sales: amount pending, it could not be confirmed in ${rd.ventasCount || 0} sale(s).`
-    : `Today's sales: ${fmtMoney(rd.entra)} in ${rd.ventasCount || 0} sale(s).`);
+    ? `Today's sales: amount pending, it could not be confirmed in ${rd.ventasCount ?? "—"} sale(s).`
+    : `Today's sales: ${fmtMoney(rd.entra)} in ${rd.ventasCount ?? "—"} sale(s).`);
   // JFC 2026-09-23: los pendientes se detallan por producto (antes solo "N rack(s)").
   if (totalPend > 0) {
     L.push(`Pending commissions: ${fmtMoney(totalPend)}.`);
@@ -8739,7 +9301,7 @@ async function procesarDeepLinkEditar() {
   // El enlace de producto conserva su alcance mientras el teclado espera login.
   // oc-login reintenta; consumirlo antes dejaría al admin sin la ficha elegida.
   var _sinSesionCom = tipo === "comisiones" && (!window.OCAuth || !window.OCAuth.rolActual());
-  if ((tipo === "comisionproducto" || window.parent !== window) && (!window.OCAuth || !window.OCAuth.rolActual())) return;
+  if ((tipo === "venta" || tipo === "comisionproducto" || window.parent !== window) && (!window.OCAuth || !window.OCAuth.rolActual())) return;
   var _mesEditarM = _hashEditar.match(/[&?]mes=(\d{4}-(?:0[1-9]|1[0-2]))(?:&|$)/i);
   var _mesEditar = _mesEditarM ? _mesEditarM[1] : "";
   if (!_sinSesionCom) {
@@ -8757,28 +9319,11 @@ async function procesarDeepLinkEditar() {
       // las filas ya están y el bucle las encuentra.
       if (det && !det.open) det.open = true;
       for (var i = 0; i < 40; i++) {
-        var row = document.querySelector('.oc-vs-row[data-id="' + sel + '"]');
-        if (row) {
-          var ed = row.querySelector('.oc-vs-edit');
-          var editor = row.querySelector('.oc-vs-editor');
-          if (ed && editor && editor.style.display !== "block") ed.click(); // abre el editor inline (precio, cantidad…)
-          row.scrollIntoView({ behavior: "smooth", block: "center" });
-          row.style.outline = "3px solid var(--sim-amarillo,#E8A020)";
-          setTimeout(function () { try { row.style.outline = ""; } catch (_) {} }, 4000);
-          /* #12 (fix 2026-09-11): si la venta está liquidada no hay lápiz (.oc-vs-edit
-             ausente): antes solo se resaltaba sin decir por qué. Ahora se avisa. */
-          if (!ed) {
-            var _msg = document.createElement("div");
-            _msg.setAttribute("role", "alert");
-            _msg.style.cssText = "position:fixed;bottom:24px;left:50%;transform:translateX(-50%);z-index:9999;background:#0F1923;color:#fff;-webkit-text-fill-color:#fff;padding:12px 20px;border-radius:10px;font-size:14px;font-weight:700;box-shadow:0 4px 16px rgba(0,0,0,.35);max-width:90vw;text-align:center;";
-            _msg.textContent = "Esta venta ya está liquidada (bloqueada). Para corregirla, reabre su período de comisión.";
-            document.body.appendChild(_msg);
-            setTimeout(function () { try { document.body.removeChild(_msg); } catch (_) {} }, 6000);
-          }
-          break;
-        }
+        var sold = document.getElementById("ventasSoldLista");
+        if (sold && sold._ocEditarVenta && sold._ocEditarVenta(id, true)) return;
         await new Promise(function (r) { setTimeout(r, 200); });
       }
+      await ocAlert(document.documentElement.lang === 'es' ? 'No se encontró el recibo en las ventas disponibles.' : 'The receipt was not found in the available sales.');
     }, 500);
   } else if (tipo === "comisionpercha") {
     /* #2 (JFC 2026-09-11): editar la comisión de una percha desde el dashboard.

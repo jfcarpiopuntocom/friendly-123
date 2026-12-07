@@ -2,6 +2,18 @@ const {test}=require('node:test'),assert=require('node:assert/strict'),fs=requir
 const {chromium,webkit}=require('playwright');
 const DOCS=process.env.TAB_TEST_DOCS || path.resolve(__dirname,'../docs'),ORIGIN='http://localhost:18479';
 const api=(page,url,method='GET',body)=>page.evaluate(async({url,method,body})=>{const r=await fetch(url,{method,body:body?JSON.stringify(body):undefined});if(!r.ok)throw Error(await r.text());return r.json();},{url,method,body});
+// waitForFunction treats an async predicate's Promise as truthy. Await each read.
+async function waitForDurableRead(page, condition, names, source){
+ const failure=new Error(source+' did not expose both durable racks within 5 seconds');
+ let timer;
+ const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>reject(failure),5000);});
+ try{
+  while(true){
+   if(await Promise.race([page.evaluate(condition,names),timeout]))return;
+   await Promise.race([new Promise(resolve=>setTimeout(resolve,100)),timeout]);
+  }
+ }finally{clearTimeout(timer);}
+}
 async function context(browser){
  const ctx=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'});
  await ctx.route('**/*',async route=>{const url=new URL(route.request().url());if(url.origin!==ORIGIN)return route.abort();const file=path.resolve(DOCS,decodeURIComponent(url.pathname).slice(1));if(!file.startsWith(DOCS+path.sep))return route.abort();try{await route.fulfill({status:200,contentType:{'.html':'text/html','.js':'application/javascript','.json':'application/json','.css':'text/css','.woff2':'font/woff2'}[path.extname(file)]||'application/octet-stream',body:fs.readFileSync(file)});}catch(_){await route.fulfill({status:404,body:'Not found'});}});
@@ -178,7 +190,21 @@ for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]]){
  test(`same-browser durable edit reaches inventory DOM directly (${name})`,async()=>{
   const web=await engine.launch({headless:true});try{
    const ctx=await context(web),{page:first,ids}=await seed(ctx),second=await ctx.newPage();await second.goto(ORIGIN+'/index.html',{waitUntil:'load'});
-   for(const page of [first,second])await page.evaluate(()=>{window.OCAuth=Object.assign({},OCAuth,{rolActual:()=> 'dueno'});document.getElementById('oc-gate').style.display='none';});
+   for(const page of [first,second]){
+    await page.evaluate(()=>{
+     window.OCAuth=Object.assign({},OCAuth,{rolActual:()=> 'dueno'});
+     document.getElementById('oc-gate').style.display='none';
+     window.dispatchEvent(new CustomEvent('oc-login',{detail:{rol:'dueno',demo:false}}));
+    });
+    await page.waitForFunction(()=>window.__ocPostPinListo===true&&typeof window.cargarInventario==='function');
+    if(await page.locator('#am-welcome.abierto').isVisible()) await page.locator('#am-welcome-ok').click();
+    const reminder=page.locator('#am-welcome-reminder');
+    if(await reminder.isVisible()){
+     await page.locator('#am-rec-check').check();
+     await page.locator('#am-rec-continuar').click();
+     await reminder.waitFor({state:'hidden'});
+    }
+   }
    await second.locator('button[data-vista="inventario"]').click();await second.waitForFunction(()=>document.getElementById('gridInventario').textContent.includes('Synthetic immediate product'));
    await second.evaluate(()=>{window.__localDomMs=null;window.__tabEvents=[];window.addEventListener('storage',e=>__tabEvents.push({key:e.key}));window.addEventListener('oc-sync-merge',e=>__tabEvents.push({merge:e.detail}));new MutationObserver(()=>{if(document.getElementById('gridInventario').textContent.includes('Synthetic changed directly'))window.__localDomMs=performance.timeOrigin+performance.now();}).observe(document.getElementById('gridInventario'),{subtree:true,childList:true,characterData:true});});
    const origin=await first.evaluate(()=>performance.timeOrigin+performance.now());
@@ -195,7 +221,7 @@ for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]]){
 
 
 for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]]){
- for(const stage of ['intent','lease']){
+ for(const stage of ['intent','lease','idb-only']){
   test(`Fable P1-4 storage pressure on the old lease keys (${name}, ${stage}): nobody is expelled, both screens keep writing, no lease or intent is stranded`,async()=>{
    const web=await engine.launch({headless:true});
    try{
@@ -223,36 +249,88 @@ for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]]){
     assert.equal(firstState.tabSession,'undefined');assert.equal(secondState.tabSession,'undefined');
     assert.equal(await second.evaluate(()=>window.__quotaLeaseThrown),0,'no lease write is even attempted, so quota cannot fence a screen');
     assert.equal(firstState.leases.length,0,'no lease and never a stranded two-minute takeover intent');
-    const contender=await second.evaluate(async()=>{const r=await fetch('/api/ubicaciones',{method:'POST',body:JSON.stringify({nombre:'Quota contender allowed',tipo:'propio'})});return r.status;});
+    if(stage==='idb-only'){
+     for(const tab of [first,second]) await tab.evaluate(()=>{
+      window.__blockedShelfMirrors=0;
+      const original=Storage.prototype.setItem;
+      Storage.prototype.setItem=function(key,value){
+       if(String(key).includes('f123_estado_v4')){
+        window.__blockedShelfMirrors++;
+        throw new DOMException('Synthetic notebook journal is full','QuotaExceededError');
+       }
+       return original.call(this,key,value);
+      };
+     });
+    }
+    const expectedRacks=['Quota contender allowed','Quota legitimate owner'];
+    for(const tab of [first,second]){
+     await tab.evaluate(names=>{
+      const idb=window.OCEstadoIDB;
+      const original=idb.guardar;
+      const saves=[];
+      window.__quotaRackSaves=saves;
+      idb.guardar=function(state,...opts){
+       const entry={rev:state?._rev,names:names.map(n=>state?.ubicaciones?.filter(x=>x.nombre===n&&!x.borrado).length??0),result:'waiting'};
+       saves.push(entry);
+       const saved=original.call(this,state,...opts);
+       Promise.resolve(saved).then(ok=>{entry.result=ok;entry.error=idb.ultimoError?.()?.name??null;},e=>{entry.result=e?.name??'rejected';});
+       return saved;
+      };
+     },expectedRacks);
+    }
+    const write=(tab,nombre)=>tab.evaluate(async nombre=>{
+     const r=await fetch('/api/ubicaciones',{method:'POST',body:JSON.stringify({nombre,tipo:'propio'})});
+     return r.status;
+    },nombre);
+    const contenderWrite=write(second,expectedRacks[0]);
+    const ownerWrite=stage==='idb-only'?write(first,expectedRacks[1]):null;
+    const contender=await contenderWrite;
     assert.ok(contender>=200&&contender<300,`contender write is accepted; status ${contender}`);
-    const accepted=await first.evaluate(async()=>{const r=await fetch('/api/ubicaciones',{method:'POST',body:JSON.stringify({nombre:'Quota legitimate owner',tipo:'propio'})});return r.status;});
+    const accepted=await (ownerWrite||write(first,expectedRacks[1]));
     assert.ok(accepted>=200&&accepted<300,`existing owner must still be able to work; status ${accepted}`);
+    if(stage==='idb-only') {
+     assert.ok(await second.evaluate(()=>window.__blockedShelfMirrors)>0,'the A/B write was refused; IndexedDB is the only current copy');
+    }
     // The generic catalog save is asynchronous: HTTP 2xx alone is NOT a
     // durable ACK. Verify the actual IndexedDB notebook contains both
     // committed racks before a cold third page reads its initial snapshot.
     // A lost cross-tab write still fails this test (bounded 5 s, no skips).
-    const expectedRacks=['Quota contender allowed','Quota legitimate owner'];
-    await second.waitForFunction(async names=>{
-      try{
-        const idb=window.OCEstadoIDB;
-        if(!idb||idb.soportado===false||typeof idb.leer!=='function')return false;
-        const saved=await idb.leer();
-        return Array.isArray(saved?.ubicaciones)&&names.every(n=>
-          saved.ubicaciones.filter(u=>u.nombre===n&&!u.borrado).length===1);
-      }catch(_){return false;}
-    },expectedRacks,{timeout:5000,polling:100});
+    try{
+     await waitForDurableRead(second,async names=>{
+       try{
+         const idb=window.OCEstadoIDB;
+         if(!idb||idb.soportado===false||typeof idb.leer!=='function')return false;
+         const saved=await idb.leer();
+         return Array.isArray(saved?.ubicaciones)&&names.every(n=>
+           saved.ubicaciones.filter(u=>u.nombre===n&&!u.borrado).length===1);
+       }catch(_){return false;}
+     },expectedRacks,'IndexedDB');
+    }catch(error){
+     const unavailable=new Promise(resolve=>setTimeout(()=>resolve({probe:'timed out'}),700));
+     const facts=await Promise.all([first,second].map(tab=>Promise.race([tab.evaluate(async names=>{
+      const counts=state=>names.map(n=>state?.ubicaciones?.filter(x=>x.nombre===n&&!x.borrado).length??0);
+      const ab=window.OCEstadoAB?.leer?.();
+      const local=await (await fetch('/api/ubicaciones')).json();
+      const idb=await window.OCEstadoIDB?.leer?.();
+      return {saves:window.__quotaRackSaves,local:counts({ubicaciones:local}),
+       abRev:ab?.revMax,abCounts:counts(JSON.parse(ab?.buffers?.[ab.activo]||'null')),
+       conflicts:ab?.conflictos?.length,idbRev:idb?._rev,idbCounts:counts(idb)};
+     },expectedRacks).catch(e=>({probe:e.name})),unavailable])));
+     console.error('TAB_RACK_SAVE_FORENSIC',JSON.stringify(facts));
+     throw error;
+    }
     const third=await ctx.newPage();await third.goto(ORIGIN+'/index.html',{waitUntil:'load'});
     // Cold-start IndexedDB rescue runs asynchronously after the HTML load.
     // Wait for the actual API on the THIRD page to expose the committed state,
     // not just for the second page's IDB mirror to contain the data. Still
     // assert that neither rack disappears, duplicates, or stays invisible.
     try{
-      await third.waitForFunction(async names=>{
+      await waitForDurableRead(third,async names=>{
         const r=await fetch('/api/ubicaciones');
         if(!r.ok)return false;
         const racks=await r.json();
         return names.every(n=>racks.filter(x=>x.nombre===n).length===1);
-      },expectedRacks,{timeout:5000,polling:100});
+      },expectedRacks,'Cold tab API');
     }catch(error){
       const facts=await third.evaluate(async()=>{
         const racks=await (await fetch('/api/ubicaciones')).json();
@@ -270,4 +348,76 @@ for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]]){
    }finally{await web.close();}
   });
  }
+}
+
+
+for (const [name, engine] of [['Chromium', chromium], ['WebKit', webkit]]) {
+  test('L21 product creation survives reopening from scanned code and inventory (' + name + ')', async () => {
+    const web = await engine.launch({ headless: true, timeout: 12000 });
+    try {
+      const ctx = await context(web);
+      const { page } = await seed(ctx);
+      page.setDefaultTimeout(4500);
+      await ownerLogin(page, 'L21 initial owner (' + name + ')');
+      const ready = async (tab) => {
+        await tab.waitForFunction(() => window.__ocPostPinListo === true && typeof window.abrirAltaProducto === 'function', {}, { timeout: 5000 });
+        const welcome = tab.locator('#am-welcome.abierto');
+        if (await welcome.isVisible()) {
+          await tab.locator('#am-welcome-ok').click();
+          await welcome.waitFor({ state: 'hidden' });
+        }
+      };
+      await ready(page);
+
+      const scanned = 'L21-SCAN-001', manual = 'L21-MANUAL-002';
+      await page.locator('button[data-vista="escanear"]').click();
+      await page.locator('#inputEscaner').fill(scanned);
+      await page.locator('#btnEscanear').click();
+      const inline = page.locator('#fichaResultado');
+      await inline.locator('button[onclick^="mostrarFormNuevoProducto"]').click();
+      await inline.getByText('Code: ' + scanned, { exact: true }).waitFor();
+      assert.equal(await inline.locator('#np-barcode').count(), 0);
+      await inline.locator('#np-tipo-producto').selectOption('ticket');
+      await inline.locator('#np-fecha-evento').fill('2099-05-14');
+      await inline.locator('#np-nombre').fill('Synthetic L21 scanned ticket');
+      await inline.locator('#np-precio').fill('12.50');
+      await inline.locator('#np-costo').fill('3.25');
+      await inline.locator('#np-stock').fill('4');
+      await inline.locator('button[onclick^="crearProductoNuevo"]').click();
+      await inline.locator('#np-nombre').waitFor({ state: 'detached' });
+
+      await page.locator('button[data-vista="inventario"]').click();
+      await page.locator('#btnAltaProducto').click();
+      const modal = page.locator('#fichaModalBody');
+      assert.equal(await modal.locator('#np-barcode').inputValue(), '');
+      await modal.locator('#np-barcode').fill(manual);
+      await modal.locator('#np-nombre').fill('Synthetic L21 manual product');
+      await modal.locator('#np-precio').fill('9.75');
+      await modal.locator('#np-costo').fill('2.50');
+      await modal.locator('#np-stock').fill('7');
+      await modal.locator('#np-perecible').check();
+      await modal.locator('#np-fecha').fill('2099-06-01');
+      await modal.locator('#np-exento').check();
+      await modal.locator('button[onclick^="crearProductoNuevo"]').click();
+      await modal.locator('#np-nombre').waitFor({ state: 'detached' });
+
+      await page.close();
+      const reopened = await ctx.newPage();
+      reopened.setDefaultTimeout(4500);
+      await reopened.goto(ORIGIN + '/index.html', { waitUntil: 'load' });
+      await ownerLogin(reopened, 'L21 reopened owner (' + name + ')');
+      await ready(reopened);
+      const backup = await api(reopened, '/api/respaldo/exportar');
+      const products = backup.productos.filter(p => p.barcode === scanned || p.barcode === manual);
+      assert.equal(products.length, 2);
+      const ticket = products.find(p => p.barcode === scanned);
+      const regular = products.find(p => p.barcode === manual);
+      assert.deepEqual([ticket.nombre, ticket.precio, ticket.costo, ticket.stockActual, ticket.tipoProducto, ticket.fechaEvento],
+        ['Synthetic L21 scanned ticket', 12.5, 3.25, 4, 'ticket', '2099-05-14']);
+      assert.deepEqual([regular.nombre, regular.precio, regular.costo, regular.stockActual, regular.fechaCaducidad, regular.exentoImpuesto],
+        ['Synthetic L21 manual product', 9.75, 2.5, 7, '2099-06-01', true]);
+    } finally {
+      await web.close();
+    }
+  });
 }

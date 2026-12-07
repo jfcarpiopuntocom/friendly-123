@@ -70,8 +70,35 @@
         for (const v of copies) buckets.get(id).push(v);
       }
     }
+    // Keep every conflicting copy of an adjustment together. A copy
+    // referencing another shelf or a missing sale can invalidate the group.
+    const locationsBySale = new Map(), adjustmentBuckets = new Map(), adjustmentGroups = new Map();
+    for (const [loc, copies] of buckets) {
+      for (const v of copies) {
+        if (v.id == null) continue;
+        const key = String(v.id);
+        if (!locationsBySale.has(key)) locationsBySale.set(key, new Set());
+        locationsBySale.get(key).add(loc);
+      }
+    }
+    function distribuirAjustes(group) {
+      const locations = new Set();
+      for (const a of group) for (const loc of locationsBySale.get(String(a.ventaId || '')) || []) locations.add(loc);
+      for (const loc of locations) {
+        if (!adjustmentBuckets.has(loc)) adjustmentBuckets.set(loc, []);
+        for (const a of group) adjustmentBuckets.get(loc).push(a);
+      }
+    }
+    for (const a of corte.ajustesComision) {
+      if (!a) continue;
+      if (a.id == null || a.id === '') { distribuirAjustes([a]); continue; }
+      const key = String(a.id);
+      if (!adjustmentGroups.has(key)) adjustmentGroups.set(key, []);
+      adjustmentGroups.get(key).push(a);
+    }
+    for (const group of adjustmentGroups.values()) distribuirAjustes(group);
     for (const u of perchas) {
-      const r = RM.businessResult({sales:buckets.get(String(u.id)) || [], adjustments:corte.ajustesComision,
+      const r = RM.businessResult({sales:buckets.get(String(u.id)) || [], adjustments:adjustmentBuckets.get(String(u.id)) || [],
         month,zone,scope:{locationId:u.id},coverage:{sales:true,adjustments:true,coherent:true}});
       result.set(String(u.id), {ventasMes:r.netCents===null?null:r.netCents/100,
         comision:r.artistShareCents===null?null:r.artistShareCents/100});
@@ -85,7 +112,15 @@
     { key: 'ventasMes', label: 'Monthly sales' },
     { key: 'cumplimiento', label: 'Target %' },
   ];
-  let _ordenPercha = { col: null, asc: true };
+  let _ordenPercha = (() => {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem('f123_vp_orden') || 'null');
+      if (saved && typeof saved === 'object' && COLUMNAS_PERCHA.some((c) => c.key === saved.col)) {
+        return { col: saved.col, asc: saved.asc !== false };
+      }
+    } catch (_) {}
+    return { col: null, asc: true };
+  })();
   function pintarBotonesOrdenPercha() {
     const cont = document.getElementById('vp-orden');
     if (!cont) return;
@@ -98,7 +133,7 @@
         /* JFC 2026-09-24: las pastillas de orden son teclas del case (.tecla), la
            activa se hunde. Mismo idioma que Commissions y el nav. */
         b.className = 'tecla';
-        b.style.cssText = 'font-size:13px;min-height:36px;padding:4px 10px;margin:0;';
+        b.style.cssText = 'font-size:13px;min-height:44px;padding:6px 12px;margin:0;touch-action:manipulation;';
         cont.appendChild(b);
       });
       cont.addEventListener('click', (e) => {
@@ -107,6 +142,7 @@
         const key = b.dataset.ordPerchaCol;
         if (_ordenPercha.col === key) _ordenPercha.asc = !_ordenPercha.asc;
         else { _ordenPercha.col = key; _ordenPercha.asc = true; }
+        try { sessionStorage.setItem('f123_vp_orden', JSON.stringify(_ordenPercha)); } catch (_) {}
         cargar();
       });
     }
@@ -144,10 +180,10 @@
     if (!window.OCFotos) return; // idb-fotos.js no cargo: sin fotos, sin crash
     const cacheAlInicio = Object.assign({}, fotoCache);
     await window.OCFotos.migrarSiHaceFalta(); // G04: copy-only, nunca borra origen
-    if (window.OCFotos.blindarEvidencia) {
-      try { await window.OCFotos.blindarEvidencia(); } catch (_) {}
-    }
     const fotos = await window.OCFotos.leerTodas();
+    if (window.OCFotos.blindarEvidencia) {
+      try { await window.OCFotos.blindarEvidencia(fotos); } catch (_) {}
+    }
     if (estaCarga === cargaEnCurso) {
       const actualizadas = Object.assign({}, fotoCache);
       Object.keys(fotos || {}).forEach((id) => {
@@ -159,11 +195,17 @@
   function pintarFotosPerchas(perchas, estaCarga) {
     const seccion = $('vista-perchas'), grid = $('vp-grid');
     if (estaCarga !== cargaEnCurso || !seccion || !seccion.classList.contains('activa') || !grid) return;
-    const visuales = grid.querySelectorAll('[data-vp-foto-visual]');
+    const nodos = grid.querySelectorAll('[data-vp-foto-visual]'), visuales = new Map();
+    let cursor = 0;
     perchas.forEach((u) => {
       const foto = getFoto(u.id);
       if (!foto) return;
-      const visual = Array.from(visuales).find((el) => el.dataset.vpFotoVisual === String(u.id));
+      const id = String(u.id);
+      while (!visuales.has(id) && cursor < nodos.length) {
+        const el = nodos[cursor++], key = el.dataset.vpFotoVisual;
+        if (!visuales.has(key)) visuales.set(key, el);
+      }
+      const visual = visuales.get(id);
       if (!visual) return;
       if (visual.tagName === 'IMG') { visual.src = foto; return; }
       const img = document.createElement('img');
@@ -355,31 +397,50 @@
   });
 
   async function historialFotosExacto() {
-    if (!_historialFotosExactoPromise) {
-      _historialFotosExactoPromise = (async () => {
-        try {
-          if (window.OCYjs && window.OCYjs.historialFotosPorPercha) {
-            return (await window.OCYjs.historialFotosPorPercha()) || {};
-          }
-        } catch (_) {}
-        return {};
-      })();
+    const contexto = () => {
+      try {
+        const y = window.OCYjs, t = window.OCTienda;
+        if (!y || typeof y.historialFotosPorPercha !== 'function' || (y.doc && y.doc.isDestroyed)) return null;
+        const licencia = t && typeof t.licenciaActual === 'function' ? String(t.licenciaActual() || '').trim().toUpperCase() : null;
+        if (y.codigoCuaderno && licencia !== null && licencia !== String(y.codigoCuaderno).trim().toUpperCase()) return null;
+        let ns = null;
+        try { ns = typeof localStorage !== 'undefined' ? localStorage.getItem('f123_tienda_activa') || '' : null; } catch (_) { ns = null; }
+        return [y, y.historialFotosPorPercha, y.doc, y.idb, y.roomId, y.codigoCuaderno, licencia,
+          t && typeof t.cuadernoId === 'function' ? String(t.cuadernoId() || '').trim() : null, ns];
+      } catch (_) { return null; }
+    };
+    const same = (a, b) => !!a && !!b && a.every((v, i) => v === b[i]);
+    const key = contexto();
+    if (!key) { _historialFotosExactoPromise = null; return {}; }
+    if (!_historialFotosExactoPromise || !same(key, _historialFotosExactoPromise.key)) {
+      const entry = { key, promise: Promise.resolve().then(() => entry === _historialFotosExactoPromise && same(key, contexto()) ? key[1].call(key[0]) : {}) };
+      _historialFotosExactoPromise = entry;
     }
-    try { return await _historialFotosExactoPromise; } catch (_) { return {}; }
+    const entry = _historialFotosExactoPromise;
+    try {
+      const result = await entry.promise;
+      return entry === _historialFotosExactoPromise && same(key, contexto()) ? result || {} : {};
+    } catch (_) { return {}; }
   }
 
   async function historialFotosCheckpointsExacto() {
-    if (!_historialFotosCheckpointsPromise) {
-      _historialFotosCheckpointsPromise = (async () => {
-        const out = {};
-        let lista = [];
-        let origen, legado = [];
+    const contexto = () => {
+      try {
+        const notebookId = window.OCTienda && window.OCTienda.cuadernoId && String(window.OCTienda.cuadernoId() || '').trim();
+        if (notebookId) return [localStorage.getItem('f123_tienda_activa') || '', notebookId];
+      } catch (_) {}
+      return null;
+    };
+    const identidad = contexto();
+    if (!identidad) { _historialFotosCheckpointsPromise = null; return {}; }
+    const key = JSON.stringify(identidad);
+    if (!_historialFotosCheckpointsPromise || _historialFotosCheckpointsPromise.key !== key) {
+      const promise = (async () => {
+        const out = Object.create(null);
+        let lista = [], legado = [];
+        const origen = { namespace: identidad[0], notebookId: identidad[1] };
         try {
-          // v597: identidad = [namespace, notebookId(instanceId)]; misma clave que cajaClave() en avanzado-extra.js.
-          const notebookId = window.OCTienda && window.OCTienda.cuadernoId && String(window.OCTienda.cuadernoId() || '').trim();
-          if (!notebookId) return out;
-          origen = { namespace: localStorage.getItem('f123_tienda_activa') || '', notebookId };
-          const clave = 'f123_caja_snapshots::' + encodeURIComponent(JSON.stringify([origen.namespace, origen.notebookId]));
+          const clave = 'f123_caja_snapshots::' + encodeURIComponent(key);
           lista = JSON.parse(localStorage.getItem(clave) || '[]');
         } catch (_) { lista = []; }
         // G08 v597: la clave global antigua puede traer fotos de perchas de puntos viejos. Se leen, pero
@@ -424,8 +485,13 @@
         }
         return out;
       })();
+      _historialFotosCheckpointsPromise = { key, promise };
     }
-    try { return await _historialFotosCheckpointsPromise; } catch (_) { return {}; }
+    const entry = _historialFotosCheckpointsPromise;
+    try {
+      const result = await entry.promise;
+      return entry === _historialFotosCheckpointsPromise && JSON.stringify(contexto()) === key ? result : {};
+    } catch (_) { return {}; }
   }
 
   function photoVaultDiagnosticoHabilitado() {
@@ -567,13 +633,13 @@
             return r && r.fotoHash ? String(r.fotoHash) : null;
           },
           historyHashes: async (id) => {
-            const k = String(id), out = [];
+            const k = String(id), out = new Set();
             /* Prioridad: Yjs actual/historico; despues checkpoints locales
                validos, todos ligados al MISMO shelf id. Nunca escanear productos. */
-            (hist[k] || []).slice().reverse().concat(histCheckpoints[k] || []).forEach((h) => {
-              h = String(h || ''); if (h && out.indexOf(h) < 0) out.push(h);
+            ((Object.prototype.hasOwnProperty.call(hist, k) && hist[k]) || []).slice().reverse().concat((Object.prototype.hasOwnProperty.call(histCheckpoints, k) && histCheckpoints[k]) || []).forEach((h) => {
+              h = String(h || ''); if (h) out.add(h);
             });
-            return out;
+            return [...out];
           },
           readPerId: async (id) => {
             const k = String(id);
@@ -741,9 +807,12 @@
         const col = _ordenPercha.col;
         ms.sort((a, b) => {
           const va = a[col], vb = b[col];
+          if (va == null && vb == null) return 0;
+          if (va == null) return 1;
+          if (vb == null) return -1;
           let r;
-          if (typeof va === 'number' && typeof vb === 'number') r = (va || 0) - (vb || 0);
-          else r = String(va == null ? '' : va).localeCompare(String(vb == null ? '' : vb), 'en', { sensitivity: 'base', numeric: true });
+          if (typeof va === 'number' && typeof vb === 'number') r = va - vb;
+          else r = String(va).localeCompare(String(vb), 'en', { sensitivity: 'base', numeric: true });
           return _ordenPercha.asc ? r : -r;
         });
       } else {
@@ -883,21 +952,67 @@
         _cablearCompradores(body);
         return;
       }
-      body.innerHTML = resumenHtml + repartoHtml + `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;">${
+      const esLang = String(window.OCI18n?.locale?.() || 'en').startsWith('es');
+      const barraFiltro = prods.length > 4
+        ? `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">
+             <input id="vp-carpeta-buscar" type="search" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="search" placeholder="${esLang ? 'Buscar en esta percha…' : 'Search this shelf…'}" style="flex:1;min-width:150px;min-height:44px;padding:8px 12px;border:2px solid var(--azul-medio,#2c4a68);border-radius:8px;font-size:16px;background:#fff;color:var(--ink);">
+             <button type="button" id="vp-carpeta-bajo" aria-pressed="false" style="min-height:44px;padding:6px 12px;border:2px solid var(--azul-medio,#2c4a68);border-radius:8px;background:#fff;color:var(--azul-medio,#2c4a68);font-size:13px;font-weight:700;cursor:pointer;touch-action:manipulation;">${esLang ? 'Stock bajo / 0' : 'Low / 0 stock'}</button>
+           </div>`
+        : '';
+      body.innerHTML = resumenHtml + repartoHtml + barraFiltro + `<div id="vp-carpeta-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;">${
         prods.map((p) => {
           const c = SIMON[p.estado] || SIMON.azul;
           const estrella = p.estrella ? '★ ' : '';
           const puedeEd = !!(window.OCAuth && window.OCAuth.puedeGestionar && window.OCAuth.puedeGestionar());
-          return `<button data-vp-prod="${esc(p.id)}" style="text-align:left;border:2px solid ${c.border};border-radius:10px;padding:0;overflow:hidden;background:var(--blanco-calido,#fbf5e8);cursor:pointer;">
+          const stock = window.OCBusinessReadModel?.stock(p);
+          const bajoFlag = stock?.known && (stock.units === 0 || stock.units <= p.umbralAmarillo) ? '1' : '0';
+          return `<button type="button" data-vp-prod="${esc(p.id)}" data-vp-nombre="${esc((p.nombre || '') + ' ' + (p.sku || '') + ' ' + (p.barcode || ''))}" data-vp-bajo="${bajoFlag}" style="text-align:left;border:2px solid ${c.border};border-radius:10px;padding:0;overflow:hidden;background:var(--blanco-calido,#fbf5e8);cursor:pointer;">
             <div style="height:8px;background:${c.bg};"></div>
             <div style="padding:10px 12px;">
               <strong style="font-family:var(--font-display);font-size:15px;color:var(--ink);display:block;line-height:1.2;">${estrella}${esc(p.nombre)}</strong>
               <div style="font-size:13px;color:var(--ink-soft);margin-top:4px;">Stock: ${p.stockActual} · ${money(p.precio)}</div>
-              ${puedeEd ? `<span data-vp-edit="${esc(p.id)}" style="display:inline-block;margin-top:8px;padding:4px 12px;border:2px solid var(--azul-medio,#2E6278);border-radius:5px;font-size:13px;font-weight:700;color:var(--azul-medio,#2E6278);">Edit</span>` : ""}
+              ${puedeEd ? `<span data-vp-edit="${esc(p.id)}" style="display:inline-flex;align-items:center;min-height:36px;margin-top:8px;padding:4px 12px;border:2px solid var(--azul-medio,#2E6278);border-radius:5px;font-size:13px;font-weight:700;color:var(--azul-medio,#2E6278);">Edit</span>` : ""}
             </div>
           </button>`;
         }).join('')
       }</div>`;
+      const fInput = body.querySelector('#vp-carpeta-buscar');
+      const fBajo = body.querySelector('#vp-carpeta-bajo');
+      const cGrid = body.querySelector('#vp-carpeta-grid');
+      if (fInput && fBajo && cGrid) {
+        let soloBajo = false;
+        const filtrarCarpeta = () => {
+          const q = (fInput.value || '').trim().toLowerCase();
+          let vis = 0;
+          cGrid.querySelectorAll('[data-vp-prod]').forEach((card) => {
+            const okTxt = !q || (card.getAttribute('data-vp-nombre') || '').toLowerCase().includes(q);
+            const okBajo = !soloBajo || card.getAttribute('data-vp-bajo') === '1';
+            const show = okTxt && okBajo;
+            card.style.display = show ? '' : 'none';
+            if (show) vis += 1;
+          });
+          let emptyEl = body.querySelector('#vp-carpeta-vacio');
+          if (vis === 0) {
+            if (!emptyEl) {
+              emptyEl = document.createElement('p');
+              emptyEl.id = 'vp-carpeta-vacio';
+              emptyEl.setAttribute('role', 'status');
+              emptyEl.style.cssText = 'grid-column:1/-1;margin:8px 0;font-size:14px;color:var(--ink);font-weight:700;';
+              cGrid.appendChild(emptyEl);
+            }
+            emptyEl.textContent = esLang ? 'Ningún producto coincide con el filtro.' : 'No products match this filter.';
+          } else if (emptyEl) emptyEl.remove();
+        };
+        fInput.addEventListener('input', filtrarCarpeta);
+        fInput.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && fInput.value) { ev.stopPropagation(); fInput.value = ''; filtrarCarpeta(); } });
+        fBajo.addEventListener('click', () => {
+          soloBajo = !soloBajo;
+          fBajo.setAttribute('aria-pressed', String(soloBajo));
+          fBajo.style.background = soloBajo ? 'var(--azul-medio,#2c4a68)' : '#fff';
+          fBajo.style.color = soloBajo ? '#fff' : 'var(--azul-medio,#2c4a68)';
+          filtrarCarpeta();
+        });
+      }
       _cablearCompradores(body);
     } catch (err) {
       body.innerHTML = `<p style="color:var(--rojo,#a3392a);font-size:14px;">No se pudo cargar: ${esc(err.message)}</p>`;
@@ -966,7 +1081,7 @@
           background:var(--rojo,#a3392a);color:#fff;font-size:14px;font-weight:700;cursor:pointer;width:100%;">
           Confirmar borrado
         </button>
-        <p id="vp-g-msg" style="font-size:13px;margin:6px 0 0;font-weight:700;"></p>
+        <p id="vp-g-msg" role="status" style="font-size:13px;margin:6px 0 0;font-weight:700;"></p>
       </details>
     </div>`;
 
@@ -1232,18 +1347,31 @@
     }
     // Guardar renombre
     if (e.target.id === 'vp-g-renombrar') {
-      const nuevo = (document.getElementById('vp-g-nombre').value || '').trim();
-      if (!nuevo) { alert('Escribe un nombre.'); return; }
-      const res = await fetch(`${API}/ubicaciones/${perchaGestionId}`, {
-        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nombre: nuevo }),
-      });
-      if (res.ok) {
-        cerrarGestion(); cargar();
+      const boton = e.target;
+      if (boton.disabled) return;
+      const nombre = $('vp-g-nombre');
+      const msg = $('vp-g-msg');
+      const nuevo = (nombre.value || '').trim();
+      msg.style.color = '#A3392A';
+      msg.textContent = '';
+      if (!nuevo) { msg.textContent = 'Escribe un nombre.'; nombre.focus(); return; }
+      const id = perchaGestionId;
+      boton.disabled = true;
+      try {
+        const res = await fetch(`${API}/ubicaciones/${id}`, {
+          method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nombre: nuevo }),
+        });
+        if (!res.ok) {
+          const d = await res.json().catch(() => ({}));
+          if (perchaGestionId === id) msg.textContent = d.error || 'No se pudo renombrar.';
+          return;
+        }
+        if (perchaGestionId === id) cerrarGestion();
+        cargar();
         if (window.cargarUbicaciones) window.cargarUbicaciones();
-      } else {
-        const d = await res.json().catch(() => ({}));
-        alert(d.error || 'No se pudo renombrar.');
-      }
+      } catch (_) {
+        if (perchaGestionId === id) msg.textContent = 'No se pudo renombrar. Intenta de nuevo.';
+      } finally { boton.disabled = false; }
       return;
     }
     // Confirmar borrado
@@ -1304,24 +1432,36 @@
   // Movido de Advanced a Perchas: es una operación de inventario entre
   // ubicaciones, no configuración técnica. El dueño aprueba/rechaza/confirma
   // rápido desde donde piensa en perchas. Reusa el mismo endpoint /api/transferencias.
+  const transferenciasEnCurso = new Set();
+  let transferenciasRevision = 0;
+  window.addEventListener('oc-logout', () => { ++transferenciasRevision; });
+  window.addEventListener('oc-login', () => { ++transferenciasRevision; });
   async function renderTransferencias() {
     const cont = $('vp-transfers');
     if (!cont) return;
+    const cuaderno = String(window.OCTienda?.cuadernoId?.() || '');
+    const revision = ++transferenciasRevision;
+    const vigente = () => revision === transferenciasRevision &&
+      cont === $('vp-transfers') && cuaderno === String(window.OCTienda?.cuadernoId?.() || '');
     let lista;
     try {
-      lista = await (await fetch(`${API}/transferencias`)).json();
+      const res = await fetch(`${API}/transferencias`);
+      if (!res.ok) throw new Error('Transfers could not be loaded');
+      lista = await res.json();
     } catch (err) {
+      if (!vigente()) return false;
       console.error('[VPerchas transferencias]', err);
       cont.innerHTML = `<h3 class="seccion" style="margin-top:0;">${esc(window.t('shelves.transfersHeading') || 'Transfers between locations')}</h3>
         <p style="font-size:14px;color:var(--rojo,#a3392a);">Could not load. Check your connection and try again.</p>`;
       return;
     }
+    if (!vigente()) return false;
     const titulo = `<h3 class="seccion" style="margin-top:0;">${esc(window.t('shelves.transfersHeading') || 'Transfers between locations')}</h3>`;
     if (!Array.isArray(lista) || !lista.length) {
       cont.innerHTML = titulo + `<p style="font-size:14px;color:var(--ink-soft);">No transfers yet.</p>`;
       return Array.isArray(lista);
     }
-    cont.innerHTML = titulo + lista.map((t) => {
+    cont.innerHTML = titulo + `<p id="vp-transf-msg" role="status" style="color:#A3392A"></p>` + lista.map((t) => {
       const colorEstado = t.estado === 'recibida' ? 'verde' : t.estado === 'rechazada' ? 'rojo' : t.estado === 'en_transito' ? 'azul' : 'amarillo';
       let acciones = '';
       if (t.estado === 'solicitada') {
@@ -1340,25 +1480,39 @@
       </div>`;
     }).join('');
 
-    cont.querySelectorAll('[data-transf-aprobar]').forEach((btn) => btn.addEventListener('click', async () => {
-      let res, r;
-      try { res = await fetch(`${API}/transferencias/${btn.dataset.transfAprobar}/aprobar`, { method: 'POST' }); r = await res.json(); }
-      catch (err) { console.error('[transf-aprobar]', err); alert('Could not reach the server. Try again.'); return; }
-      if (!res.ok) { alert(r.error); return; }
-      renderTransferencias();
-    }));
-    cont.querySelectorAll('[data-transf-rechazar]').forEach((btn) => btn.addEventListener('click', async () => {
-      try { await fetch(`${API}/transferencias/${btn.dataset.transfRechazar}/rechazar`, { method: 'POST' }); }
-      catch (err) { console.error('[transf-rechazar]', err); alert('Could not reach the server. Try again.'); return; }
-      renderTransferencias();
-    }));
-    cont.querySelectorAll('[data-transf-confirmar]').forEach((btn) => btn.addEventListener('click', async () => {
-      let res, r;
-      try { res = await fetch(`${API}/transferencias/${btn.dataset.transfConfirmar}/confirmar-recepcion`, { method: 'POST' }); r = await res.json(); }
-      catch (err) { console.error('[transf-confirmar]', err); alert('Could not reach the server. Try again.'); return; }
-      if (!res.ok) { alert(r.error); return; }
-      renderTransferencias();
-      cargar(); // re-render del grid de perchas (el stock cambió)
+    const botones = '[data-transf-aprobar],[data-transf-rechazar],[data-transf-confirmar]';
+    const idDe = btn => btn.dataset.transfAprobar || btn.dataset.transfRechazar || btn.dataset.transfConfirmar;
+    const claveDe = btn => cuaderno + ':' + idDe(btn);
+    const pintarBloqueo = () => cont.querySelectorAll(botones).forEach(btn => {
+      btn.disabled = transferenciasEnCurso.has(claveDe(btn));
+    });
+    pintarBloqueo();
+    cont.querySelectorAll(botones).forEach(btn => btn.addEventListener('click', async () => {
+      const clave = claveDe(btn);
+      if (transferenciasEnCurso.has(clave) || cuaderno !== String(window.OCTienda?.cuadernoId?.() || '')) return;
+      const accion = btn.dataset.transfAprobar ? 'aprobar' : btn.dataset.transfRechazar ? 'rechazar' : 'confirmar-recepcion';
+      const avisar = texto => {
+        const msg = cont.querySelector('#vp-transf-msg');
+        if (msg && cuaderno === String(window.OCTienda?.cuadernoId?.() || '')) msg.textContent = texto;
+      };
+      avisar('');
+      transferenciasEnCurso.add(clave);
+      pintarBloqueo();
+      try {
+        const res = await fetch(`${API}/transferencias/${idDe(btn)}/${accion}`, { method: 'POST' });
+        if (!res.ok) {
+          const r = await res.json().catch(() => ({}));
+          avisar(r.error || 'Could not save this transfer.');
+          return;
+        }
+        if (cuaderno !== String(window.OCTienda?.cuadernoId?.() || '')) return;
+        await renderTransferencias();
+        if (accion === 'confirmar-recepcion') cargar();
+      } catch (_) { avisar('Could not reach the server. Try again.'); }
+      finally {
+        transferenciasEnCurso.delete(clave);
+        if (cuaderno === String(window.OCTienda?.cuadernoId?.() || '')) pintarBloqueo();
+      }
     }));
     return true;
   }
