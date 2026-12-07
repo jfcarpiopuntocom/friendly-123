@@ -4385,6 +4385,19 @@
     });
     if (enRevision) vista.consumosEnRevision = enRevision;
     if ((rol === "dueno" || rol === "admin") && Array.isArray(vista.historial)) {
+      const titulares = new Map();
+      for (const sale of ventasVista) {
+        if (!sale || !sale.id || !sale.clienteId) continue;
+        const key = String(sale.id);
+        const owners = titulares.get(key) || new Set();
+        owners.add(String(sale.clienteId));
+        titulares.set(key, owners);
+      }
+      const historialCruzado = vista.historial.some(m => {
+        const owners = m.tipo === "cargo" && m.ventaId && titulares.get(String(m.ventaId));
+        return owners && (owners.size !== 1 || !owners.has(String(clienteId)));
+      });
+      if (historialCruzado) vista.historialEnConflicto = true;
       const pendientes = vista.historial.filter(m => m.tipo === "cargo" && !m.ventaId);
       if (pendientes.length) {
         if (typeof window.AMG.Cartera.contarVinculos === "function") {
