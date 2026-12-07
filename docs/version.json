@@ -1,10 +1,10 @@
 {
-  "version": "v0.9.67",
-  "fecha": "2026-12-06",
-  "changelog": "v0.9.67: estado de cuenta imprimible del cliente desde su tarjeta (dueño/admin), reconciliado con Cartera.",
+  "version": "v0.9.68",
+  "fecha": "2026-12-07",
+  "changelog": "v0.9.68: pulido UX P2 — usa modales ocAlert/ocConfirm/ocPrompt en acciones secundarias y localiza EN/ES los avisos de exportación de comisiones.",
   "requerida": false,
-  "shell": "f123-shell-v967",
+  "shell": "f123-shell-v968",
   "apagar": [],
-  "releaseName": "v0.9.67",
-  "cacheGeneration": "golden505"
+  "releaseName": "v0.9.68",
+  "cacheGeneration": "golden506"
 }
