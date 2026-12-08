@@ -1751,6 +1751,46 @@
           if (!Number.isSafeInteger(cAbono)) throw new Error("Unknown payment amount");
           centsAbonos += cAbono;
         }
+        if (hs.some(function(h){return h && h.tipo === "cartera_reverso_abono";})) {
+          centsAbonos += (function validatedReversalNet(hs,month,RM,zone){
+  const receipts=new Map(),byId=new Map(),reversals=new Map(),reversed=new Map();
+  function invalid(){throw Error('Unverified payment reversal');}
+  function data(h){return h.datos&&h.datos.payload?h.datos.payload:h.datos||{};}
+  function row(h){
+    const d=data(h),amount=RM.number(d.monto),ts=RM.number(h.ts);
+    const cents=amount===null?NaN:Math.round(amount*100);
+    if(!Number.isSafeInteger(cents)||cents<=0||amount!==cents/100||ts===null||!d.clienteId||!h.id)invalid();
+    const day=RM.day(new Date(ts).toISOString(),zone);
+    if(!day)invalid();
+    return {id:String(h.id),op:d.opId?String(d.opId):'',client:String(d.clienteId),cents,day,ts,motive:String(d.motivo||''),method:String(d.metodoPago||''),target:String(d.abonoId||'')};
+  }
+  for(const h of hs){
+    if(!h||h.tipo!=='cartera_abono')continue;
+    const r=row(h),key=r.op?'op:'+r.op:'fact:'+r.id;
+    const sig=JSON.stringify([r.client,r.cents,r.day.slice(0,7),r.motive,r.method]);
+    const old=receipts.get(key);
+    if(old&&old.sig!==sig)invalid();
+    if(byId.has(r.id)&&byId.get(r.id)!==key)invalid();
+    byId.set(r.id,key);
+    if(!old)receipts.set(key,{...r,sig});
+    else if(r.ts<old.ts)old.ts=r.ts;
+  }
+  let net=0;
+  for(const h of hs){
+    if(!h||h.tipo!=='cartera_reverso_abono')continue;
+    const r=row(h),key=byId.get(r.target),original=receipts.get(key);
+    if(!r.op||!original||r.client!==original.client||r.cents!==original.cents||r.ts<original.ts||(r.method&&original.method&&r.method!==original.method))invalid();
+    const sig=JSON.stringify([key,r.client,r.cents,r.day,r.motive,r.method]);
+    if(reversals.has(r.op)){if(reversals.get(r.op)!==sig)invalid();continue;}
+    reversals.set(r.op,sig);
+    if(reversed.has(key))invalid();
+    reversed.set(key,r.op);
+    if(r.day.slice(0,7)===month&&!/\[(for|exp):/.test(original.motive))net-=r.cents;
+    if(!Number.isSafeInteger(net))invalid();
+  }
+  return net;
+})(hs, month, RM, zone);
+        }
         var totalRec = centsVentas + centsAbonos;
         if (Number.isSafeInteger(totalRec)) recibidoMes = totalRec / 100;
       } catch (_) { recibidoMes = null; }
