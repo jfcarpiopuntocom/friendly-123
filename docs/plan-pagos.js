@@ -360,7 +360,7 @@
         var fechaAmbigua = false;
         var lecturaAbonos = cartera && Array.isArray(cartera.movimientos)
           ? Promise.resolve(cartera.movimientos.filter(function (m) {
-              if (m.tipo !== "abono") return false;
+              if (m.tipo !== "abono" || m.revertido === true) return false;
               if (Array.isArray(m.fechaRango)) {
                 if (m.fechaRango[0] < plan.creadoEn && m.fechaRango[1] >= plan.creadoEn) {
                   fechaAmbigua = true;
