@@ -1,0 +1,68 @@
+name: P0 v970 isolated modal evidence transfer
+on:
+  push:
+    branches: [qa/v970-modal-evidence-staging-1208]
+    paths: ['.github/workflows/qa-v970-modal-evidence-staging-1208.yml']
+permissions:
+  contents: write
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          repository: jfcarpiopuntocom/friendly123lab
+          ref: f150fcac5e3202627c7f06bf9be43af96b725255
+          path: .qa-lab
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: jfcarpiopuntocom/friendly123workshop
+          ref: 4f3918f55ba548c6163e4420d9594de8da32e820
+          path: .qa-workshop
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm ci --prefix cloudflare-yparty-worker --ignore-scripts --no-audit --no-fund
+      - name: Apply pinned Lab and Workshop transforms
+        run: |
+          test "$(git rev-parse HEAD^)" = a8ab6da6dd604deaa3aa4efd66bff192e0e51a9d
+          test "$(git rev-parse HEAD:docs/plan-pagos-ui.js)" = a1a3a43bc4dc364e0c6809815a24a94e6d71066c
+          PRODUCT_DIR="$PWD" node .qa-lab/projects/v970-unassigned-modal-generation-1208/apply.cjs --apply
+          PRODUCT_DIR="$PWD" node .qa-lab/projects/v970-unassigned-modal-generation-1208/apply.cjs --witness
+          PRODUCT_DIR="$PWD" node .qa-workshop/projects/v970-commission-evidence-1208/apply.cjs
+          PRODUCT_DIR="$PWD" node .qa-workshop/projects/v970-commission-evidence-1208/direct-concurrency-witness.cjs
+      - name: Rebuild and validate exact allowlist
+        run: |
+          export NODE_PATH="$PWD/cloudflare-yparty-worker/node_modules"
+          node scripts/build-min-scripts.cjs
+          node scripts/gen-manifest.js
+          node scripts/build-min-scripts.cjs --check
+          git diff --check
+          node -e 'const a=require("node:assert/strict"),cp=require("node:child_process");a.deepEqual(cp.execSync("git diff --name-only",{encoding:"utf8"}).trim().split("\n").sort(),["docs/plan-pagos-ui.js","docs/plan-pagos-ui.min.js","docs/version-manifest.json","test/dashboard-money-conflicts.test.js","test/p0-belen-idb-live-browser.test.cjs"].sort())'
+      - run: npx playwright install --with-deps chromium webkit
+      - name: Verify both failure families and release regression suite
+        run: node --require ./test/helpers/sin-red-produccion.cjs --test --test-concurrency=2 --test-timeout=120000 test/p0-belen-idb-live-browser.test.cjs test/dashboard-money-conflicts.test.js test/p0-belen-idb-live-payment.test.cjs test/p0-v970-review-fixes.test.cjs test/ledger-v1.test.js test/p0-belen-dashboard-hechos-browser.test.cjs test/demo-refresco.test.js
+      - name: Create clean review-only output branch, never master or PR ref
+        if: github.ref == 'refs/heads/qa/v970-modal-evidence-staging-1208'
+        run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/master | cut -f1)" = 59f470d52e2dbb80cb11c9d7b2396ab6851a1d19
+          test "$(git ls-remote origin refs/heads/qa/v969-finance-product-1208 | cut -f1)" = a8ab6da6dd604deaa3aa4efd66bff192e0e51a9d
+          test "$(git ls-remote origin "$GITHUB_REF" | cut -f1)" = "$GITHUB_SHA"
+          test -z "$(git ls-remote origin refs/heads/qa/v970-modal-evidence-ready-1208)"
+          git switch -c qa/v970-modal-evidence-ready-1208 a8ab6da6dd604deaa3aa4efd66bff192e0e51a9d
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- docs/plan-pagos-ui.js docs/plan-pagos-ui.min.js docs/version-manifest.json test/dashboard-money-conflicts.test.js test/p0-belen-idb-live-browser.test.cjs
+          git diff --cached --check
+          git commit -m "fix: prevent stale unassigned payment and verify receipt evidence"
+          test "$(git rev-parse HEAD^)" = a8ab6da6dd604deaa3aa4efd66bff192e0e51a9d
+          git push origin HEAD:refs/heads/qa/v970-modal-evidence-ready-1208
