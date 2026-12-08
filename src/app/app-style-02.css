@@ -668,6 +668,8 @@
   /* JFC: conservar la señal roja sin un bloque rojo invasivo al entrar. */
   .hero-semaforo.rojo{background-color:var(--blanco-calido); --tc-bg:var(--blanco-calido);border:1px solid var(--sim-rojo);border-left-width:4px;color:var(--ink);}
   .hero-semaforo.rojo h2,.hero-semaforo.rojo p{color:var(--ink);-webkit-text-fill-color:var(--ink);}
+  .hero-semaforo.hoy-unavailable{background-color:var(--blanco-calido);--tc-bg:var(--blanco-calido);color:var(--ink);}
+  .hero-semaforo.hoy-unavailable h2,.hero-semaforo.hoy-unavailable p{color:var(--ink);-webkit-text-fill-color:var(--ink);}
   .avisos-hoy{margin:8px 0;border:1px solid var(--linea);border-left:4px solid var(--sim-rojo);border-radius:8px;background:var(--blanco-calido);color:var(--ink);}
   .avisos-hoy > summary{padding:12px;min-height:44px;box-sizing:border-box;cursor:pointer;font-size:14px;font-weight:700;}
   .avisos-hoy > summary:focus-visible{outline:3px solid var(--azul-medio);outline-offset:3px;}
