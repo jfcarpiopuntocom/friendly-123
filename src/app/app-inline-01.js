@@ -2999,6 +2999,24 @@ async function cargarHoy(){
   } catch (err) {
     const sub = document.getElementById("heroSubtitulo");
     if (sub) sub.textContent = t("hoy.err");
+    const hero = document.getElementById("heroSemaforo");
+    if (hero) hero.className = "hero-semaforo tag-card";
+    const title = document.getElementById("heroTitulo");
+    if (title) { title.setAttribute("data-i18n", "hoy.err"); title.textContent = t("hoy.err"); }
+    for (const id of ["resEntra","resSale","resGanancia","resInventario","resVentasCount","resTicketProm"]) {
+      const el = document.getElementById(id); if (el) el.textContent = "—";
+    }
+    const alerts = document.getElementById("listaAlertas");
+    if (alerts) alerts.textContent = t("hoy.err");
+    const alertsTitle = document.getElementById("ocAvisosHoyTitulo");
+    if (alertsTitle) alertsTitle.textContent = t("hoy.alertsHeading") + " (—)";
+    const alertsPanel = document.getElementById("ocAvisosHoy");
+    if (alertsPanel) alertsPanel.style.borderLeftColor = "";
+    const restock = document.getElementById("ocRestockHoy");
+    if (restock) restock.style.display = "none";
+    const boost = document.getElementById("estrellaHoy");
+    if (boost) boost.textContent = "";
+
     try { console.error("[cargarHoy] /dashboard fallo:", err && err.message); } catch (_) {}
     return;
   }
