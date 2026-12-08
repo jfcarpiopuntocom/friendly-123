@@ -1,10 +1,10 @@
 {
-  "version": "v0.9.69",
-  "fecha": "2026-12-07",
-  "changelog": "v0.9.69: corrige 4 fail points de Chrome en vivo — título claro en modal de fiado, botones táctiles >=44px en Clientes, oculta QR sin src en Avanzado y añade type=button/aria-label en el teclado PIN.",
+  "version": "v0.9.70",
+  "fecha": "2026-12-08",
+  "changelog": "v0.9.70: paridad de reversos de abonos, estados financieros verificables y protección ante conflictos de identidad.",
   "requerida": false,
-  "shell": "f123-shell-v969",
+  "shell": "f123-shell-v970",
   "apagar": [],
-  "releaseName": "v0.9.69",
-  "cacheGeneration": "golden507"
+  "releaseName": "v0.9.70",
+  "cacheGeneration": "golden508"
 }
