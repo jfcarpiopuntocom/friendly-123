@@ -3000,7 +3000,7 @@ async function cargarHoy(){
     const sub = document.getElementById("heroSubtitulo");
     if (sub) sub.textContent = t("hoy.err");
     const hero = document.getElementById("heroSemaforo");
-    if (hero) hero.className = "hero-semaforo tag-card";
+    if (hero) hero.className = "hero-semaforo tag-card hoy-unavailable";
     const title = document.getElementById("heroTitulo");
     if (title) { title.setAttribute("data-i18n", "hoy.err"); title.textContent = t("hoy.err"); }
     for (const id of ["resEntra","resSale","resGanancia","resInventario","resVentasCount","resTicketProm"]) {
