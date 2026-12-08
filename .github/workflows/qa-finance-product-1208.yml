@@ -17,6 +17,18 @@ jobs:
           node-version: '22'
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm ci --prefix cloudflare-yparty-worker --ignore-scripts --no-audit --no-fund
+      - name: Seal sequential review identity
+        run: |
+          node - <<'NODE'
+          const fs=require('node:fs'), assert=require('node:assert/strict');
+          const path='docs/version.json', v=JSON.parse(fs.readFileSync(path,'utf8'));
+          assert.equal(v.version,'v0.9.69');assert.equal(v.shell,'f123-shell-v969');assert.equal(v.cacheGeneration,'golden507');
+          Object.assign(v,{version:'v0.9.70',fecha:'2026-12-08',changelog:'v0.9.70: paridad de reversos de abonos, estados financieros verificables y protección ante conflictos de identidad.',shell:'f123-shell-v970',releaseName:'v0.9.70',cacheGeneration:'golden508'});
+          fs.writeFileSync(path,JSON.stringify(v,null,2)+'\n');
+          for(const [file,pairs] of [['docs/sw.js',[['f123-shell-v969','f123-shell-v970'],['-golden507','-golden508']]],['docs/dashboard.html',[['f123-shell-v969','f123-shell-v970'],['v0.9.69','v0.9.70']]]]){
+            let s=fs.readFileSync(file,'utf8');for(const [a,b] of pairs){assert.ok(s.includes(a));s=s.split(a).join(b);}fs.writeFileSync(file,s);
+          }
+          NODE
       - name: Build and verify exact served assets
         run: |
           export NODE_PATH="$PWD/cloudflare-yparty-worker/node_modules"
@@ -42,13 +54,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          expected=$(printf '%s\n' docs/app-inline-01.min.js docs/cartera.min.js docs/core/ledger.min.js docs/dashboard-main.min.js docs/mock-backend.min.js docs/plan-pagos.min.js docs/version-manifest.json | sort)
+          expected=$(printf '%s\n' docs/dashboard.html docs/sw.js docs/version.json docs/version-manifest.json | sort)
           actual=$(git diff --name-only | sort)
           test "$actual" = "$expected"
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git ls-remote origin refs/heads/master | cut -f1)" = "59f470d52e2dbb80cb11c9d7b2396ab6851a1d19"
           test "$(git ls-remote origin "$GITHUB_REF" | cut -f1)" = "$GITHUB_SHA"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -- docs/app-inline-01.min.js docs/cartera.min.js docs/core/ledger.min.js docs/dashboard-main.min.js docs/mock-backend.min.js docs/plan-pagos.min.js docs/version-manifest.json
-          git commit -m "build: seal verified financial review assets"
+          git add -- docs/dashboard.html docs/sw.js docs/version.json docs/version-manifest.json
+          git commit -m "release: seal v0.9.70 financial review candidate"
           git push origin "HEAD:$GITHUB_REF"
