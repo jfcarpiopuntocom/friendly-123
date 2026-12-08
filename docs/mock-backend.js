@@ -7713,7 +7713,7 @@
         // incompletos hacia 500 -> el hero se quedaba en "Loading"). Se responde
         // un estado seguro y usable; el detalle se ve en consola.
         try { console.error("[dashboard] fallo el calculo del dia:", e && e.message); } catch (_) {}
-        return J({ semaforoGeneral: "verde", resumenDia: { entra: 0, sale: 0, gananciaHoy: 0, inventarioValorizado: 0, ventasCount: 0 }, resumenSemana: { entra: 0, ventasCount: 0 }, alertas: [] });
+        return J({ error: "Dashboard calculation unavailable", resumenDia: { entra: null, sale: null, gananciaHoy: null, inventarioValorizado: null, ventasCount: null }, resumenSemana: { entra: null, ventasCount: null }, alertas: null }, 503);
        }
       }
 
