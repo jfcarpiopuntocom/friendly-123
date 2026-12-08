@@ -1044,8 +1044,8 @@
         var canonAbId = aliases.get(origAbId) || origAbId;
         var abOrig = abonosPorId[canonAbId];
         if (!abOrig || abonosRevertidos[canonAbId]) continue;
-        var revCent = _centavos(rd.monto || abOrig.monto);
-        if (revCent <= 0 || revCent > _centavos(abOrig.monto)) continue;
+        var revCent = _centavos(rd.monto);
+        if (rd.monto == null || revCent <= 0 || revCent !== _centavos(abOrig.monto) || Number(rd.monto) !== revCent / 100) { ambiguous++; continue; }
         if (rop) revOpVistos[rop] = true;
         abonosRevertidos[canonAbId] = true;
         centavos -= revCent;
