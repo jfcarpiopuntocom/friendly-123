@@ -237,7 +237,14 @@ function reversalEntries(rows,errors,out) {
   const receipts=new Map(), aliases=new Map(), reversed=new Map(), invalid=new Set();
   const fail=c=>errors.push({factKind:"cobro",factId:str(c.id||c.opId),motivo:"reverso de abono no verificable"});
   const amount=c=>typeof c.monto==="number"&&Number.isSafeInteger(Math.round(c.monto*100))&&c.monto>0&&c.monto===Math.round(c.monto*100)/100?Math.round(c.monto*100):null;
-  const date=d=>typeof d==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d;
+  const day=d=>{
+    if(typeof d!=="string"||!/^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2}))?$/.test(d))return null;
+    const ymd=d.slice(0,10), ms=Date.parse(ymd);
+    if(!Number.isFinite(ms)||new Date(ms).toISOString().slice(0,10)!==ymd||!Number.isFinite(Date.parse(d)))return null;
+    if(d.length>10&&(+d.slice(11,13)>23||+d.slice(14,16)>59||+d.slice(17,19)>59))return null;
+    return ymd;
+  };
+  const date=d=>day(d)!==null;
   for(const c of rows) {
     if(!c||c.tipo!=="abono")continue;
     const k=str(c.opId||c.id),id=str(c.id),m=amount(c);
@@ -256,7 +263,7 @@ function reversalEntries(rows,errors,out) {
     if(op)reversalOps.set(op,{k,sig});
     if(id&&revIds.has(id)&&revIds.get(id).sig!==sig){bad.add(k);bad.add(revIds.get(id).k);fail(c);}
     if(id)revIds.set(id,{k,sig});
-    if(!op||!id||!p||invalid.has(k)||receipts.has(op)||aliases.has(id)||m!==p.m||str(c.clienteId)!==str(p.c.clienteId)||!date(c.fecha)||c.fecha<p.c.fecha||(c.metodoPago&&p.c.metodoPago&&c.metodoPago!==p.c.metodoPago)||/\[(for|exp):/.test(str(p.c.motivo))){fail(c);if(k)bad.add(k);continue;}
+    if(!op||!id||!p||invalid.has(k)||receipts.has(op)||aliases.has(id)||m!==p.m||str(c.clienteId)!==str(p.c.clienteId)||!date(c.fecha)||day(c.fecha)<day(p.c.fecha)||(c.fecha.length>10&&p.c.fecha.length>10&&Date.parse(c.fecha)<Date.parse(p.c.fecha))||(c.metodoPago&&p.c.metodoPago&&c.metodoPago!==p.c.metodoPago)||/\[(for|exp):/.test(str(p.c.motivo))){fail(c);if(k)bad.add(k);continue;}
     if(reversed.has(k)&&reversed.get(k)!==op){bad.add(k);fail(c);continue;}
     reversed.set(k,op);
     if(!byOp.has(op)||id<str(byOp.get(op).c.id))byOp.set(op,{k,sig,c,m});
