@@ -3,7 +3,7 @@ on:
   push:
     branches: [qa/v969-finance-product-1208]
 permissions:
-  contents: write
+  contents: read
 jobs:
   verify:
     runs-on: ubuntu-latest
@@ -11,57 +11,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          persist-credentials: true
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm ci --prefix cloudflare-yparty-worker --ignore-scripts --no-audit --no-fund
-      - name: Seal sequential review identity
-        run: |
-          node - <<'NODE'
-          const fs=require('node:fs'), assert=require('node:assert/strict');
-          const path='docs/version.json', v=JSON.parse(fs.readFileSync(path,'utf8'));
-          assert.equal(v.version,'v0.9.69');assert.equal(v.shell,'f123-shell-v969');assert.equal(v.cacheGeneration,'golden507');
-          Object.assign(v,{version:'v0.9.70',fecha:'2026-12-08',changelog:'v0.9.70: paridad de reversos de abonos, estados financieros verificables y protección ante conflictos de identidad.',shell:'f123-shell-v970',releaseName:'v0.9.70',cacheGeneration:'golden508'});
-          fs.writeFileSync(path,JSON.stringify(v,null,2)+'\n');
-          for(const [file,pairs] of [['docs/sw.js',[['f123-shell-v969','f123-shell-v970'],['-golden507','-golden508']]],['docs/dashboard.html',[['f123-shell-v969','f123-shell-v970'],['v0.9.69','v0.9.70']]]]){
-            let s=fs.readFileSync(file,'utf8');for(const [a,b] of pairs){assert.ok(s.includes(a));s=s.split(a).join(b);}fs.writeFileSync(file,s);
-          }
-          NODE
-      - name: Build and verify exact served assets
+      - name: Verify sealed release identity and reproducible bytes
         run: |
           export NODE_PATH="$PWD/cloudflare-yparty-worker/node_modules"
+          node -e 'const a=require("node:assert/strict"),v=require("./docs/version.json");a.equal(v.version,"v0.9.70");a.equal(v.shell,"f123-shell-v970");a.equal(v.cacheGeneration,"golden508")'
           node scripts/build-app-entry.cjs
           node scripts/build-dashboard-entry.cjs
           node scripts/build-min-scripts.cjs
           node scripts/gen-manifest.js
+          node scripts/build-app-entry.cjs --check
           node scripts/build-dashboard-entry.cjs --check
           node scripts/build-min-scripts.cjs --check
-          git diff --check
+          git diff --exit-code
       - run: npx playwright install --with-deps chromium webkit
-      - name: Product regression gate
-        run: node --require ./test/helpers/sin-red-produccion.cjs --test --test-concurrency=2 --test-timeout=120000 test/p0-belen-dashboard-hechos-readonly.test.cjs test/p0-belen-dashboard-hechos-browser.test.cjs test/customer-payment-browser.test.js test/customer-debt-double-entry.test.js test/fiados-pagado-por-consumo-v557.test.js test/cartera-plan-dashboard-fijacion-2026-10-08.test.js test/demo-refresco.test.js
-      - name: Preserve generated assets for review
-        run: git diff --binary > finance-generated.patch
-      - uses: actions/upload-artifact@v4
-        with:
-          name: finance-generated-review-only
-          path: finance-generated.patch
-
-      - name: Commit generated files to review branch only
-        if: github.ref == 'refs/heads/qa/v969-finance-product-1208'
-        shell: bash
-        run: |
-          set -euo pipefail
-          expected=$(printf '%s\n' docs/dashboard.html docs/sw.js docs/version.json docs/version-manifest.json | sort)
-          actual=$(git diff --name-only | sort)
-          test "$actual" = "$expected"
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git ls-remote origin refs/heads/master | cut -f1)" = "59f470d52e2dbb80cb11c9d7b2396ab6851a1d19"
-          test "$(git ls-remote origin "$GITHUB_REF" | cut -f1)" = "$GITHUB_SHA"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -- docs/dashboard.html docs/sw.js docs/version.json docs/version-manifest.json
-          git commit -m "release: seal v0.9.70 financial review candidate"
-          git push origin "HEAD:$GITHUB_REF"
+      - name: Product and review-fix regressions
+        run: node --require ./test/helpers/sin-red-produccion.cjs --test --test-concurrency=2 --test-timeout=120000 test/p0-v970-review-fixes.test.cjs test/ledger-v1.test.js test/p0-belen-dashboard-hechos-readonly.test.cjs test/p0-belen-dashboard-hechos-browser.test.cjs test/customer-payment-browser.test.js test/customer-debt-double-entry.test.js test/fiados-pagado-por-consumo-v557.test.js test/cartera-plan-dashboard-fijacion-2026-10-08.test.js test/demo-refresco.test.js
