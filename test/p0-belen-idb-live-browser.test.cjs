@@ -108,8 +108,21 @@ for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]]){
    await Promise.all([a.goto(url),b.goto(url)]);
    await Promise.all([a,b].map(p=>p.waitForFunction(()=>typeof window.ocEnviarAbono==='function')));
    await Promise.all([quota(a),quota(b)]);
-   const out=await Promise.allSettled([a.evaluate(()=>ocEnviarAbono('syn-client-A',3,'Abono')),
+   // Both business calls must observe the same generation before either may
+   // write. Concurrent Playwright evaluation alone does not guarantee this:
+   // WebKit may schedule one tab only after the other has acknowledged.
+   for(const p of [a,b]) await p.route('**/pago-intento-idb.mjs',route=>{
+    const source=code['/pago-intento-idb.mjs'].toString().replace('export function createPaymentIntentStore','function originalPaymentStore');
+    return route.fulfill({contentType:'text/javascript',body:source+
+      '\nexport function createPaymentIntentStore(args){const s=originalPaymentStore(args);return {...s,observe:async(p)=>{const snapshot=await s.observe(p);if(p.clientId==="syn-client-A"&&p.kind==="payment"&&!window.__observedPayment){window.__observedPayment=snapshot;await new Promise(resolve=>window.__releaseObservation=resolve);}return snapshot;}};}\n'});
+   });
+   const pending=Promise.allSettled([a.evaluate(()=>ocEnviarAbono('syn-client-A',3,'Abono')),
      b.evaluate(()=>ocEnviarAbono('syn-client-A',3,'Abono'))]);
+   await Promise.all([a,b].map(p=>p.waitForFunction(()=>typeof window.__releaseObservation==='function')));
+   const snapshots=await Promise.all([a,b].map(p=>p.evaluate(()=>window.__observedPayment)));
+   assert.deepEqual(snapshots,[{value:null,generation:0},{value:null,generation:0}],'both calls have the same empty observation');
+   await Promise.all([a,b].map(p=>p.evaluate(()=>window.__releaseObservation())));
+   const out=await pending;
    assert.equal(out.filter(x=>x.status==='fulfilled').length>=1,true,'at least original payment can be confirmed');
    assert.equal(f.receipts.size,1,'no duplicate financial movement in same notebook');
    await a.evaluate(()=>window.__active='F123-SYNTHETIC-OTHER-SHOP');
@@ -190,6 +203,43 @@ for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]]){
    assert.equal(f.receipts.size,1,'tab B stale modal must fail closed BEFORE issuing a second /abonar');
    assert.equal(f.requests.length,1,'only tab A reached /abonar');
    assert.equal(await b.locator('#pp-ab-ok').isDisabled(),true,'tab B submit remains locked after conflict');
+  }finally{await web.close();await new Promise(r=>f.server.close(r));}
+ });
+}
+
+for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]]){
+ test('stale unassigned modal '+name,async()=>{
+  const f=fixture(),url=await start(f),web=await engine.launch({headless:true});
+  try{
+   const context=await web.newContext(),a=await context.newPage(),b=await context.newPage();
+   await Promise.all([a.goto(url),b.goto(url)]);
+   for(const p of [a,b]){
+    await p.waitForFunction(()=>typeof window.abonarCliente==='function');
+    await quota(p);
+    await p.evaluate(()=>abonarCliente('direct-race-client','Synthetic direct customer'));
+    await p.waitForFunction(()=>document.getElementById('pp-ab-ok')&&!document.getElementById('pp-ab-ok').disabled);
+    await p.locator('#pp-ab-monto').fill('3');
+   }
+   await a.locator('#pp-ab-ok').click();
+   await a.waitForFunction(()=>!document.getElementById('pp-modal-abono'));
+   assert.equal(f.receipts.size,1);
+   await b.locator('#pp-ab-ok').click();
+   const red=process.env.EXPECT_RED==='1';
+   if(red){
+    await b.waitForFunction(()=>!document.getElementById('pp-modal-abono'));
+    assert.equal(f.receipts.size,2,'RED: two stale unassigned modals charge twice');
+   }else{
+    await b.waitForFunction(()=>document.getElementById('pp-ab-msg')?.textContent.includes('Cierra y vuelve a abrir'));
+    assert.equal(f.receipts.size,1);assert.equal(f.requests.length,1);
+    assert.equal(await b.locator('#pp-ab-ok').isDisabled(),true);
+    await b.locator('#pp-ab-cancel').click();
+    await b.evaluate(()=>abonarCliente('direct-race-client','Synthetic direct customer'));
+    await b.waitForFunction(()=>!document.getElementById('pp-ab-ok').disabled);
+    await b.locator('#pp-ab-monto').fill('3');
+    await b.locator('#pp-ab-ok').click();
+    await b.waitForFunction(()=>!document.getElementById('pp-modal-abono'));
+    assert.equal(f.receipts.size,2,'new modal permits legitimate equal payment');
+   }
   }finally{await web.close();await new Promise(r=>f.server.close(r));}
  });
 }

@@ -631,6 +631,12 @@ function canonicalPaymentJSON(dato){
     _pagoMismaSesion(alcance);
     var key = claveAbono(clienteId), previo = await leerReferenciaDurable(clienteId, "payment", observacion);
     _pagoMismaSesion(alcance);
+    var abierta = opciones && opciones.paymentObservation;
+    if (abierta && abierta.ctx && abierta.ctx.store && (abierta.generation !== observacion.generation || !observacion.ctx || abierta.ctx.tienda !== observacion.ctx.tienda)) {
+      var stale = new Error(es ? "Otro abono cambió este cliente. Cierra y vuelve a abrir para revisar el recibo." : "Another payment changed this customer. Close and reopen to review the receipt.");
+      stale.codigo = "F123_REFERENCIA_PAGO_NO_GUARDADA";
+      throw stale;
+    }
     if (opciones && opciones.directResume && (!previo || previo.opId !== opciones.directResume))
       throw new Error(es ? "La referencia anterior cambió; revisa el historial antes de cobrar." : "The previous reference changed; review history before recording another payment.");
     // A different allocation is still awaiting confirmation for this customer.
@@ -800,9 +806,9 @@ function canonicalPaymentJSON(dato){
     // A stale/foreign legacy reference and an IDB reference are never merged by guess.
     // Observe the allocation generation at modal open so a simultaneous second tab
     // cannot issue a new payment after another tab finishes payment + allocation.
-    var observacionAsignacion = {}, recuperacionOriginal = null;
+    var observacionAsignacion = {}, observacionPago = {}, recuperacionOriginal = null;
     q("pp-ab-ok").disabled = true;
-    var referenciasListas = Promise.all([leerReferenciaDurable(clienteId, "payment"),
+    var referenciasListas = Promise.all([leerReferenciaDurable(clienteId, "payment", observacionPago),
       leerReferenciaDurable(clienteId, "allocation", observacionAsignacion)]).then(function (refs) {
       if (!referenciaLocalValida) throw new Error("La referencia anterior requiere revisión.");
       anterior = refs[0]; pendienteAsignacion = refs[1];
@@ -1186,7 +1192,7 @@ function canonicalPaymentJSON(dato){
             throw errorGuardar;
           });
       } else {
-        tarea = global.ocEnviarAbono(clienteId, monto, motivo, { contextoPago: observacionAsignacion.ctx, directResume: (anterior && anterior.opId) || recuperacionOriginal, metodoPago: metodoPagoElegido });
+        tarea = global.ocEnviarAbono(clienteId, monto, motivo, { contextoPago: observacionAsignacion.ctx, paymentObservation: observacionPago, directResume: (anterior && anterior.opId) || recuperacionOriginal, metodoPago: metodoPagoElegido });
       }
       Promise.resolve(tarea).then(finalizar).catch(function (e) {
         if (e && e.codigo === "F123_REFERENCIA_PAGO_NO_GUARDADA") bloqueoAlmacenamiento = true;

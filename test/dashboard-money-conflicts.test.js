@@ -86,7 +86,15 @@ for(const [engineName,engine] of [['Chromium',chromium],['WebKit',webkit]])for(c
     assert.equal(await dash.locator('#cm .cm-chip.ok').count(),0);
     assert.ok(await dash.locator('[data-dashboard-money-review]').count());
     if(mode==='excess'){assert.match(text,/Overpaid: \$20\.00/);assert.match(text,/\$-20\.00|-\$20\.00/);assert.match(text,/Recorded paid: \$60\.00/);}
-    else{assert.match(text,/Conflicting receipts:/);assert.match(text,/\$10\.00 \/ \$20\.00|\$20\.00 \/ \$10\.00/);assert.match(text,/\$40\.00/);}
+    else{
+      const line=text.split('\n').find(x=>x.startsWith('Conflicting receipts:'));
+      assert.ok(line,'explicit conflict heading');
+      const rows=line.slice('Conflicting receipts:'.length).trim().split(' / ');
+      assert.equal(rows.length,2,'both conflicting receipts are shown exactly once');
+      const amounts=rows.map(r=>{const m=r.match(/^\$([0-9]+\.[0-9]{2})(?: · .+)?$/);assert.ok(m,'receipt amount at start: '+r);return m[1];}).sort();
+      assert.deepEqual(amounts,['10.00','20.00']);
+      assert.match(text,/\$40\.00/);
+    }
    }
    assert.equal((await api(app,'/api/productos')).find(p=>p.id===product.id).stockActual,2);
   }finally{await web.close();}
