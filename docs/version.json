@@ -1,10 +1,10 @@
 {
-  "version": "v0.9.70",
-  "fecha": "2026-12-08",
+  "version": "v0.9.71",
+  "fecha": "2026-12-09",
   "changelog": "v0.9.70: paridad de reversos de abonos, estados financieros verificables y protección ante conflictos de identidad.",
   "requerida": false,
-  "shell": "f123-shell-v970",
+  "shell": "f123-shell-v971",
   "apagar": [],
-  "releaseName": "v0.9.70",
-  "cacheGeneration": "golden508"
+  "releaseName": "v0.9.71",
+  "cacheGeneration": "golden509"
 }
