@@ -1,0 +1,67 @@
+name: v971 exact delivery staging
+on:
+  push:
+    branches: [qa/v971-delivery-staging-1209]
+    paths: ['.github/workflows/qa-v971-delivery-staging-1209.yml']
+permissions:
+  contents: write
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          repository: jfcarpiopuntocom/friendly123lab
+          ref: 85f6fd7e3222be3641ce9bab98f696f8abe658b5
+          path: .qa-lab
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - name: Transfer only previously verified Workshop bytes
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = a02258c7a9779ebe000978f19ae72b33761d5d07
+          node .qa-lab/projects/v970-cache-generation-1209/seal.cjs .
+          node <<'NODE'
+          const fs=require('node:fs'),a=require('node:assert/strict'),cp=require('node:child_process'),crypto=require('node:crypto');
+          const f='.github/workflows/qa-finance-product-1208.yml',s=fs.readFileSync(f,'utf8');
+          a.equal(crypto.createHash('sha1').update('blob '+Buffer.byteLength(s)+'\0').update(s).digest('hex'),'172e1f2c5553d80554d05fdb7d448bbd96dff77e');
+          const matches=s.split('\n').filter(l=>l.includes('node -e')&&l.includes('a.equal(v.version'));
+          a.equal(matches.length,1);
+          const old=matches[0],next=old.replace('v0.9.70','v0.9.71').replace('f123-shell-v970','f123-shell-v971').replace('golden508','golden509');
+          a.notEqual(next,old);a.equal(s.split(old).length,2);
+          fs.writeFileSync(f,s.replace(old,next));
+          const run=cp.spawnSync(process.execPath,['-e',next.trim().match(/^node -e '(.*)'$/)[1]],{encoding:'utf8'});
+          a.equal(run.status,0,run.stderr);
+          NODE
+          sha256sum -c <<'HASH'
+          6f69f530f022ffce9f59345cca1feba0078b6990f34c5fbf11edb21fa126469d  .github/workflows/qa-finance-product-1208.yml
+          594751bd3b50f0895efba87cc8a6412f9f8ac03f45db1efb9ed4ce2c609dff6d  docs/dashboard.html
+          722b06adc57b989310150957ea62b7859b88c772eb60c49170e9a4945007eb5d  docs/sw.js
+          86ff6fef661a0f0281e1858a3371de0a3add089d4fcc8facfa98f4ae1e642e6c  docs/version-manifest.json
+          b4ae597730699766189289d9bc2eff42d22f66c9c6db99e8d5ee7526a2dc8216  docs/version.json
+          HASH
+          git diff --check
+          node -e 'const a=require("node:assert/strict"),cp=require("node:child_process");a.deepEqual(cp.execSync("git diff --name-only",{encoding:"utf8"}).trim().split("\n").sort(),[".github/workflows/qa-finance-product-1208.yml","docs/dashboard.html","docs/sw.js","docs/version-manifest.json","docs/version.json"]);'
+          git diff --exit-code -- docs/plan-pagos-ui.min.js docs/pago-intento-idb.mjs src/pago-intento-idb.mjs
+      - name: Produce clean candidate branch only
+        if: github.ref == 'refs/heads/qa/v971-delivery-staging-1209'
+        run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/master | cut -f1)" = 59f470d52e2dbb80cb11c9d7b2396ab6851a1d19
+          test "$(git ls-remote origin refs/heads/qa/v969-finance-product-1208 | cut -f1)" = a02258c7a9779ebe000978f19ae72b33761d5d07
+          test "$(git ls-remote origin "$GITHUB_REF" | cut -f1)" = "$GITHUB_SHA"
+          test -z "$(git ls-remote origin refs/heads/qa/v971-delivery-ready-1209)"
+          git switch -c qa/v971-delivery-ready-1209 a02258c7a9779ebe000978f19ae72b33761d5d07
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- .github/workflows/qa-finance-product-1208.yml docs/dashboard.html docs/sw.js docs/version-manifest.json docs/version.json
+          git diff --cached --check
+          git commit -m "fix: seal payment corrections as v971 with fresh cache identity"
+          test "$(git rev-parse HEAD^)" = a02258c7a9779ebe000978f19ae72b33761d5d07
+          git push origin HEAD:refs/heads/qa/v971-delivery-ready-1209
