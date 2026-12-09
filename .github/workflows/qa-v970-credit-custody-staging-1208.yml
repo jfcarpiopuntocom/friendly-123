@@ -17,13 +17,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: jfcarpiopuntocom/friendly123lab
-          ref: 4fde59dc3ff4092d50ede11fa14bdcee2615fe53
+          ref: 022c18b22e99ba676af380a3a0831449cc4b0434
           path: .qa-lab
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: jfcarpiopuntocom/friendly123workshop
-          ref: d66b07a52690ae4d98379cc631c4951ae4931903
+          ref: 6d12ee7362d15357b6a183cc0161d41b9d84b207
           path: .qa-workshop
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -51,7 +51,7 @@ jobs:
           pathlib.Path(sys.argv[1]).write_text('\n'.join(l[10:] for l in body.splitlines())+'\n')
           PY
           (cd "$tmp" && node gen.cjs)
-          git add -N test/p0-v970-credit-custody.test.cjs test/p0-v970-credit-real-ledger.test.cjs
+          git add -N test/p0-v970-credit-custody.test.cjs test/p0-v970-credit-demo-app.test.cjs test/p0-v970-credit-real-ledger.test.cjs
       - name: Rebuild and verify independent Workshop blob hashes
         run: |
           set -euo pipefail
@@ -62,26 +62,27 @@ jobs:
           node scripts/build-dashboard-entry.cjs --check
           node scripts/build-min-scripts.cjs --check
           git diff --check
-          test "$(git diff --name-only | sort | tr '\n' ' ')" = "docs/plan-pagos-ui.js docs/plan-pagos-ui.min.js docs/version-manifest.json test/p0-v970-credit-custody.test.cjs test/p0-v970-credit-real-ledger.test.cjs "
-          test "$(git hash-object docs/plan-pagos-ui.js)" = a82dbc90fd64f3855757d23a7c9b00cbea326881
-          test "$(git hash-object docs/plan-pagos-ui.min.js)" = bb4bcbad3bd9d8042009979f03bef79cbe9d26dc
-          test "$(git hash-object docs/version-manifest.json)" = 391b16620b0ca2a51a63f49493868624ec9bb9df
-          test "$(git hash-object test/p0-v970-credit-custody.test.cjs)" = 06f21b5762c1c61b40696e42dd065ea281026103
+          test "$(git diff --name-only | sort | tr '\n' ' ')" = "docs/plan-pagos-ui.js docs/plan-pagos-ui.min.js docs/version-manifest.json test/p0-v970-credit-custody.test.cjs test/p0-v970-credit-demo-app.test.cjs test/p0-v970-credit-real-ledger.test.cjs "
+          test "$(git hash-object docs/plan-pagos-ui.js)" = c3e58fa9f0fa7bb987ede6432ae2db64f7ca1c06
+          test "$(git hash-object docs/plan-pagos-ui.min.js)" = 0d6b02e8db6224280b73b5576b57eae2d2552431
+          test "$(git hash-object docs/version-manifest.json)" = f23e66118f4796043000c7006d4779af775ff11d
+          test "$(git hash-object test/p0-v970-credit-custody.test.cjs)" = 403727c1739612fe55331533a779ad248bac711a
+          test "$(git hash-object test/p0-v970-credit-demo-app.test.cjs)" = 3891186ed3c4a4eeace96056b630d3443167eeab
           test "$(git hash-object test/p0-v970-credit-real-ledger.test.cjs)" = 5b2d32c978c5d8d0479a586147493743adf796a7
       - run: npx playwright install --with-deps chromium webkit
-      - name: Exact product integrated 81 checks
+      - name: Exact product integrated 91 checks
         run: |
           set -euo pipefail
-          node --require ./test/helpers/sin-red-produccion.cjs --test --test-reporter=tap --test-concurrency=2 --test-timeout=120000 test/p0-belen-idb-live-browser.test.cjs test/dashboard-money-conflicts.test.js test/p0-belen-idb-live-payment.test.cjs test/p0-v970-review-fixes.test.cjs test/ledger-v1.test.js test/p0-belen-dashboard-hechos-browser.test.cjs test/demo-refresco.test.js test/p0-v970-credit-custody.test.cjs test/p0-v970-credit-real-ledger.test.cjs | tee /tmp/credit-gate.tap
-          grep -q '^# pass 81$' /tmp/credit-gate.tap
+          node --require ./test/helpers/sin-red-produccion.cjs --test --test-reporter=tap --test-concurrency=2 --test-timeout=120000 test/p0-belen-idb-live-browser.test.cjs test/dashboard-money-conflicts.test.js test/p0-belen-idb-live-payment.test.cjs test/p0-v970-review-fixes.test.cjs test/ledger-v1.test.js test/p0-belen-dashboard-hechos-browser.test.cjs test/demo-refresco.test.js test/p0-v970-credit-custody.test.cjs test/p0-v970-credit-demo-app.test.cjs test/p0-v970-credit-real-ledger.test.cjs | tee /tmp/credit-gate.tap
+          grep -q '^# pass 91$' /tmp/credit-gate.tap
           grep -q '^# fail 0$' /tmp/credit-gate.tap
           grep -q '^# skipped 0$' /tmp/credit-gate.tap
           mkdir -p /tmp/credit-output/docs /tmp/credit-output/test
           cp docs/plan-pagos-ui.js docs/plan-pagos-ui.min.js docs/version-manifest.json /tmp/credit-output/docs/
-          cp test/p0-v970-credit-custody.test.cjs test/p0-v970-credit-real-ledger.test.cjs /tmp/credit-output/test/
+          cp test/p0-v970-credit-custody.test.cjs test/p0-v970-credit-demo-app.test.cjs test/p0-v970-credit-real-ledger.test.cjs /tmp/credit-output/test/
       - uses: actions/upload-artifact@v4
         with:
-          name: verified-credit-custody-five-files
+          name: verified-credit-custody-six-files
           path: /tmp/credit-output/
           if-no-files-found: error
   create-review-ref:
@@ -98,32 +99,33 @@ jobs:
           persist-credentials: true
       - uses: actions/download-artifact@v4
         with:
-          name: verified-credit-custody-five-files
+          name: verified-credit-custody-six-files
           path: /tmp/credit-output
-      - name: Verify five immutable files and create only the isolated review branch
+      - name: Verify six immutable files and create only the isolated review branch
         run: |
           set -euo pipefail
           test "$(git ls-remote origin refs/heads/master | cut -f1)" = 59f470d52e2dbb80cb11c9d7b2396ab6851a1d19
           test "$(git ls-remote origin refs/heads/qa/v969-finance-product-1208 | cut -f1)" = a7dc10692f324890a0465d6a8971b4213bee91d0
           test "$(git ls-remote origin "$GITHUB_REF" | cut -f1)" = "$GITHUB_SHA"
-          test -z "$(git ls-remote origin refs/heads/qa/v970-credit-custody-ready-1208)"
+          test -z "$(git ls-remote origin refs/heads/qa/v970-credit-custody-demo-ready-1208)"
           cd /tmp/credit-output
           sha256sum -c <<'SUMS'
-          e99870a22c39cebe368a9bc6eff2c89f6c6008bff35be5edb44b8f9630cab46d  docs/plan-pagos-ui.js
-          49d13c8b2b699fcd803851cd6e3f9e6648563f19f7a33cc138c1d506fc8cc895  docs/plan-pagos-ui.min.js
-          af5b36951d16bc7abf195808f53dcaac2d10bb20163597258893a08b91876027  docs/version-manifest.json
-          5861bd1f0de4525c2471566b3e49d0586cf04d06aa0f198655511a25d4831917  test/p0-v970-credit-custody.test.cjs
+          43ccf47298debccc66219e2a131a0f238bd01958fd053321872671f97d359534  docs/plan-pagos-ui.js
+          1ac7e8046d71668fe70431bf7a4f5143425d783a02f556d1269f743c6f09a9fe  docs/plan-pagos-ui.min.js
+          753eb3bfd795ed6775acee1d527e4388192077d3e72dd918c67948e95a7d64a8  docs/version-manifest.json
+          30754763c63d86edc5ae3e089fb99e73355324cc42077027d2ab29fbb048c53a  test/p0-v970-credit-custody.test.cjs
+          fb1bccd9a5b6748281d7af8972b47594012d6ee33a158c52987922f4f62bd14a  test/p0-v970-credit-demo-app.test.cjs
           4507c6e3091eed8886b00b591a20140cec386257332449bf4b7bfa8260f70324  test/p0-v970-credit-real-ledger.test.cjs
           SUMS
-          test "$(find . -type f | wc -l)" = 5
+          test "$(find . -type f | wc -l)" = 6
           cd "$GITHUB_WORKSPACE"
           cp /tmp/credit-output/docs/* docs/
           cp /tmp/credit-output/test/* test/
-          git switch -c qa/v970-credit-custody-ready-1208
+          git switch -c qa/v970-credit-custody-demo-ready-1208
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add -- docs/plan-pagos-ui.js docs/plan-pagos-ui.min.js docs/version-manifest.json test/p0-v970-credit-custody.test.cjs test/p0-v970-credit-real-ledger.test.cjs
+          git add -- docs/plan-pagos-ui.js docs/plan-pagos-ui.min.js docs/version-manifest.json test/p0-v970-credit-custody.test.cjs test/p0-v970-credit-demo-app.test.cjs test/p0-v970-credit-real-ledger.test.cjs
           git diff --cached --check
           git commit -m "fix: require durable customer credit intent and exact ACK before cleanup"
           test "$(git rev-parse HEAD^)" = a7dc10692f324890a0465d6a8971b4213bee91d0
-          git push origin HEAD:refs/heads/qa/v970-credit-custody-ready-1208
+          git push origin HEAD:refs/heads/qa/v970-credit-custody-demo-ready-1208
