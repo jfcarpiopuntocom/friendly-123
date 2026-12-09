@@ -1,0 +1,180 @@
+name: P0 v970 review2 isolated exact product transfer
+on:
+  push:
+    branches: [qa/v970-review2-staging-1208]
+    paths: ['.github/workflows/qa-v970-review2-staging-1208.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: jfcarpiopuntocom/friendly-123
+          ref: 8b1ba75cc7f19df937cc9bce276eb7c3f9dbb9fb
+          path: product
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: jfcarpiopuntocom/friendly123lab
+          ref: 5d123ad17e447f60372f48d965d4bc04fc702ccd
+          path: lab
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+        working-directory: product
+      - run: npm ci --prefix cloudflare-yparty-worker --ignore-scripts --no-audit --no-fund
+        working-directory: product
+      - name: Exact transfer and permanent regression admission
+        run: |
+          test "$(git -C product rev-parse HEAD)" = 8b1ba75cc7f19df937cc9bce276eb7c3f9dbb9fb
+          MODE=green PRODUCT_DIR="$PWD/product" node lab/projects/v970-review2-finance-1208/apply.cjs
+          node <<'NODE'
+          const fs=require('node:fs'),a=require('node:assert/strict');
+          const once=(s,x,y)=>{a.equal(s.split(x).length,2,x);return s.replace(x,()=>y);};
+          const root='lab/projects/v970-review2-finance-1208/';
+          let cross=fs.readFileSync(root+'cross-tests.cjs','utf8');
+          cross=once(cross,"const redCross=process.env.REVIEW2_RED==='1';\n","");
+          const red=cross.split('\n').find(l=>l.includes('if(redCross)'));
+          a.ok(red);cross=once(cross,red+'\n','');
+          const browser='product/test/p0-belen-idb-live-browser.test.cjs';
+          let base=fs.readFileSync(browser,'utf8');
+          base=once(base,"path.join(__dirname,'../docs',name)","path.join(__dirname,'../docs',name==='plan-pagos-ui.js'&&process.env.F123_TEST_COMPILED==='1'?'plan-pagos-ui.min.js':name)");
+          fs.writeFileSync(browser,base+'\n'+cross);
+          let dates=fs.readFileSync(root+'date-tests.cjs','utf8');
+          dates=once(dates," const red=process.env.REVIEW2_RED==='1';\n","");
+          dates=once(dates,"const ok=red?old:valid","const ok=valid");
+          dates=once(dates,"for(const [fecha,valid,old]","for(const [fecha,valid]");
+          fs.appendFileSync('product/test/p0-commerce-integrity.test.cjs','\n{\n'+dates+'\n}\n');
+          const mandatory=fs.readFileSync('product/scripts/p0-hotfix-tests.cjs','utf8');
+          for(const name of ['p0-belen-idb-live-browser.test.cjs','p0-commerce-integrity.test.cjs'])a.ok(mandatory.includes("'test/"+name+"'"));
+          NODE
+      - name: Rebuild and verify served assets and manifest
+        working-directory: product
+        run: |
+          export NODE_PATH="$PWD/cloudflare-yparty-worker/node_modules"
+          node --check docs/plan-pagos-ui.js
+          node --check docs/pago-intento-idb.mjs
+          node --check docs/core/ledger.js
+          node --check test/p0-belen-idb-live-browser.test.cjs
+          node --check test/p0-commerce-integrity.test.cjs
+          node scripts/build-min-scripts.cjs
+          node scripts/gen-manifest.js
+          node scripts/build-app-entry.cjs --check
+          node scripts/build-dashboard-entry.cjs --check
+          node scripts/build-min-scripts.cjs --check
+          git diff --check
+          git diff --stat
+          node -e 'const a=require("node:assert/strict"),cp=require("node:child_process");const files=cp.execSync("git diff --name-only",{encoding:"utf8"}).trim().split("\n");const required=["docs/plan-pagos-ui.js","docs/plan-pagos-ui.min.js","docs/pago-intento-idb.mjs","docs/core/ledger.js","docs/version-manifest.json","test/p0-belen-idb-live-browser.test.cjs","test/p0-commerce-integrity.test.cjs"];for(const f of required)a.ok(files.includes(f),f);a.ok(files.every(f=>required.includes(f)||f==="docs/core/ledger.min.js"),JSON.stringify(files));'
+          sha256sum -c <<'SUMS'
+          037e42333a81295cf2377b8ceb0513e6123a707799abbe3c9307d5e3e26469bd  docs/core/ledger.js
+          9f6ee73e8ad1a24310c921d8844f593497fe7c9e949e82e924125b0b635e166b  docs/core/ledger.min.js
+          5b5e308831031a60bf1fc943e02a4f8ed599d4742b6dc51b23f9ba646c3de1c8  docs/pago-intento-idb.mjs
+          5d07a0a02fb8e66fa5c903493ae6cf22f3849142438e4def407c9c565f646e38  docs/plan-pagos-ui.js
+          dd5f5393d8e4533f6c8a3e6a656c92270dfe3b6982b5201320fefb245783ecc1  docs/plan-pagos-ui.min.js
+          a6399b7f8d67358699ce48b06a421d5606608890258395a8b1ab996838634e44  docs/version-manifest.json
+          e4ac89eb59f23a5aa1a9fa50f491348e95a283e9724eb3c2ff65617a6f32110c  test/p0-belen-idb-live-browser.test.cjs
+          95e6be5a962c50180123c7a5d4b6f46b85c79be15b90ada2482a88c6ffde8ccf  test/p0-commerce-integrity.test.cjs
+          SUMS
+          test "$(git hash-object docs/core/ledger.js)" = d60037c905c5c1dc6103109d135d05b95c4c4b73
+          test "$(git hash-object docs/core/ledger.min.js)" = 9f66425804821fc4de36d1186fb8ff8196ff67bf
+          test "$(git hash-object docs/pago-intento-idb.mjs)" = aa75524c42f570ffaf7f05e6e4a5d7dcbe6b9e49
+          test "$(git hash-object docs/plan-pagos-ui.js)" = a29bdd06cc1d082f636101327143df6356f0b923
+          test "$(git hash-object docs/plan-pagos-ui.min.js)" = ec340aefffcdf7d7ed55d250dc91a48f11a21c30
+          test "$(git hash-object docs/version-manifest.json)" = 3589b309e4d043df67918a6b8e94c525a925ddfc
+          test "$(git hash-object test/p0-belen-idb-live-browser.test.cjs)" = 739eaa0140584fe95f41542a9a9767d09834408b
+          test "$(git hash-object test/p0-commerce-integrity.test.cjs)" = 8754b3ee6652e4c6d77370eb9396bce5a6fa3d25
+          test "$(git diff --name-only | sort | tr '\n' ' ')" = "docs/core/ledger.js docs/core/ledger.min.js docs/pago-intento-idb.mjs docs/plan-pagos-ui.js docs/plan-pagos-ui.min.js docs/version-manifest.json test/p0-belen-idb-live-browser.test.cjs test/p0-commerce-integrity.test.cjs "
+      - run: npx playwright install --with-deps chromium webkit
+        working-directory: product
+      - name: Integrated source and real demo / ledger regressions
+        working-directory: product
+        run: |
+          set -euo pipefail
+          node --require ./test/helpers/sin-red-produccion.cjs --test --test-reporter=tap --test-concurrency=2 --test-timeout=120000 test/p0-belen-idb-live-browser.test.cjs test/dashboard-money-conflicts.test.js test/p0-belen-idb-live-payment.test.cjs test/p0-v970-review-fixes.test.cjs test/ledger-v1.test.js test/p0-belen-dashboard-hechos-browser.test.cjs test/demo-refresco.test.js test/p0-v970-credit-custody.test.cjs test/p0-v970-credit-real-ledger.test.cjs test/p0-v970-credit-demo-app.test.cjs | tee ../gate.tap
+          grep -q '^# pass 97$' ../gate.tap
+          grep -q '^# fail 0$' ../gate.tap
+          grep -q '^# skipped 0$' ../gate.tap
+      - name: Mandatory commerce and compiled cross-kind gate
+        working-directory: product
+        run: |
+          set -euo pipefail
+          node --require ./test/helpers/sin-red-produccion.cjs --test --test-reporter=tap --test-concurrency=2 test/p0-commerce-integrity.test.cjs | tee ../commerce.tap
+          grep -q 'ok .*review2 timestamp ordering' ../commerce.tap
+          grep -q '^# fail 0$' ../commerce.tap
+          grep -q '^# skipped 0$' ../commerce.tap
+          F123_TEST_COMPILED=1 node --require ./test/helpers/sin-red-produccion.cjs --test --test-reporter=tap --test-concurrency=2 test/p0-belen-idb-live-browser.test.cjs | tee ../compiled.tap
+          grep -q '^# pass 18$' ../compiled.tap
+          grep -q '^# fail 0$' ../compiled.tap
+          grep -q '^# skipped 0$' ../compiled.tap
+      - name: Exact review artifact
+        working-directory: product
+        run: |
+          git diff --binary > ../review2.patch
+          mkdir -p ../review
+          git diff --name-only | while IFS= read -r name; do mkdir -p "../review/$(dirname "$name")"; cp "$name" "../review/$name"; done
+          (cd ../review && find . -type f -print0 | sort -z | xargs -0 sha256sum > ../review2.sha256)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v970-review2-verified-eight-files
+          path: review/
+          if-no-files-found: error
+  create-review-ref:
+    needs: verify
+    if: github.ref == 'refs/heads/qa/v970-review2-staging-1208'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 8b1ba75cc7f19df937cc9bce276eb7c3f9dbb9fb
+          persist-credentials: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: v970-review2-verified-eight-files
+          path: /tmp/review2-output
+      - name: Verify exact artifact and create isolated candidate branch
+        run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/master | cut -f1)" = 59f470d52e2dbb80cb11c9d7b2396ab6851a1d19
+          test "$(git ls-remote origin refs/heads/qa/v969-finance-product-1208 | cut -f1)" = 8b1ba75cc7f19df937cc9bce276eb7c3f9dbb9fb
+          test "$(git ls-remote origin "$GITHUB_REF" | cut -f1)" = "$GITHUB_SHA"
+          test -z "$(git ls-remote origin refs/heads/qa/v970-review2-ready-1208)"
+          cd /tmp/review2-output
+          sha256sum -c <<'SUMS'
+          037e42333a81295cf2377b8ceb0513e6123a707799abbe3c9307d5e3e26469bd  docs/core/ledger.js
+          9f6ee73e8ad1a24310c921d8844f593497fe7c9e949e82e924125b0b635e166b  docs/core/ledger.min.js
+          5b5e308831031a60bf1fc943e02a4f8ed599d4742b6dc51b23f9ba646c3de1c8  docs/pago-intento-idb.mjs
+          5d07a0a02fb8e66fa5c903493ae6cf22f3849142438e4def407c9c565f646e38  docs/plan-pagos-ui.js
+          dd5f5393d8e4533f6c8a3e6a656c92270dfe3b6982b5201320fefb245783ecc1  docs/plan-pagos-ui.min.js
+          a6399b7f8d67358699ce48b06a421d5606608890258395a8b1ab996838634e44  docs/version-manifest.json
+          e4ac89eb59f23a5aa1a9fa50f491348e95a283e9724eb3c2ff65617a6f32110c  test/p0-belen-idb-live-browser.test.cjs
+          95e6be5a962c50180123c7a5d4b6f46b85c79be15b90ada2482a88c6ffde8ccf  test/p0-commerce-integrity.test.cjs
+          SUMS
+          test "$(find . -type f | wc -l)" = 8
+          cd "$GITHUB_WORKSPACE"
+          cp /tmp/review2-output/docs/core/ledger.js docs/core/ledger.js
+          cp /tmp/review2-output/docs/core/ledger.min.js docs/core/ledger.min.js
+          cp /tmp/review2-output/docs/pago-intento-idb.mjs docs/pago-intento-idb.mjs
+          cp /tmp/review2-output/docs/plan-pagos-ui.js docs/plan-pagos-ui.js
+          cp /tmp/review2-output/docs/plan-pagos-ui.min.js docs/plan-pagos-ui.min.js
+          cp /tmp/review2-output/docs/version-manifest.json docs/version-manifest.json
+          cp /tmp/review2-output/test/p0-belen-idb-live-browser.test.cjs test/p0-belen-idb-live-browser.test.cjs
+          cp /tmp/review2-output/test/p0-commerce-integrity.test.cjs test/p0-commerce-integrity.test.cjs
+          git switch -c qa/v970-review2-ready-1208
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- docs/core/ledger.js docs/core/ledger.min.js docs/pago-intento-idb.mjs docs/plan-pagos-ui.js docs/plan-pagos-ui.min.js docs/version-manifest.json test/p0-belen-idb-live-browser.test.cjs test/p0-commerce-integrity.test.cjs
+          git diff --cached --check
+          git commit -m "fix: fence cross-kind payment generations and compare reversal instants"
+          test "$(git rev-parse HEAD^)" = 8b1ba75cc7f19df937cc9bce276eb7c3f9dbb9fb
+          git push origin HEAD:refs/heads/qa/v970-review2-ready-1208
