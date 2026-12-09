@@ -1,0 +1,95 @@
+name: P0 v970 receipt handoff exact product staging
+on:
+  push:
+    branches: [qa/v970-adopted-receipt-staging-1209]
+    paths: ['.github/workflows/qa-v970-adopted-receipt-staging-1209.yml']
+permissions:
+  contents: write
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          repository: jfcarpiopuntocom/friendly123lab
+          ref: f28312bc8626a56c9810b1f2b35c18c14c4233fa
+          path: .qa-lab
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm ci --prefix cloudflare-yparty-worker --ignore-scripts --no-audit --no-fund
+      - name: Reproduce exact Workshop artifact on frozen product candidate
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = ccdcdd4ff011dbd23faf10eda57d2897df73d383
+          node .qa-lab/projects/v970-adopted-receipt-1209/apply.cjs .
+          cat .qa-lab/projects/v970-adopted-receipt-1209/idb.append.cjs >> test/p0-belen-payment-intent-idb.test.cjs
+          node <<'NODE'
+          const fs=require('node:fs'),a=require('node:assert/strict');
+          let s=fs.readFileSync('.qa-lab/projects/v970-adopted-receipt-1209/native.append.cjs','utf8');
+          const once=(s,x,y)=>{a.equal(s.split(x).length,2,x);return s.replace(x,()=>y);};
+          s=once(s,"  const red=process.env.REVIEW3_RED==='1';\n","");
+          s=once(s,"if(scenario==='abort-handoff'&&!red)","if(scenario==='abort-handoff')");
+          const start=s.indexOf('   if(red){'),end=s.indexOf('   }else{',start);
+          a.ok(start>=0&&end>start);
+          s=s.slice(0,start)+'   {\n'+s.slice(end+'   }else{\n'.length);
+          a.ok(!s.includes('REVIEW3_RED')&&!/\bred\b/.test(s));
+          fs.appendFileSync('test/p0-belen-idb-live-browser.test.cjs','\n'+s);
+          const mandatory=fs.readFileSync('scripts/p0-hotfix-tests.cjs','utf8');
+          for(const n of ['p0-belen-idb-live-browser.test.cjs','p0-belen-payment-intent-idb.test.cjs'])a.ok(mandatory.includes("'test/"+n+"'"));
+          NODE
+          export NODE_PATH="$PWD/cloudflare-yparty-worker/node_modules"
+          node scripts/build-min-scripts.cjs
+          node scripts/gen-manifest.js
+          node scripts/build-min-scripts.cjs --check
+          node scripts/build-app-entry.cjs --check
+          node scripts/build-dashboard-entry.cjs --check
+          cmp src/pago-intento-idb.mjs docs/pago-intento-idb.mjs
+          git diff --check
+          node -e 'const a=require("node:assert/strict"),cp=require("node:child_process");a.deepEqual(cp.execSync("git diff --name-only",{encoding:"utf8"}).trim().split("\n").sort(),["docs/plan-pagos-ui.js","docs/plan-pagos-ui.min.js","docs/pago-intento-idb.mjs","docs/version-manifest.json","src/pago-intento-idb.mjs","test/p0-belen-idb-live-browser.test.cjs","test/p0-belen-payment-intent-idb.test.cjs"].sort());'
+          # Workshop run 48367742094, artifact 16316920957; ZIP digest independently checked.
+          sha256sum --check <<'HASH'
+          147dca5506ffa7f6076b59aade3f3e013eaacac142a57b576d95879f2bc14db8  docs/pago-intento-idb.mjs
+          2f106a289658ce07984f05a2624f13897edd2bce1333edc8e94cdac0ba237406  docs/plan-pagos-ui.js
+          f8217b266928a84ae57e597f5f1f8765cc4ae4af6e63f258937804163b9fb669  docs/plan-pagos-ui.min.js
+          02acd1112a04167e30e8e9f9787d87f8036c2e169b20c8a92ce07bdac042846e  docs/version-manifest.json
+          147dca5506ffa7f6076b59aade3f3e013eaacac142a57b576d95879f2bc14db8  src/pago-intento-idb.mjs
+          889b8868c3a34f217a785de62b25681f92c4e915840de107053d8f1f6c3531f6  test/p0-belen-idb-live-browser.test.cjs
+          f8897b29e97038b1b8f2b72fe3076ddccf1b18947547738be8ff44a9f25d367e  test/p0-belen-payment-intent-idb.test.cjs
+          HASH
+      - run: npx playwright install --with-deps chromium webkit
+      - name: Exact integrated and compiled product regression gate
+        run: |
+          set -euo pipefail
+          node --require ./test/helpers/sin-red-produccion.cjs --test --test-reporter=tap --test-concurrency=2 --test-timeout=120000 test/p0-belen-idb-live-browser.test.cjs test/p0-belen-payment-intent-idb.test.cjs test/p0-v970-credit-custody.test.cjs test/p0-v970-credit-demo-app.test.cjs test/p0-v970-credit-real-ledger.test.cjs test/p0-commerce-integrity.test.cjs test/customer-payment-browser.test.js test/dashboard-money-conflicts.test.js test/p0-belen-idb-live-payment.test.cjs test/p0-v970-review-fixes.test.cjs test/ledger-v1.test.js test/p0-belen-dashboard-hechos-browser.test.cjs test/demo-refresco.test.js | tee /tmp/gate.tap
+          grep -q '^# pass 128$' /tmp/gate.tap
+          grep -q '^# fail 0$' /tmp/gate.tap
+          grep -q '^# skipped 0$' /tmp/gate.tap
+          grep -q '^# cancelled 0$' /tmp/gate.tap
+          F123_TEST_COMPILED=1 node --require ./test/helpers/sin-red-produccion.cjs --test --test-reporter=tap test/p0-belen-idb-live-browser.test.cjs | tee /tmp/compiled.tap
+          grep -q '^# pass 24$' /tmp/compiled.tap
+          grep -q '^# fail 0$' /tmp/compiled.tap
+          grep -q '^# skipped 0$' /tmp/compiled.tap
+          grep -q '^# cancelled 0$' /tmp/compiled.tap
+      - name: Seal clean review-only branch; never move master or PR
+        if: github.ref == 'refs/heads/qa/v970-adopted-receipt-staging-1209'
+        run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/master | cut -f1)" = 59f470d52e2dbb80cb11c9d7b2396ab6851a1d19
+          test "$(git ls-remote origin refs/heads/qa/v969-finance-product-1208 | cut -f1)" = ccdcdd4ff011dbd23faf10eda57d2897df73d383
+          test "$(git ls-remote origin "$GITHUB_REF" | cut -f1)" = "$GITHUB_SHA"
+          test -z "$(git ls-remote origin refs/heads/qa/v970-adopted-receipt-ready-1209)"
+          git switch -c qa/v970-adopted-receipt-ready-1209 ccdcdd4ff011dbd23faf10eda57d2897df73d383
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- docs/pago-intento-idb.mjs docs/plan-pagos-ui.js docs/plan-pagos-ui.min.js docs/version-manifest.json src/pago-intento-idb.mjs test/p0-belen-idb-live-browser.test.cjs test/p0-belen-payment-intent-idb.test.cjs
+          git diff --cached --check
+          git commit -m "fix: atomically preserve adopted payment receipt across tabs"
+          test "$(git rev-parse HEAD^)" = ccdcdd4ff011dbd23faf10eda57d2897df73d383
+          git push origin HEAD:refs/heads/qa/v970-adopted-receipt-ready-1209
