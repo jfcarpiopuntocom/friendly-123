@@ -1,0 +1,94 @@
+'use strict';
+const {test}=require('node:test'),assert=require('node:assert/strict');
+const fs=require('node:fs'),path=require('node:path');
+const {createRequire}=require('node:module');
+const root=path.resolve(__dirname,'..');
+const {chromium,webkit}=createRequire(path.join(root,'package.json'))('playwright');
+const read=name=>fs.readFileSync(path.join(root,'docs',name),'utf8');
+const origin='https://credit-custody.synthetic.test';
+const instance='synthetic-credit-ledger-device';
+async function boot(ctx){
+ const p=await ctx.newPage();
+ await p.route('**/*',r=>{
+  const u=r.request().url();
+  if(u===origin||u===origin+'/')return r.fulfill({contentType:'text/html',body:'<!doctype html><html><head><title>Native ledger</title></head><body></body></html>'});
+  if(u===origin+'/pago-intento-idb.mjs')return r.fulfill({contentType:'text/javascript',body:read('pago-intento-idb.mjs')});
+  return r.abort();
+ });
+ await p.goto(origin);
+ await p.evaluate(inst=>{
+  localStorage.setItem('f123_hechos_migrado_v1','1');
+  localStorage.setItem('f123_owned',JSON.stringify({licenseCode:'F123-SYNTHETIC-CREDIT-LEDGER',instanceId:inst}));
+  window.OCTienda={cuadernoId:()=>inst,licenciaActual:()=>'F123-SYNTHETIC-CREDIT-LEDGER'};
+  window.OCAuth={rolActual:()=>'dueno',usuarioActual:()=>({id:'synthetic-owner',nombre:'Synthetic Owner'})};
+  window.OCI18n={locale:()=>'es-EC'};
+  window.__calls=[];
+  window.fetch=async(url,opts={})=>{
+   if(String(url).endsWith('/api/clientes/c1/fiar')){
+    const body=JSON.parse(opts.body);
+    window.__calls.push(body);
+    const r=await AMG.Cartera.registrarMovimiento('c1','cargo',body.monto,body.motivo||'',{opId:body.opId});
+    if(window.__loseAck){window.__loseAck=false;return new Response(JSON.stringify({error:'synthetic response lost after real ledger commit'}),{status:503});}
+    return new Response(JSON.stringify({opId:body.opId,movimientoId:r.id}),{status:200});
+   }
+   return new Response(JSON.stringify({}),{status:200});
+  };
+ },instance);
+ for(const name of ['hechos.js','cartera.min.js','plan-pagos.min.js','plan-pagos-ui.min.js'])await p.addScriptTag({content:read(name)});
+ await p.waitForFunction(()=>typeof fiarCliente==='function');
+ return p;
+}
+async function open(p){await p.evaluate(()=>fiarCliente('c1','Synthetic customer'));await p.waitForFunction(()=>document.getElementById('pp-ok')&&!document.getElementById('pp-ok').disabled);}
+async function fill(p){await p.locator('#pp-monto').fill('5');await p.locator('#pp-motivo').fill('Synthetic credit');}
+async function finish(p){await p.waitForFunction(()=>!document.getElementById('pp-modal-fiar')||/No se envió|por confirmar|Fiado confirmado/.test(document.getElementById('pp-msg')?.textContent||''));}
+async function click(p){await p.locator('#pp-ok').click();await finish(p);}
+async function facts(p){return p.evaluate(async()=>{const todos=await AMG.Hechos.todos();const cargos=todos.filter(h=>h.tipo==='cartera_cargo'&&h.datos.clienteId==='c1');const projection=await AMG.Cartera.saldoDeCliente('c1');return {cargos,saldo:projection.saldo};});}
+for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]]){
+ test(name+' compiled UI + real ledger: abort, ACK loss, concurrent resume, legitimate new credit',{timeout:120000},async()=>{
+  const browser=await engine.launch();
+  try{
+   const ctx=await browser.newContext();
+   const a=await boot(ctx);
+   await open(a);await fill(a);
+   await a.evaluate(()=>{const raw=IDBObjectStore.prototype.add;window.__rawAdd=raw;IDBObjectStore.prototype.add=function(...args){const r=raw.apply(this,args);if(args[0]?.value?.opId?.startsWith('customer-credit:'))this.transaction.abort();return r;};});
+   await click(a);
+   assert.equal((await a.evaluate(()=>__calls)).length,0);
+   assert.equal((await facts(a)).cargos.length,0);
+   await a.evaluate(()=>{IDBObjectStore.prototype.add=window.__rawAdd;});
+   await a.locator('#pp-cancel').click();
+   await open(a);await fill(a);
+   await a.evaluate(()=>window.__loseAck=true);
+   await click(a);
+   const first=await facts(a);
+   assert.equal(first.cargos.length,1);
+   assert.equal(first.saldo,-5);
+   const op=first.cargos[0].datos.opId;
+   assert.match(op,/^customer-credit:/);
+   assert.match(await a.locator('#pp-msg').textContent(),/por confirmar/);
+   await a.close();
+   const b=await boot(ctx),c=await boot(ctx);
+   await Promise.all([open(b),open(c)]);
+   for(const p of [b,c]){
+    assert.equal(await p.locator('#pp-monto').inputValue(),'5');
+    assert.equal(await p.locator('#pp-monto').isEditable(),false);
+   }
+   await Promise.all([click(b),click(c)]);
+   const after=await facts(b);
+   assert.equal(after.cargos.length,1,'real ledger must contain one immutable charge');
+   assert.equal(after.saldo,-5);
+   assert.equal(after.cargos[0].datos.opId,op);
+   assert.equal(after.cargos[0].id,first.cargos[0].id);
+   assert.equal(after.cargos[0].hash,first.cargos[0].hash);
+   const calls=(await b.evaluate(()=>__calls)).concat(await c.evaluate(()=>__calls));
+   assert.ok(calls.length>=1&&calls.length<=2);
+   assert.ok(calls.every(x=>x.opId===op),'only original opId may be resumed');
+   for(const p of [b,c])if(await p.locator('#pp-modal-fiar').count())await p.locator('#pp-cancel').click();
+   await open(b);assert.equal(await b.locator('#pp-monto').isEditable(),true);await fill(b);await click(b);
+   const second=await facts(b);
+   assert.equal(second.cargos.length,2);
+   assert.equal(second.saldo,-10);
+   assert.equal(new Set(second.cargos.map(h=>h.datos.opId)).size,2);
+   assert.ok(second.cargos.some(h=>h.id===first.cargos[0].id&&h.hash===first.cargos[0].hash));
+  }finally{await browser.close();}
+ });
+}
