@@ -266,10 +266,32 @@
     document.body.appendChild(m);
 
     var $ = function (id) { return m.querySelector("#" + id); };
+    // Capture the session and durable generation before enabling a credit.
+    var enCurso = false, apertura, aperturaError;
+    var claveFiar = {clientId: String(clienteId), kind: "credit"};
+    $("pp-ok").disabled = true;
+    _pagoIDB(true).then(async function (ctx) {
+      if (!ctx || !ctx.store) throw new Error("Durable credit storage unavailable.");
+      _pagoMismaSesion(ctx);
+      var foto = await ctx.store.observe(claveFiar);
+      _pagoMismaSesion(ctx);
+      apertura = {ctx:ctx, generation:foto.generation, value:foto.value};
+      if (foto.value) {
+        $("pp-monto").value = foto.value.monto;
+        $("pp-motivo").value = foto.value.motivo;
+        $("pp-monto").readOnly = $("pp-motivo").readOnly = true;
+        $("pp-msg").textContent = es ? "Hay un fiado pendiente de confirmar. Revisa y confirma la misma referencia." : "A credit is pending confirmation. Review and confirm the same reference.";
+        $("pp-ok").textContent = es ? "Confirmar pendiente" : "Confirm pending credit";
+      }
+      $("pp-ok").disabled = false;
+    }).catch(function (e) {
+      aperturaError = e;
+      $("pp-msg").textContent = es ? "No se puede guardar el fiado. Cierra y vuelve a abrir; no borres datos." : "Credit cannot be saved. Close and reopen; do not clear data.";
+    });
     var hoy = new Date();
     $("pp-desde").value = new Date(hoy.getTime() - hoy.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 
-    function cerrar() { try { m.remove(); } catch (_) {} document.removeEventListener("keydown", onKey, true); }
+    function cerrar() { if (enCurso) return; try { m.remove(); } catch (_) {} document.removeEventListener("keydown", onKey, true); }
     function onKey(ev) {
       if (ev.key === "Escape" || ev.key === "Esc") { ev.stopPropagation(); cerrar(); }
       if (ev.key !== "Enter" || ev.isComposing ||
@@ -303,7 +325,7 @@
       if (btn.disabled) return;
       var msg = $("pp-msg");
       var monto = Number($("pp-monto").value);
-      if (!(monto > 0)) {
+      if (!(monto > 0) || !Number.isSafeInteger(Math.round(monto * 100)) || Math.round(monto * 100) <= 0) {
         msg.style.color = "#B0183E";
         msg.textContent = "The amount must be greater than zero.";
         $("pp-monto").focus();
@@ -339,73 +361,84 @@
          Custodia opId write-ahead: cada intento reutiliza el mismo opId al reintentar. */
       var es = global.OCI18n && global.OCI18n.locale && String(global.OCI18n.locale()).startsWith("es");
       var firmaFiar = JSON.stringify([String(clienteId), Math.round(monto * 100), String(motivo)]);
-      if (!m._intentoFiar || m._intentoFiar.firma !== firmaFiar) {
-        var opFiar = (global.crypto && typeof global.crypto.randomUUID === "function")
-          ? ("customer-credit:" + global.crypto.randomUUID())
-          : ("customer-credit:" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10));
-        m._intentoFiar = { opId: opFiar, firma: firmaFiar, monto: monto, motivo: motivo };
-      }
-      var intentoActual = m._intentoFiar;
+      var planDatos = conPlan ? {montoTotal:monto, numCuotas:nCuotas, frecuencia:$("pp-frec").value,
+        primerVencimiento:fechaPlan, avisarDesdeDias:Math.max(0, Number($("pp-gracia").value) || 0), motivo:motivo} : null;
       btn.disabled = true;
+      enCurso = true;
       btn.textContent = es ? "Guardando..." : "Saving...";
-      var cargoConfirmado = false;
-      var persistirIntento = (typeof _pagoIDB === "function"
-        ? _pagoIDB().then(function (ctx) {
-            if (!ctx || !ctx.store) return null;
-            return ctx.store.get({ clientId: String(clienteId), kind: "credit" }).then(function (prev) {
-              if (prev && prev.firma === firmaFiar && prev.opId) {
-                intentoActual = prev;
-                m._intentoFiar = prev;
-                return ctx;
-              }
-              return ctx.store.putIfAbsent({ clientId: String(clienteId), kind: "credit", value: intentoActual })
-                .then(function () { return ctx; })
-                .catch(function () { return ctx; });
-            });
-          }).catch(function () { return null; })
-        : Promise.resolve(null));
-      persistirIntento.then(function (ctxIdb) {
-        return fetch(API + "/clientes/" + clienteId + "/fiar", {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ monto: monto, motivo: motivo, opId: intentoActual.opId })
-        }).then(async function (res) {
-          var r = await res.json();
-          if (!res.ok || (r && r.error)) throw new Error(r && r.error || "Credit response unavailable");
-          cargoConfirmado = true;
-          if (ctxIdb && ctxIdb.store) {
-            try { await ctxIdb.store.delete({ clientId: String(clienteId), kind: "credit" }); } catch (_) {}
-          }
-          m._intentoFiar = null;
+      var cargoConfirmado = false, enviado = false;
+      var intentoActual;
+      Promise.resolve().then(async function () {
+        if (aperturaError || !apertura) throw aperturaError || new Error("Credit observation unavailable");
+        var ctx = apertura.ctx;
+        _pagoMismaSesion(ctx);
+        _pagoAutorizarCobro();
+        var actual = await ctx.store.observe(claveFiar);
+        _pagoMismaSesion(ctx);
+        if (actual.generation !== apertura.generation) throw new Error("Credit reference changed; close and reopen.");
+        var previo = actual.value;
+        var esperado = m._intentoFiar || apertura.value;
+        if (previo) {
+          if (!esperado || previo.opId !== esperado.opId || previo.firma !== firmaFiar ||
+              previo.monto !== monto || previo.motivo !== motivo ||
+              canonicalPaymentJSON(previo) !== canonicalPaymentJSON(esperado))
+            throw new Error("Pending credit differs; review original reference.");
+          intentoActual = previo;
+        } else {
+          if (esperado) throw new Error("Original credit reference disappeared; review history.");
+          var opFiar = (global.crypto && typeof global.crypto.randomUUID === "function")
+            ? ("customer-credit:" + global.crypto.randomUUID())
+            : ("customer-credit:" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10));
+          intentoActual = {opId:opFiar, firma:firmaFiar, monto:monto, motivo:motivo};
+          m._intentoFiar = intentoActual;
+          await ctx.store.putIfAbsent({clientId:claveFiar.clientId, kind:"credit", value:intentoActual, expectedGeneration:apertura.generation});
+        }
+        // Require exact durable readback, then revalidate the active identity.
+        var comprobado = await ctx.store.observe(claveFiar);
+        if (comprobado.generation !== apertura.generation ||
+            canonicalPaymentJSON(comprobado.value) !== canonicalPaymentJSON(intentoActual))
+          throw new Error("Credit durable readback mismatch.");
+        m._intentoFiar = intentoActual;
+        $("pp-monto").readOnly = $("pp-motivo").readOnly = true;
+        _pagoMismaSesion(ctx);
+        _pagoAutorizarCobro();
+        enviado = true;
+        var res = await fetch(API + "/clientes/" + clienteId + "/fiar", {
+          method:"POST", headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({monto:intentoActual.monto, motivo:intentoActual.motivo, opId:intentoActual.opId})
         });
+        var r = await res.json();
+        if (!res.ok || !r || r.error || r.opId !== intentoActual.opId ||
+            typeof r.movimientoId !== "string" || !r.movimientoId.trim())
+          throw new Error("Credit receipt unavailable or incompatible.");
+        cargoConfirmado = true;
+        _pagoMismaSesion(ctx);
+        // Only the tab that removes this exact receipt may create the optional plan.
+        var liberado = await ctx.store.removeIfOp({clientId:claveFiar.clientId, kind:"credit", expectedOpId:intentoActual.opId});
+        _pagoMismaSesion(ctx);
+        if (!liberado) throw new Error("Credit already confirmed elsewhere; review before creating a plan.");
+        if (planDatos) await global.AMG.PlanPagos.crearPlan(clienteId, planDatos);
       }).then(function () {
-        if (!conPlan) return null;
-        return global.AMG.PlanPagos.crearPlan(clienteId, {
-          montoTotal: monto,
-          numCuotas: nCuotas,
-          frecuencia: $("pp-frec").value,
-          primerVencimiento: fechaPlan,
-          avisarDesdeDias: Math.max(0, Number($("pp-gracia").value) || 0),
-          motivo: motivo
-        });
-      }).then(function () {
+        enCurso = false;
         cerrar();
         if (global.pintarSaldoCartera) global.pintarSaldoCartera(clienteId);
         refrescarHoy();
       }).catch(function (e) {
+        enCurso = false;
         if (global.pintarSaldoCartera) global.pintarSaldoCartera(clienteId);
         refrescarHoy();
         msg.style.color = "#B0183E";
         if (cargoConfirmado) {
+          btn.disabled = true;
           msg.textContent = es
-            ? "El fiado quedó guardado, pero no se pudo guardar el plan de pagos. Puedes crearlo luego. (" + ((e && e.message) || "error") + ")"
-            : "The credit was recorded, but the payment plan could not be saved. You can set it up later. (" + ((e && e.message) || "error") + ")";
+            ? "Fiado confirmado. Revisa el historial y el plan antes de registrar otro. No lo dupliques."
+            : "Credit confirmed. Review history and the plan before recording another. Do not duplicate it.";
         } else {
-          // Idempotent opId stays locked to this attempt: retrying will never double-charge.
-          btn.disabled = false;
+          btn.disabled = !enviado;
           btn.textContent = es ? "Reintentar" : "Try again";
-          msg.textContent = es
-            ? "No se pudo confirmar el fiado. Puedes reintentar con seguridad (no se duplicará)."
-            : "Credit could not be confirmed. You can try again safely (it will not double-charge).";
+          msg.textContent = enviado
+            ? (es ? "Fiado por confirmar. Reintenta solo esta referencia o revisa el historial." : "Credit awaiting confirmation. Retry only this reference or review history.")
+            : (es ? "No se envió el fiado. Cierra y vuelve a abrir para revisar la referencia. No borres datos." : "Credit not sent. Close and reopen to review the reference. Do not clear data.");
         }
       });
     });
@@ -449,10 +482,25 @@
         : "Your role is not authorized to record credit or payments. Ask the owner or an admin.");
     }
   }
-  function _pagoIdentidad() {
+  function _pagoIdentidad(permitirLocal) {
     var owned;
     try { owned = JSON.parse(localStorage.getItem("f123_owned") || "null"); } catch (_) { return null; }
-    if (!owned || !owned.licenseCode || !owned.instanceId) return null;
+    if (!owned || !owned.licenseCode || !owned.instanceId) {
+      if (!permitirLocal || localStorage.getItem("f123_owned") !== null ||
+          localStorage.getItem("f123_tienda_activa")) return null;
+      var tiendaLocal = global.OCTienda;
+      var rolLocal = global.OCAuth && global.OCAuth.rolActual && global.OCAuth.rolActual();
+      if ((rolLocal !== "dueno" && rolLocal !== "admin") || !tiendaLocal ||
+          typeof tiendaLocal.esUnida !== "function" || tiendaLocal.esUnida() !== false ||
+          typeof tiendaLocal.licenciaActual !== "function" || tiendaLocal.licenciaActual() ||
+          typeof tiendaLocal.cuadernoId !== "function") return null;
+      var localId = String(tiendaLocal.cuadernoId() || "");
+      if (!/^local-[A-Za-z0-9_-]{6,128}$/.test(localId) ||
+          localStorage.getItem("f123_caja_cuaderno_local") !== localId ||
+          localStorage.getItem("f123_owned") !== null ||
+          localStorage.getItem("f123_tienda_activa")) return null;
+      return {identidad:"local-credit" + "\u0000" + localId, rol:rolLocal, legacyAmbiguo:false, localOnly:true};
+    }
     // The active notebook, not f123_owned, owns the money. A joined device may
     // retain a different commercial owner license in f123_owned.
     var licenciaPropia = String(owned.licenseCode).trim().toUpperCase().replace(/\s+/g, "");
@@ -472,9 +520,9 @@
       legacyAmbiguo: licencia !== licenciaPropia };
   }
   var _pagoIDBCache = null;
-  async function _pagoIDB() {
+  async function _pagoIDB(permitirLocal) {
     _pagoAutorizarCobro(); // authorize BEFORE falling back to localStorage or cache
-    var activo = _pagoIdentidad(), generacion = generacionSesionPlanes;
+    var activo = _pagoIdentidad(permitirLocal), generacion = generacionSesionPlanes;
     if (!activo) {
       if (localStorage.getItem("f123_tienda_activa")) throw new Error("Payment intent conflict: active notebook identity unavailable.");
       return null; // historical/local-only installs retain their old path
@@ -484,18 +532,18 @@
         _pagoIDBCache.legacyAmbiguo === activo.legacyAmbiguo) {
       return _pagoIDBCache.promise;
     }
-    var entrada = { tienda: activo.identidad, rol: activo.rol, generacion: generacion, legacyAmbiguo: activo.legacyAmbiguo, promise: null };
+    var entrada = { tienda: activo.identidad, rol: activo.rol, generacion: generacion, legacyAmbiguo: activo.legacyAmbiguo, localOnly: activo.localOnly, promise: null };
     entrada.promise = (async function () {
       if (!global.indexedDB || !global.crypto || !global.crypto.subtle) {
         if (activo.legacyAmbiguo) throw new Error("Payment intent conflict: durable storage required for a joined notebook.");
-        return { tienda: activo.identidad, rol: activo.rol, generacion: generacion, legacyAmbiguo: false, store: null };
+        return { tienda: activo.identidad, rol: activo.rol, generacion: generacion, legacyAmbiguo: false, localOnly: activo.localOnly, store: null };
       }
       var bytes = new TextEncoder().encode("f123-credit-intent-v1:" + activo.identidad);
       var hash = new Uint8Array(await global.crypto.subtle.digest("SHA-256", bytes));
       var namespace = Array.from(hash, function (b) { return b.toString(16).padStart(2, "0"); }).join("");
       var modulo = await import("./pago-intento-idb.mjs");
       return { tienda: activo.identidad, rol: activo.rol, generacion: generacion,
-        legacyAmbiguo: activo.legacyAmbiguo,
+        legacyAmbiguo: activo.legacyAmbiguo, localOnly: activo.localOnly,
         store: modulo.createPaymentIntentStore({indexedDB: global.indexedDB, namespace: namespace}) };
     })().catch(function (err) {
       if (_pagoIDBCache === entrada) _pagoIDBCache = null;
@@ -506,7 +554,7 @@
   }
   function _pagoMismaSesion(ctx) {
     if (!ctx) return;
-    var ahora = _pagoIdentidad();
+    var ahora = _pagoIdentidad(ctx.localOnly === true);
     if (!ahora || ahora.identidad !== ctx.tienda || ahora.rol !== ctx.rol || generacionSesionPlanes !== ctx.generacion)
       throw new Error("La sesión de esta tienda cambió; no reintentes el cobro con otra identidad.");
   }
