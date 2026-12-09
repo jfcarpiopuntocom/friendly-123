@@ -263,7 +263,7 @@ function reversalEntries(rows,errors,out) {
     if(op)reversalOps.set(op,{k,sig});
     if(id&&revIds.has(id)&&revIds.get(id).sig!==sig){bad.add(k);bad.add(revIds.get(id).k);fail(c);}
     if(id)revIds.set(id,{k,sig});
-    if(!op||!id||!p||invalid.has(k)||receipts.has(op)||aliases.has(id)||m!==p.m||str(c.clienteId)!==str(p.c.clienteId)||!date(c.fecha)||day(c.fecha)<day(p.c.fecha)||(c.fecha.length>10&&p.c.fecha.length>10&&Date.parse(c.fecha)<Date.parse(p.c.fecha))||(c.metodoPago&&p.c.metodoPago&&c.metodoPago!==p.c.metodoPago)||/\[(for|exp):/.test(str(p.c.motivo))){fail(c);if(k)bad.add(k);continue;}
+    if(!op||!id||!p||invalid.has(k)||receipts.has(op)||aliases.has(id)||m!==p.m||str(c.clienteId)!==str(p.c.clienteId)||!date(c.fecha)||(c.fecha.length>10&&p.c.fecha.length>10?Date.parse(c.fecha)<Date.parse(p.c.fecha):day(c.fecha)<day(p.c.fecha))||(c.metodoPago&&p.c.metodoPago&&c.metodoPago!==p.c.metodoPago)||/\[(for|exp):/.test(str(p.c.motivo))){fail(c);if(k)bad.add(k);continue;}
     if(reversed.has(k)&&reversed.get(k)!==op){bad.add(k);fail(c);continue;}
     reversed.set(k,op);
     if(!byOp.has(op)||id<str(byOp.get(op).c.id))byOp.set(op,{k,sig,c,m});
