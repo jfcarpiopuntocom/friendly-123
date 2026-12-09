@@ -621,14 +621,12 @@ function canonicalPaymentJSON(dato){
       else if (existente.opId !== dato.opId || !_pagoCompatibles(existente, dato))
         throw new Error("Payment intent conflict: original opId o recibo no coincide.");
       else if (canonicalPaymentJSON(existente) !== canonicalPaymentJSON(dato)) {
-        if (existente.abonoId && !dato.abonoId) {
-          // Another tab already confirmed a receipt; never reverse that proof.
-          throw new Error("Payment intent conflict: recibo confirmado en otra pestaña.");
-        }
-        await ctx.store.replaceIfOp({clientId: clienteId, kind: tipo,
+        if (existente.abonoId && !dato.abonoId && tipo === "allocation") dato.abonoId = existente.abonoId;
+        else await ctx.store.replaceIfOp({clientId: clienteId, kind: tipo,
           expectedOpId: dato.opId, value: dato});
       }
       var comprobado = await ctx.store.get({clientId: clienteId, kind: tipo});
+      if (tipo === "allocation" && comprobado && comprobado.abonoId && !dato.abonoId && _pagoCompatibles(comprobado,dato)) dato.abonoId = comprobado.abonoId;
       if (!comprobado || canonicalPaymentJSON(comprobado) !== canonicalPaymentJSON(dato))
         throw new Error("Payment intent conflict: no durable readback.");
       _pagoMismaSesion(ctx);
@@ -647,14 +645,14 @@ function canonicalPaymentJSON(dato){
       throw e;
     }
   }
-  async function _pagoLiberarReferencia(clave, clienteId, tipo, opId, ctx) {
+  async function _pagoLiberarReferencia(clave, clienteId, tipo, opId, ctx, opciones) {
     try {
       if (!ctx) ctx = await _pagoIDB();
       if (ctx) {
         _pagoMismaSesion(ctx);
-        if (ctx.store) await ctx.store.removeIfOp({kind: tipo, clientId: clienteId, expectedOpId: opId});
+        if (ctx.store) await ctx.store.removeIfOp(Object.assign({kind: tipo, clientId: clienteId, expectedOpId: opId}, opciones || {}));
       }
-    } catch (_) { /* a confirmed receipt is still confirmed; preserve pending IDB */ }
+    } catch (_) { /* a confirmed receipt is still confirmed; preserve pending IDB */ return; }
     try {
       _pagoMismaSesion(ctx);
       var raw = localStorage.getItem(clave);
@@ -712,7 +710,7 @@ function canonicalPaymentJSON(dato){
     if (result.opId !== payload.opId || !result.movimientoId) throw new Error(es ? 'El pago no está confirmado. Conserva este importe para revisarlo.' : 'The payment is not confirmed. Keep this amount for review.');
     if (!(opciones && opciones.conservarIntencion)) {
       _pagoMismaSesion(contextoPago);
-      await _pagoLiberarReferencia(key, clienteId, "payment", payload.opId, contextoPago);
+      await _pagoLiberarReferencia(key, clienteId, "payment", payload.opId, contextoPago, {confirmedReceipt:String(result.movimientoId)});
     }
     return result;
   };
@@ -752,9 +750,18 @@ function canonicalPaymentJSON(dato){
     _pagoMismaSesion(contextoPago);
     if (!dato.abonoId) {
       if (!dato.paymentOpId) throw new Error("Missing original payment reference. Review history; do not pay again.");
-      var r = await global.ocEnviarAbono(clienteId, dato.monto, dato.motivo == null ? "Abono" : dato.motivo,
-        { opId: dato.paymentOpId, conservarIntencion: true, contextoPago: contextoPago,
-          paymentObservation: dato.paymentGeneration === undefined ? null : {ctx:contextoPago,generation:dato.paymentGeneration} });
+      var r;
+      try {
+        r = await global.ocEnviarAbono(clienteId, dato.monto, dato.motivo == null ? "Abono" : dato.motivo,
+          { opId: dato.paymentOpId, conservarIntencion: true, contextoPago: contextoPago,
+            paymentObservation: dato.paymentGeneration === undefined ? null : {ctx:contextoPago,generation:dato.paymentGeneration} });
+      } catch (error) {
+        _pagoMismaSesion(contextoPago);
+        var confirmado = contextoPago && contextoPago.store && await contextoPago.store.get({kind:"allocation",clientId:clienteId});
+        _pagoMismaSesion(contextoPago);
+        if (!confirmado || !confirmado.abonoId || !_pagoCompatibles(confirmado,dato)) throw error;
+        r = {movimientoId:confirmado.abonoId};
+      }
       if (!r || !r.movimientoId) throw new Error("Payment receipt not confirmed. Retry with the same reference.");
       dato.abonoId = String(r.movimientoId);
       // The asynchronous receipt belongs to the notebook that started this allocation.
@@ -774,7 +781,6 @@ function canonicalPaymentJSON(dato){
     var metodoPagoElegido = "efectivo";
     var permitirExcesoSinAsignar = false;
     var clienteTelefono = "";
-    var saldoAntesDeAbonar = null;
     m.innerHTML =
       '<div class="pp-caja">' +
         '<h3>' + tituloAbono + '</h3>' +
@@ -951,7 +957,7 @@ function canonicalPaymentJSON(dato){
             await leerReferenciaDurable(clienteId, "payment"))
           throw new Error(es ? "El cobro anterior necesita revisión antes de cambiar su importe." :
             "The original payment requires review before changing its amount.");
-        await _pagoLiberarReferencia(claveAsignacion(clienteId), clienteId, "allocation", pendienteAsignacion.opId);
+        await _pagoLiberarReferencia(claveAsignacion(clienteId), clienteId, "allocation", pendienteAsignacion.opId, observacionAsignacion.ctx, {onlyUnsent:true});
         if (await leerReferenciaDurable(clienteId, "allocation"))
           throw new Error(es ? "No se pudo confirmar la cancelación de la intención anterior." :
             "Could not confirm removal of the unsent allocation intent.");
@@ -1070,7 +1076,6 @@ function canonicalPaymentJSON(dato){
           return;
         }
         var debe = info && info.saldo < 0 ? -info.saldo : 0;
-        saldoAntesDeAbonar = debe;
         if (info && info.telefono) clienteTelefono = String(info.telefono);
         var estadoSeguro = Promise.resolve().then(function () {
           return global.AMG && global.AMG.PlanPagos && global.AMG.PlanPagos.estadoDelPlan
@@ -1150,9 +1155,11 @@ function canonicalPaymentJSON(dato){
         else msg.textContent = es
           ? "Pago sin confirmar. Reanuda con la misma referencia." : "Payment unconfirmed. Resume with the same reference.";
       };
-      function finalizar() {
+      function finalizar(resultado) {
         var montoFinal = monto;
-        var saldoRest = saldoAntesDeAbonar != null ? Math.max(0, +(saldoAntesDeAbonar - montoFinal).toFixed(2)) : null;
+        // ACK already includes the post-operation balance, also on replay.
+        // An absent or provisional projection is not a verified zero.
+        var saldoRest = resultado && !resultado.saldoProvisional && Number.isFinite(resultado.saldo) ? Math.max(0, -resultado.saldo) : null;
         cerrar();
         mostrarReciboAbono({ monto: montoFinal, saldoRestante: saldoRest, telefono: clienteTelefono, nombre: nombre });
         if (global.pintarSaldoCartera) global.pintarSaldoCartera(clienteId);
