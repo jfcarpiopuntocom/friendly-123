@@ -1,0 +1,194 @@
+name: P0 v970 review3 isolated exact product candidate
+on:
+  push:
+    branches: [qa/v970-review3-balance-staging-1209]
+    paths: ['.github/workflows/qa-v970-review3-balance-staging-1209.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Require exact successful Workshop gate before transfer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 20); do
+            gate=$(gh api repos/jfcarpiopuntocom/friendly123workshop/actions/runs/48362995670)
+            test "$(jq -r .head_sha <<< "$gate")" = 11eb49220674abb6bfb9993af64f507a8e969f26
+            if [ "$(jq -r .status <<< "$gate")" = completed ]; then
+              test "$(jq -r .conclusion <<< "$gate")" = success
+              exit 0
+            fi
+            sleep 15
+          done
+          echo 'Workshop gate did not complete within bounded check' >&2
+          exit 1
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: jfcarpiopuntocom/friendly-123
+          ref: ccdcdd4ff011dbd23faf10eda57d2897df73d383
+          path: product
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: jfcarpiopuntocom/friendly123lab
+          ref: ca2f6b774e4d31fe1b3753bc3c99db062a6e625d
+          path: lab
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+        working-directory: product
+      - run: npm ci --prefix cloudflare-yparty-worker --ignore-scripts --no-audit --no-fund
+        working-directory: product
+      - name: Transfer exact Lab artifact through reproducible graft
+        working-directory: product
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = ccdcdd4ff011dbd23faf10eda57d2897df73d383
+          test "$(git -C ../lab rev-parse HEAD)" = ca2f6b774e4d31fe1b3753bc3c99db062a6e625d
+          node ../lab/projects/v970-adopted-receipt-1209/apply.cjs .
+          cat ../lab/projects/v970-adopted-receipt-1209/native.append.cjs >> test/p0-belen-idb-live-browser.test.cjs
+          cat ../lab/projects/v970-adopted-receipt-1209/idb.append.cjs >> test/p0-belen-payment-intent-idb.test.cjs
+          node ../lab/projects/v970-confirmed-balance-1209/apply.cjs . fixture
+          cat ../lab/projects/v970-confirmed-balance-1209/native.append.cjs >> test/p0-belen-idb-live-browser.test.cjs
+          node ../lab/projects/v970-confirmed-balance-1209/apply.cjs . fix
+          export NODE_PATH="$PWD/cloudflare-yparty-worker/node_modules"
+          node scripts/build-min-scripts.cjs
+          node scripts/gen-manifest.js
+          node scripts/build-app-entry.cjs --check
+          node scripts/build-dashboard-entry.cjs --check
+          node scripts/build-min-scripts.cjs --check
+          git diff --check
+          cmp src/pago-intento-idb.mjs docs/pago-intento-idb.mjs
+          node <<'NODE'
+          const a=require('node:assert/strict'),fs=require('node:fs'),cp=require('node:child_process'),crypto=require('node:crypto');
+          const expected={
+            'docs/plan-pagos-ui.js':'fd8b225e97bc9904a9d54dcca56cb4d6602e076f',
+            'docs/plan-pagos-ui.min.js':'86b06ad6cd75d5c228d6321f034acec975d7f580',
+            'src/pago-intento-idb.mjs':'a4d9a1a6836efd05aba640858a65bac3111552f1',
+            'docs/pago-intento-idb.mjs':'a4d9a1a6836efd05aba640858a65bac3111552f1',
+            'docs/version-manifest.json':'6ac1030b7295e239f24bcf172aa9964962528dc9',
+            'test/p0-belen-idb-live-browser.test.cjs':'1cf35ea7c8a09750ba3c1726f04290b541d3dbfc',
+            'test/p0-belen-payment-intent-idb.test.cjs':'7d1885197822076e711aff7ae61572be2cb8a52f',
+            'test/p0-commerce-integrity.test.cjs':'81b36d63573e877e21a36fcecb19021635a09f59'
+          };
+          a.deepEqual(cp.execSync('git diff --name-only',{encoding:'utf8'}).trim().split('\n').sort(),Object.keys(expected).sort());
+          for(const [p,sha] of Object.entries(expected)){const b=fs.readFileSync(p);a.equal(crypto.createHash('sha1').update('blob '+b.length+'\0').update(b).digest('hex'),sha,p);}
+          const m=JSON.parse(fs.readFileSync('docs/version-manifest.json'));
+          for(const f of ['pago-intento-idb.mjs','plan-pagos-ui.min.js'])a.equal(m.files['./'+f],'sha256-'+crypto.createHash('sha256').update(fs.readFileSync('docs/'+f)).digest('hex'));
+          const gate=fs.readFileSync('scripts/p0-hotfix-tests.cjs','utf8');
+          a.ok(gate.includes("'test/p0-belen-idb-live-browser.test.cjs'"));
+          console.log('Exact Lab blobs 7/7 plus independent anchor correction 1/1; manifest 2/2; mandatory native test file retained');
+          NODE
+      - run: npx playwright install --with-deps chromium webkit
+        working-directory: product
+      - name: Integrated source and real demo / ledger regressions
+        working-directory: product
+        run: |
+          set -euo pipefail
+          node --require ./test/helpers/sin-red-produccion.cjs --test --test-reporter=tap --test-concurrency=2 --test-timeout=120000 test/p0-belen-idb-live-browser.test.cjs test/dashboard-money-conflicts.test.js test/p0-belen-idb-live-payment.test.cjs test/p0-v970-review-fixes.test.cjs test/ledger-v1.test.js test/p0-belen-dashboard-hechos-browser.test.cjs test/demo-refresco.test.js test/p0-v970-credit-custody.test.cjs test/p0-v970-credit-real-ledger.test.cjs test/p0-v970-credit-demo-app.test.cjs | tee ../gate.tap
+          grep -q '^# pass 109$' ../gate.tap
+          grep -q '^# fail 0$' ../gate.tap
+          grep -q '^# skipped 0$' ../gate.tap
+          grep -q '^# cancelled 0$' ../gate.tap
+      - name: Mandatory commerce and compiled native tests
+        working-directory: product
+        run: |
+          set -euo pipefail
+          node --require ./test/helpers/sin-red-produccion.cjs --test --test-reporter=tap --test-concurrency=2 test/p0-commerce-integrity.test.cjs | tee ../commerce.tap
+          grep -q '^# pass 11$' ../commerce.tap
+          grep -q '^# fail 0$' ../commerce.tap
+          grep -q '^# skipped 0$' ../commerce.tap
+          F123_TEST_COMPILED=1 node --require ./test/helpers/sin-red-produccion.cjs --test --test-reporter=tap --test-concurrency=2 test/p0-belen-idb-live-browser.test.cjs | tee ../compiled.tap
+          grep -q '^# pass 30$' ../compiled.tap
+          grep -q '^# fail 0$' ../compiled.tap
+          grep -q '^# skipped 0$' ../compiled.tap
+      - name: Canonical source and direct IDB contract
+        working-directory: product
+        run: |
+          set -euo pipefail
+          cmp src/pago-intento-idb.mjs docs/pago-intento-idb.mjs
+          node --test --test-reporter=tap test/p0-belen-payment-intent-idb.test.cjs | tee ../idb.tap
+          grep -q '^# pass 10$' ../idb.tap
+          grep -q '^# fail 0$' ../idb.tap
+          grep -q '^# skipped 0$' ../idb.tap
+      - name: Exact review artifact
+        working-directory: product
+        run: |
+          git diff --binary > ../review3-balance.patch
+          mkdir -p ../review
+          git diff --name-only | while IFS= read -r name; do mkdir -p "../review/$(dirname "$name")"; cp "$name" "../review/$name"; done
+          (cd ../review && find . -type f -print0 | sort -z | xargs -0 sha256sum > ../review3-balance.sha256)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v970-review3-balance-exact
+          path: |
+            review3-balance.patch
+            review3-balance.sha256
+            gate.tap
+            commerce.tap
+            compiled.tap
+            idb.tap
+            review/
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v970-review3-balance-transfer-eight
+          path: review/
+          if-no-files-found: error
+  create-review-ref:
+    needs: verify
+    if: github.ref == 'refs/heads/qa/v970-review3-balance-staging-1209'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ccdcdd4ff011dbd23faf10eda57d2897df73d383
+          persist-credentials: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: v970-review3-balance-transfer-eight
+          path: /tmp/review3-output
+      - name: Verify exact eight blobs and create only isolated candidate branch
+        run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/master | cut -f1)" = 59f470d52e2dbb80cb11c9d7b2396ab6851a1d19
+          test "$(git ls-remote origin refs/heads/qa/v969-finance-product-1208 | cut -f1)" = ccdcdd4ff011dbd23faf10eda57d2897df73d383
+          test "$(git ls-remote origin "$GITHUB_REF" | cut -f1)" = "$GITHUB_SHA"
+          test -z "$(git ls-remote origin refs/heads/qa/v970-review3-balance-ready-1209)"
+          test "$(find /tmp/review3-output -type f | wc -l)" = 8
+          while read -r sha path; do
+            test "$(git hash-object "/tmp/review3-output/$path")" = "$sha"
+            cp "/tmp/review3-output/$path" "$path"
+            git add -- "$path"
+          done <<'BLOBS'
+          fd8b225e97bc9904a9d54dcca56cb4d6602e076f docs/plan-pagos-ui.js
+          86b06ad6cd75d5c228d6321f034acec975d7f580 docs/plan-pagos-ui.min.js
+          a4d9a1a6836efd05aba640858a65bac3111552f1 src/pago-intento-idb.mjs
+          a4d9a1a6836efd05aba640858a65bac3111552f1 docs/pago-intento-idb.mjs
+          6ac1030b7295e239f24bcf172aa9964962528dc9 docs/version-manifest.json
+          1cf35ea7c8a09750ba3c1726f04290b541d3dbfc test/p0-belen-idb-live-browser.test.cjs
+          7d1885197822076e711aff7ae61572be2cb8a52f test/p0-belen-payment-intent-idb.test.cjs
+          81b36d63573e877e21a36fcecb19021635a09f59 test/p0-commerce-integrity.test.cjs
+          BLOBS
+          cmp src/pago-intento-idb.mjs docs/pago-intento-idb.mjs
+          test "$(git diff --cached --name-only | wc -l)" = 8
+          git diff --cached --check
+          git switch -c qa/v970-review3-balance-ready-1209
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "fix: preserve adopted payment receipt and verified remaining balance"
+          test "$(git rev-parse HEAD^)" = ccdcdd4ff011dbd23faf10eda57d2897df73d383
+          git push origin HEAD:refs/heads/qa/v970-review3-balance-ready-1209
