@@ -753,7 +753,8 @@ function canonicalPaymentJSON(dato){
     if (!dato.abonoId) {
       if (!dato.paymentOpId) throw new Error("Missing original payment reference. Review history; do not pay again.");
       var r = await global.ocEnviarAbono(clienteId, dato.monto, dato.motivo == null ? "Abono" : dato.motivo,
-        { opId: dato.paymentOpId, conservarIntencion: true, contextoPago: contextoPago });
+        { opId: dato.paymentOpId, conservarIntencion: true, contextoPago: contextoPago,
+          paymentObservation: dato.paymentGeneration === undefined ? null : {ctx:contextoPago,generation:dato.paymentGeneration} });
       if (!r || !r.movimientoId) throw new Error("Payment receipt not confirmed. Retry with the same reference.");
       dato.abonoId = String(r.movimientoId);
       // The asynchronous receipt belongs to the notebook that started this allocation.
@@ -1231,6 +1232,7 @@ function canonicalPaymentJSON(dato){
           paymentOpId: pagoId, opId: "customer-allocation:" + pagoId.slice("customer-payment:".length),
           abonoId: null, partes: partes, monto: monto, motivo: motivo
         };
+        if (observacionPago.ctx && observacionPago.ctx.store) pendienteAsignacion.paymentGeneration = observacionPago.generation;
         tarea = guardarReferenciaPagoDurable(
           claveAsignacion(clienteId), pendienteAsignacion, false, clienteId, "allocation", observacionAsignacion)
           .then(function (ctx) { return reanudarAsignacion(clienteId, pendienteAsignacion, { ctx: ctx }); })

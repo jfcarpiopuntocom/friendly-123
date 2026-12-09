@@ -135,9 +135,26 @@ export function createPaymentIntentStore({indexedDB,namespace}={}){
               if(params.expectedGeneration!==undefined&&generationOf(gen.result)!==params.expectedGeneration){
                 fail(new Error('Payment intent conflict: earlier intent was already confirmed; review original receipt'));return;
               }
-              const put=store.add({key:k,value});
-              put.onsuccess=()=>result({created:true,value});
-              put.onerror=()=>fail(put.error||new Error('Payment intent write failed'));
+              const insert=()=>{
+                const put=store.add({key:k,value});
+                put.onsuccess=()=>result({created:true,value});
+                put.onerror=()=>fail(put.error||new Error('Payment intent write failed'));
+              };
+              // A new allocation must be based on the payment generation
+              // observed when its modal opened, in this same transaction.
+              if(params.kind==='allocation'&&value.paymentGeneration!==undefined){
+                const pg=store.get(generationKey(key({kind:'payment',clientId:params.clientId})));
+                pg.onerror=()=>fail(pg.error||new Error('Payment generation read failed'));
+                pg.onsuccess=()=>{
+                  try{
+                    if(!Number.isSafeInteger(value.paymentGeneration)||value.paymentGeneration<0||
+                        generationOf(pg.result)!==value.paymentGeneration){
+                      fail(new Error('Payment intent conflict: stale payment observation'));return;
+                    }
+                    insert();
+                  }catch(error){fail(error);}
+                };
+              }else insert();
             }catch(error){fail(error);}
           };
           gen.onerror=()=>fail(gen.error||new Error('Payment generation read failed'));
