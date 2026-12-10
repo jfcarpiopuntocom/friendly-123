@@ -98,3 +98,74 @@ for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]]){
    }
  });
 }
+
+/* Real historical and candidate SW bytes; only the served notebook assets are synthetic.
+ * Never exercise a real customer's origin or data. */
+const {execFileSync}=require('node:child_process');
+const crypto=require('node:crypto');
+const oldSource=execFileSync('git',['show','198e396049ad8c662deab473113963d51ff041fc:docs/sw.js'],{encoding:'utf8'});
+const newSource=fs.readFileSync('docs/sw.js','utf8');
+function makeFixture(sw,version,generation){
+ const shell='f123-shell-v'+version;
+ const html='<!doctype html><html lang="en"><title>'+version+'</title><p id="version">'+version+'</p></html>';
+ const files={};
+ for(const rel of sw.match(/const\s+SHELL\s*=\s*\[([\s\S]*?)\];/)[1].matchAll(/"([^"]+)"/g)){
+   const k=rel[1];if(k==='./'||k==='./version-manifest.json')continue;
+   files[k]=k==='./index.html'?html:'synthetic '+version+' '+k;
+ }
+ const manifest={shell,files:Object.fromEntries(Object.entries(files).map(([k,v])=>[k,'sha256-'+crypto.createHash('sha256').update(v).digest('hex')]))};
+ return {sw,html,files,manifest,version:JSON.stringify({shell,version:'v0.9.'+version.slice(1),cacheGeneration:generation})};
+}
+const oldFixture=makeFixture(oldSource,'963','golden501'),newFixture=makeFixture(newSource,'974','golden512');
+for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]]){
+ test('P0 exact v963 to v974 '+name+' two tabs, sealed shell and durable data',{timeout:120000},async()=>{
+  let publish=false,enableNewWorker=false;
+  const server=http.createServer((req,res)=>{
+   const u=new URL(req.url,'http://localhost'),f=publish?newFixture:oldFixture;
+   let body,type='text/plain';
+   if(u.pathname==='/sw.js'){body=(enableNewWorker?newFixture:oldFixture).sw;type='application/javascript'}
+   else if(u.pathname==='/version.json'){body=f.version;type='application/json'}
+   else if(u.pathname==='/version-manifest.json'){body=JSON.stringify(f.manifest);type='application/json'}
+   else if(u.pathname==='/reenganchar.html'){body=rescue;type='text/html'}
+   else if(u.pathname==='/'||u.pathname==='/index.html'){body=f.html;type='text/html'}
+   else {body=f.files['.'+u.pathname];if(/\.js$/.test(u.pathname))type='application/javascript';}
+   if(body===undefined){res.statusCode=404;body='missing';}
+   res.setHeader('Cache-Control','no-store');res.setHeader('Content-Type',type+'; charset=utf-8');res.end(body);
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const base='http://127.0.0.1:'+server.address().port+'/';
+  let browser;
+  try{
+   browser=await engine.launch({headless:true});
+   const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,serviceWorkers:'allow'});
+   const page=await context.newPage();
+   await page.goto(base);
+   await page.evaluate(async()=>{
+    localStorage.setItem('f123_test_owner','preserved');
+    await new Promise((resolve,reject)=>{const r=indexedDB.open('synthetic-notebook',1);r.onupgradeneeded=()=>r.result.createObjectStore('data');r.onerror=()=>reject(r.error);r.onsuccess=()=>{const db=r.result,tx=db.transaction('data','readwrite');tx.objectStore('data').put('durable','sentinel');tx.oncomplete=()=>{db.close();resolve()};tx.onabort=()=>reject(tx.error)};});
+    await navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'});
+    await navigator.serviceWorker.ready;
+   });
+   await page.waitForFunction(()=>navigator.serviceWorker.controller?.state==='activated',{},{timeout:60000});
+   await page.goto(base);
+   const peer=await context.newPage();await peer.goto(base);
+   assert.equal(await peer.locator('#version').textContent(),'963');
+   publish=true;
+   await page.goto(base+'?_purge=old');
+   assert.equal(await page.locator('#version').textContent(),'963','exact old SW rejects newer network HTML');
+   enableNewWorker=true;
+   await page.goto(base+'reenganchar.html?retry=1',{waitUntil:'domcontentloaded'}).catch(e=>{if(!/interrupted|aborted/i.test(String(e.message)))throw e;});
+   await page.waitForFunction(()=>document.querySelector('#version')?.textContent==='974',{},{timeout:65000});
+   const evidence=await page.evaluate(async()=>{
+     const durable=await new Promise((resolve,reject)=>{const r=indexedDB.open('synthetic-notebook',1);r.onerror=()=>reject(r.error);r.onsuccess=()=>{const db=r.result,tx=db.transaction('data','readonly'),q=tx.objectStore('data').get('sentinel');q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error);tx.oncomplete=()=>db.close();};});
+     return {owner:localStorage.getItem('f123_test_owner'),durable,keys:await caches.keys(),regs:(await navigator.serviceWorker.getRegistrations()).length};
+   });
+   assert.equal(evidence.owner,'preserved');assert.equal(evidence.durable,'durable');assert.equal(evidence.regs,1);
+   assert.ok(evidence.keys.includes('f123-shell-v963-golden501'),'open peer retains old shell');
+   assert.ok(evidence.keys.includes('f123-shell-v974-golden512'));
+   const asset=await peer.evaluate(()=>fetch('./app-inline-03.min.js').then(r=>r.text()));
+   assert.equal(asset,'synthetic 963 ./app-inline-03.min.js','peer never mixes executable generations');
+   await context.close();
+  }finally{if(browser)await browser.close();await new Promise(resolve=>server.close(resolve));}
+ });
+}
