@@ -1,0 +1,44 @@
+name: v973 isolated plan consolidation
+on:
+  push:
+    branches: [qa/v973-plan-consolidation-1209]
+    paths: ['.github/workflows/qa-v973-plan-consolidation-1209.yml']
+permissions:
+  contents: write
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm ci --prefix cloudflare-yparty-worker --ignore-scripts --no-audit --no-fund
+      - name: Compile exact sources and regenerate manifest
+        run: |
+          export NODE_PATH="$PWD/cloudflare-yparty-worker/node_modules"
+          node scripts/build-min-scripts.cjs
+          node scripts/gen-manifest.js
+          node scripts/build-min-scripts.cjs --check
+          git diff --check
+          node -e 'const a=require("node:assert/strict"),cp=require("node:child_process");a.deepEqual(cp.execSync("git diff --name-only",{encoding:"utf8"}).trim().split("\n").sort(),["docs/plan-pagos-ui.min.js","docs/plan-pagos.min.js","docs/version-manifest.json"]);'
+      - name: Exact source and served bundle financial regression
+        run: node --require ./test/helpers/sin-red-produccion.cjs --test --test-concurrency=1 test/p0-plan-consolidated-1209.test.cjs test/p0-commerce-integrity.test.cjs test/cartera-plan-dashboard-fijacion-2026-10-08.test.js test/p0-sw-install-manifest.test.cjs
+      - run: npx playwright install --with-deps chromium webkit
+      - name: Native customer card and payment regression
+        run: node --require ./test/helpers/sin-red-produccion.cjs --test --test-concurrency=1 --test-timeout=120000 test/p0-plan-consolidated-browser-1209.test.cjs test/customer-payment-browser.test.js
+      - name: Save generated blobs on staging branch only
+        if: github.ref == 'refs/heads/qa/v973-plan-consolidation-1209'
+        run: |
+          set -euo pipefail
+          test "$(git ls-remote origin "$GITHUB_REF" | cut -f1)" = "$GITHUB_SHA"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- docs/plan-pagos-ui.min.js docs/plan-pagos.min.js docs/version-manifest.json
+          git diff --cached --check
+          git commit -m "Build verified v973 plan assets and deterministic manifest"
+          git push origin HEAD:refs/heads/qa/v973-plan-consolidation-1209

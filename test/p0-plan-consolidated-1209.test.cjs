@@ -1,0 +1,18 @@
+'use strict';
+const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const fixtures=()=>[
+ {id:'plan',tipo:'plan_pago_creado',ts:1,datos:{clienteId:'synthetic',montoTotal:100,montoCuota:33.33,numCuotas:3,primerVencimiento:new Date(2027,0,31).toISOString(),frecuencia:'mensual',diaAncla:31}},
+ {id:'pay',tipo:'cartera_abono',ts:2,datos:{clienteId:'synthetic',monto:40,opId:'p'}},
+ {id:'rev',tipo:'cartera_reverso_abono',ts:3,datos:{clienteId:'synthetic',abonoId:'pay',monto:40,opId:'r'}}
+];
+for(const file of ['docs/plan-pagos.js','docs/plan-pagos.min.js'])test(file+' exact residual, overdue/due today and reversal without canonical Cartera',async()=>{
+ const window={};vm.runInNewContext(fs.readFileSync(file,'utf8'),{window});
+ const data=fixtures(),before=JSON.stringify(data),status=(month,day,todos)=>window.AMG.PlanPagos.estadoDelPlan('synthetic',new Date(2027,month,day),{todos});
+ const feb=await status(1,28,data.slice(0,2)),mar=await status(2,31,data.slice(0,2));
+ assert.equal(feb.pendienteVencido,0);assert.equal(feb.pendienteHoy,26.66);assert.equal(feb.montoProximoVencimiento,33.34);
+ assert.equal(mar.pendienteVencido,26.66);assert.equal(mar.pendienteHoy,33.34);assert.equal(mar.diferencia,-60);assert.equal(mar.montoProximoVencimiento,null);
+ const unknown=await status(1,28,data);assert.equal(unknown.estado,'en_revision');assert.equal(unknown.abonadoDesdeElPlan,null);assert.equal(unknown.diferencia,null);assert.equal(unknown.pendienteHoy,undefined);
+ window.AMG.Cartera={saldoDeCliente:async()=>({saldo:-100,movimientos:[{tipo:'abono',monto:40,fecha:2,revertido:true}]})};
+ const verified=await status(1,28,data);assert.equal(verified.abonadoDesdeElPlan,0);assert.equal(verified.diferencia,-66.66);
+ assert.equal(JSON.stringify(data),before);
+});
