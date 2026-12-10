@@ -19,6 +19,11 @@ self.addEventListener('fetch',e=>{
  }
 });
 `;
+const currentSW=`
+self.addEventListener('install',e=>e.waitUntil(self.skipWaiting()));
+self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
+self.addEventListener('message',e=>{if(e.data?.tipo==='que-shell')(e.ports[0]||e.source).postMessage({tipo:'shell-actual',shell:'f123-shell-v893',cacheGeneration:'-golden427'})});
+`;
 for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]]){
  test('C210 '+name+' old cache-first SW -> rescue -> exactly one new navigation, data retained',{timeout:120000},async()=>{
    let purgeHits=0,normalHits=0,versionOnline=false;
@@ -26,8 +31,9 @@ for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]]){
      const u=new URL(req.url,'http://localhost');
      let body='',type='text/html';
      if(u.pathname==='/old-sw.js'){body=legacySW;type='application/javascript'}
+     else if(u.pathname==='/sw.js'){body=currentSW;type='application/javascript'}
      else if(u.pathname==='/reenganchar.html')body=rescue;
-     else if(u.pathname==='/version.json'){res.statusCode=versionOnline?200:503;body=versionOnline?'{"shell":"f123-shell-v893","version":"v0.8.93"}':'offline';type='application/json'}
+     else if(u.pathname==='/version.json'){res.statusCode=versionOnline?200:503;body=versionOnline?'{"shell":"f123-shell-v893","version":"v0.8.93","cacheGeneration":"golden427"}':'offline';type='application/json'}
      else if(u.pathname==='/'){
        if(u.searchParams.has('_purge')){purgeHits++;body=freshHtml}
        else{normalHits++;body=freshHtml}
@@ -82,8 +88,8 @@ for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]]){
      }));
      assert.equal(evidence.title,'fresh v0.8.93');
      assert.equal(evidence.owner,'preserved','local user storage survives repair');
-     assert.equal(evidence.regs,0,'old worker removed');
-     assert.ok(!evidence.caches.some(n=>/^f123-shell-v/.test(n)),'old cached shell removed');
+     assert.equal(evidence.regs,1,'one same-scope registration retained');
+     assert.ok(evidence.caches.some(n=>n.indexOf('f123-shell-v890')===0),'recovery never deletes old shell');
      assert.equal(purgeHits,1,'exactly one network navigation to the newest shell '+JSON.stringify(evidence));
      await context.close();
    } finally {
