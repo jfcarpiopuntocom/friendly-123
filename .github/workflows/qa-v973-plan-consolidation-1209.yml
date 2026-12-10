@@ -26,9 +26,9 @@ jobs:
           node scripts/build-min-scripts.cjs --check
           git diff --check
           node -e 'const a=require("node:assert/strict"),cp=require("node:child_process");a.deepEqual(cp.execSync("git diff --name-only",{encoding:"utf8"}).trim().split("\n").sort(),["docs/plan-pagos-ui.min.js","docs/plan-pagos.min.js","docs/version-manifest.json"]);'
+      - run: npx playwright install --with-deps chromium webkit
       - name: Exact source and served bundle financial regression
         run: node --require ./test/helpers/sin-red-produccion.cjs --test --test-concurrency=1 test/p0-plan-consolidated-1209.test.cjs test/p0-commerce-integrity.test.cjs test/cartera-plan-dashboard-fijacion-2026-10-08.test.js test/p0-sw-install-manifest.test.cjs
-      - run: npx playwright install --with-deps chromium webkit
       - name: Native customer card and payment regression
         run: node --require ./test/helpers/sin-red-produccion.cjs --test --test-concurrency=1 --test-timeout=120000 test/p0-plan-consolidated-browser-1209.test.cjs test/customer-payment-browser.test.js
       - name: Save generated blobs on staging branch only
