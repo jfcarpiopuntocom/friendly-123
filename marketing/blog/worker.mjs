@@ -1,5 +1,76 @@
-// friendly123 blog: public-only, no app data, no bindings. Extend posts for future articles.
+// friendly123 blog v2.11 · isolated public editorial site · no product data or executable client JS.
+const photos={
+  "shop": {
+    "id": "photo-1777283316113-5ce0e7ce4fb2",
+    "alt": "Percheros con prendas de batik en una tienda de artesanía",
+    "credit": "Husam El Haq",
+    "url": "https://unsplash.com/photos/XncCa4s47Xg"
+  },
+  "books": {
+    "id": "photo-1762831063505-68022b6133a9",
+    "alt": "Cuaderno, calculadora, lápiz y gafas sobre una mesa",
+    "credit": "Cht Gsml",
+    "url": "https://unsplash.com/photos/amZGVqf0cGw"
+  },
+  "rack": {
+    "id": "photo-1767968037382-8eb9c564339f",
+    "alt": "Prendas de colores neutros colgadas en una percha de boutique",
+    "credit": "Polina Kuzovkova",
+    "url": "https://unsplash.com/photos/pt3EBzQcxP0"
+  },
+  "textile": {
+    "id": "photo-1790288025966-f71d9d1f057a",
+    "alt": "Textiles y prendas expuestos en una tienda iluminada",
+    "credit": "Kellen Riggin",
+    "url": "https://unsplash.com/photos/LQ4FDdfYGMQ"
+  },
+  "cash": {
+    "id": "photo-1707902665498-a202981fb5ac",
+    "alt": "Persona calculando cuentas con una libreta y calculadora",
+    "credit": "Unsplash",
+    "url": "https://unsplash.com/photos/LNnmSumlwO4"
+  }
+};
 const posts=[
+  {
+    "slug": "de-amigable-a-friendly123",
+    "title": "De Amigable a friendly-123: un cuaderno que aprendió a ver el negocio",
+    "category": "Historia",
+    "period": "Julio–diciembre de 2026",
+    "description": "La historia de un cuaderno inteligente para pequeños negocios que evolucionó hacia una herramienta bilingüe de inventario, ventas y cuentas.",
+    "preview": "No nacimos para reemplazar una caja registradora sofisticada. Nacimos para resolver la pregunta que persigue a quien lleva un negocio en un cuaderno: ¿qué está pasando de verdad con mi mercadería y mi dinero?",
+    "photo": "shop",
+    "sections": [
+      {
+        "heading": "Julio: empezar por lo que el comerciante ya sabe",
+        "body": "<p>Amigable-123 nació como una manera de organizar lo que antes se dispersaba entre perchas, hojas de cálculo y apuntes. El 14 de julio de 2026 apareció el repositorio de friendly-123 como una evolución bilingüe de esa base. El inglés amplió el horizonte; el español siguió siendo parte de la identidad. La ambición era ayudar a tiendas pequeñas sin exigirles que se convirtieran en especialistas en software.</p>"
+      },
+      {
+        "heading": "Agosto y septiembre: hacer visible el trabajo diario",
+        "body": "<p>La idea se fue definiendo alrededor de inventario, ventas, comisiones y señales visuales. En septiembre se consolidó la marca friendly-123 y su lema en inglés, <span lang=\"en\">Stop guessing. Start seeing.</span> No se trata de llenar otra hoja de números: se trata de saber qué hacer cuando uno abre el local.</p>"
+      },
+      {
+        "heading": "Octubre y noviembre: ganar confianza antes que sumar funciones",
+        "body": "<p>En octubre decidimos que la entrada histórica de Amigable condujera a friendly-123, manteniendo el acceso en español. Durante noviembre el trabajo se concentró en la confiabilidad del almacenamiento local, el acceso por PIN, la sincronización y las comisiones. Encontramos problemas de lentitud y recuperación en navegadores móviles; no todo el progreso fue lineal.</p><p>Estas dificultades también cambiaron nuestra forma de trabajar: separar experimentos, pruebas de integración y producción, y exigir evidencia antes de atribuir una mejora a la aplicación publicada.</p>"
+      },
+      {
+        "heading": "Diciembre: el dinero exige exactitud",
+        "body": "<p>Con los fiados y pagos parciales, el desafío dejó de ser solo mostrar datos: cada abono debía conservar su identidad, el saldo tenía que cuadrar y la última cuota debía incluir cada centavo. La v973, publicada el 10 de diciembre, consolida esta etapa.</p><p>Hoy celebramos casi cinco meses de evolución, no un punto de llegada. Nos interesa que una tienda pueda dar el siguiente paso desde el cuaderno y Excel sin perder su manera de trabajar. Esta crónica irá contando los aciertos y los pendientes con el mismo rigor.</p>"
+      }
+    ],
+    "sources": [
+      [
+        "Primer commit de friendly-123",
+        "https://github.com/jfcarpiopuntocom/friendly-123/commit/8dfe0d46fd2576c6c6b1b289b1d7d01f4ae3bede"
+      ],
+      [
+        "Publicación v973",
+        "https://github.com/jfcarpiopuntocom/friendly-123/pull/1166"
+      ]
+    ],
+    "date": "2026-12-10",
+    "dateLabel": "10 de diciembre de 2026"
+  },
   {
     "slug": "2026-12-10-fiados-v973",
     "date": "2026-12-10",
@@ -18,7 +89,7 @@ const posts=[
       },
       {
         "heading": "Aprendemos de buenas aplicaciones",
-        "body": "<p>Observamos soluciones como <a href=\"https://www.treinta.co/control-de-deudas/\">Treinta</a>, que organiza deudas y abonos por cliente; <a href=\"https://commercy.com.ar/fiados-y-cuenta-corriente\">Commercy</a>, que integra pagos parciales y recibos con la gestión comercial; y <a href=\"https://site.crediado.com/es/\">Crediado</a>, especializada en el control de los fiados.</p><p>Con esta actualización alcanzamos capacidades comparables en el registro de abonos, saldos e historial de clientes. Nuestra apuesta adicional es mejorar la consistencia del cobro cuando hay interrupciones y conservar la trazabilidad de cada corrección. No hemos realizado una prueba comparativa directa de rendimiento o fiabilidad con estas aplicaciones; por eso no afirmamos que seamos superiores.</p>"
+        "body": "<p>Observamos soluciones como <a href=\"https://treinta.co/control-de-deudas\">Treinta</a>, que organiza deudas y abonos por cliente; <a href=\"https://commercy.com.ar/blog/mejores-apps-para-llevar-fiados\">Commercy</a>, que integra pagos parciales y recibos con la gestión comercial; y <a href=\"https://site.crediado.com/es/\">Crediado</a>, especializada en el control de los fiados.</p><p>Con esta actualización alcanzamos capacidades comparables en el registro de abonos, saldos e historial de clientes. Nuestra apuesta adicional es mejorar la consistencia del cobro cuando hay interrupciones y conservar la trazabilidad de cada corrección. No hemos realizado una prueba comparativa directa de rendimiento o fiabilidad con estas aplicaciones; por eso no afirmamos que seamos superiores.</p>"
       },
       {
         "heading": "Lo que no siempre se ve",
@@ -26,30 +97,236 @@ const posts=[
       },
       {
         "heading": "Construir con paciencia, mejorar con evidencia",
-        "body": "<p>Queremos que friendly-123 sea una herramienta confiable para quienes viven de su negocio. Cada semana compartiremos lo que hayamos mejorado cuando publiquemos una actualización, las aplicaciones de las que aprendemos y los aspectos que todavía podemos perfeccionar.</p><p>Porque una cuenta clara no solo ayuda a cobrar: también ayuda a cuidar la relación con las personas.</p>"
+        "body": "<p>Queremos que friendly-123 sea una herramienta confiable para quienes viven de su negocio. Compartiremos los avances de cada período que documentemos, las aplicaciones de las que aprendemos y los aspectos que todavía podemos perfeccionar.</p><p>Porque una cuenta clara no solo ayuda a cobrar: también ayuda a cuidar la relación con las personas.</p>"
       }
+    ],
+    "category": "Avances",
+    "photo": "cash",
+    "preview": "Un abono de $40 debe seguir siendo un abono de $40, incluso si la conexión se interrumpe. La última cuota de $100 también debe cuadrar al centavo. Esa es la clase de detalle que trabajamos esta semana.",
+    "sources": [
+      [
+        "Treinta: deudas y fiados",
+        "https://treinta.co/control-de-deudas"
+      ],
+      [
+        "Commercy: gestión de fiados",
+        "https://commercy.com.ar/blog/mejores-apps-para-llevar-fiados"
+      ],
+      [
+        "Cambios consolidados v973",
+        "https://github.com/jfcarpiopuntocom/friendly-123/pull/1166"
+      ],
+      [
+        "Despliegue y pruebas",
+        "https://github.com/jfcarpiopuntocom/friendly-123/actions/runs/48475999270"
+      ]
     ]
+  },
+  {
+    "slug": "salir-del-cuaderno-y-excel",
+    "title": "Cómo dejar de llevar tu negocio en un cuaderno y Excel sin perder el control",
+    "category": "Guías",
+    "period": "Guía práctica · gestión diaria",
+    "description": "Una transición en siete días para tiendas que registran ventas a mano y luego duplican el trabajo en Excel.",
+    "preview": "La libreta tiene una ventaja: cualquiera sabe usarla. Excel tiene otra: permite ordenar. El problema no es que sean malas herramientas, sino que obligan a reconstruir el negocio cuando llega el momento de tomar una decisión.",
+    "photo": "books",
+    "sections": [
+      {
+        "heading": "Empieza por una pregunta, no por una migración",
+        "body": "<p>¿Qué información te cuesta más obtener hoy? Quizá cuánto debes reponer, quién te debe dinero o qué vendió cada persona. Elige una pregunta y define un registro mínimo para contestarla. Para inventario suelen bastar código, nombre, cantidad, costo y ubicación. Para ventas: fecha, producto, cantidad, precio y forma de pago.</p>"
+      },
+      {
+        "heading": "Un plan de siete días",
+        "body": "<ol><li>Día 1: elige diez productos representativos y cuenta las existencias físicas.</li><li>Día 2: registra sus costos y precios, dejando desconocidos los datos que no puedas verificar.</li><li>Día 3: captura las ventas una sola vez.</li><li>Día 4: compara existencias esperadas con las reales; registra diferencias sin borrar el histórico.</li><li>Día 5: reúne los fiados y separa el dinero recibido del pendiente.</li><li>Día 6: revisa lo que vendió cada persona o percha.</li><li>Día 7: elige qué reponer y qué dejar de comprar.</li></ol>"
+      },
+      {
+        "heading": "Qué medir antes de cambiar de sistema",
+        "body": "<p>Anota cuánto tardas hoy en cerrar el día, cuántas veces copias una venta y cuántas dudas aparecen al consultar un saldo. Repite la medición después. No necesitas creer una promesa de ahorro: necesitas ver qué mejora en tu propio negocio.</p><p>friendly-123 nació para ese paso. Empieza con una demostración y unos pocos productos, conserva tus archivos anteriores y comprueba el resultado antes de adoptar un sistema para toda tu operación.</p>"
+      }
+    ],
+    "sources": [],
+    "date": "2026-12-10",
+    "dateLabel": "10 de diciembre de 2026"
+  },
+  {
+    "slug": "inventario-cinco-colores",
+    "title": "Inventario en cinco colores: qué comprar, qué vigilar y qué dejar quieto",
+    "category": "Guías",
+    "period": "De la idea inicial a noviembre de 2026",
+    "description": "Un método visual para evitar faltantes, exceso de inventario y dinero inmovilizado en las perchas.",
+    "preview": "Un producto agotado es fácil de detectar. El verdadero costo aparece antes: cuando el inventario baja sin que nadie lo note, o cuando una percha llena esconde dinero que lleva meses sin moverse.",
+    "photo": "rack",
+    "sections": [
+      {
+        "heading": "Las cinco señales de una decisión",
+        "body": "<p>SIMON traduce el inventario en señales para orientar el trabajo diario. Verde significa disponibilidad saludable; amarillo, stock todavía saludable que merece seguimiento normal; naranja, nivel bajo; rojo, situación crítica o agotamiento; negro, producto dormido. Los colores no reemplazan los números. Deben leerse junto al estado, la cantidad, el ritmo de venta y la realidad del proveedor.</p><div class=\"signal-list\"><span><i style=\"--signal:#278348\"></i>Verde · saludable</span><span><i style=\"--signal:#efc31a\"></i>Amarillo · saludable, seguimiento</span><span><i style=\"--signal:#d16c17\"></i>Naranja · bajo</span><span><i style=\"--signal:#c5313b\"></i>Rojo · crítico</span><span><i style=\"--signal:#171717\"></i>Negro · dormido</span></div><p>El amarillo no representa margen de ganancia. Esa distinción importa porque dos productos con igual stock y distinta rentabilidad no deberían cambiar de señal solo por su margen.</p>"
+      },
+      {
+        "heading": "La reunión de diez minutos",
+        "body": "<p>Antes de abrir, revisa los críticos y pregunta si el proveedor puede entregar a tiempo. Después revisa los bajos. Al final de la semana, inspecciona los dormidos: ¿son estacionales, tienen un problema de exposición o se compraron de más? Una decisión informada puede ser una promoción, una devolución al proveedor o simplemente no reponerlos.</p>"
+      },
+      {
+        "heading": "Qué aprendemos del mercado",
+        "body": "<p>Square ofrece alertas de existencias bajas y seguimiento de inventario. Son capacidades valiosas de referencia. friendly-123 persigue una lectura visual que reúna salud, niveles y dormancia en el trabajo cotidiano. No hemos medido ambos sistemas bajo el mismo escenario y no presentamos una clasificación de superioridad.</p>"
+      }
+    ],
+    "sources": [
+      [
+        "Square: alertas de inventario",
+        "https://squareup.com/help/us/en/article/8333-create-inventory-alerts"
+      ]
+    ],
+    "date": "2026-12-10",
+    "dateLabel": "10 de diciembre de 2026"
+  },
+  {
+    "slug": "consignacion-perchas-comisiones",
+    "title": "Comisiones y consignación: vender para otros sin confundir de quién es el dinero",
+    "category": "Guías",
+    "period": "Septiembre–noviembre de 2026",
+    "description": "Cómo separar ventas propias, ventas de artistas o proveedores y comisiones por percha en una tienda compartida.",
+    "preview": "En una tienda de consignación, cobrar $100 no significa necesariamente haber ganado $100. El desafío no termina al registrar la venta; termina cuando puedes explicar qué pertenece a cada persona.",
+    "photo": "textile",
+    "sections": [
+      {
+        "heading": "Tres identidades que conviene separar",
+        "body": "<p>Una percha es un espacio; una persona es un beneficiario; una venta es un hecho. Si se confunden estas identidades, una comisión puede terminar atribuida a la persona equivocada. Empieza por identificar el producto, su propietario o consignador, la regla acordada y la venta que genera el derecho a cobrar.</p>"
+      },
+      {
+        "heading": "Ejemplo: separar caja y obligación",
+        "body": "<p>Una pieza se vende por $50. Si el acuerdo establece $35 para la artista y $15 para la tienda, la caja recibe $50, pero $35 son una obligación frente a otra persona. Si después se le pagan $20 a la artista, el saldo pendiente es $15. El historial debe explicar esa secuencia, en lugar de modificar retroactivamente el valor de la venta.</p>"
+      },
+      {
+        "heading": "Una revisión de fin de mes",
+        "body": "<p>Comprueba que las devoluciones y los pagos previos se reflejen. No conviertas automáticamente una venta con reparto desconocido en una comisión de cero. Conserva evidencias y revisa casos ambiguos antes de liquidar.</p><p>En el desarrollo de friendly-123 hemos dedicado especial atención a los filtros, estados de cuenta y registros de liquidación. Estudiamos soluciones especializadas como ConsignCloud, que organiza cuentas de consignadores e inventario. Compartimos ese problema funcional, aunque no declaramos equivalencia en toda su oferta.</p>"
+      }
+    ],
+    "sources": [
+      [
+        "ConsignCloud: cuentas e inventario",
+        "https://consigncloud.com/blog/how-to-switch-to-consigncloud"
+      ]
+    ],
+    "date": "2026-12-10",
+    "dateLabel": "10 de diciembre de 2026"
+  },
+  {
+    "slug": "cobrar-fiados-sin-confusiones",
+    "title": "Cómo cobrar fiados: abonos parciales, fechas y saldo pendiente",
+    "category": "Guías",
+    "period": "Diciembre de 2026 · guía de cobro",
+    "description": "Un procedimiento sencillo para controlar cuentas por cobrar, sin perder los detalles ni confundir ventas con caja.",
+    "preview": "Cuando alguien vuelve a pagar una parte de lo que debe, debería bastar con identificar la deuda, anotar el abono y entregar un comprobante. El comerciante no debería resolver una ecuación nueva cada vez.",
+    "photo": "cash",
+    "sections": [
+      {
+        "heading": "Registra hechos, no solo saldos",
+        "body": "<p>Si el cliente compra $35 fiado y abona $10, quedan $25 pendientes. Si paga otros $15, quedan $10. Conserva los tres movimientos, sus fechas y sus identificadores. Un saldo aislado no explica cómo se llegó a él y es difícil de reconciliar cuando hay una discusión.</p>"
+      },
+      {
+        "heading": "Distingue lo vencido de lo que vence hoy",
+        "body": "<p>Una fecha de vencimiento debe estar acordada, no adivinada. Separa lo atrasado, lo que vence hoy y las cuotas futuras. Si una compra antigua no tiene una fecha confiable, indícalo como desconocido. Evita que una celda vacía se convierta en una fecha o un cero ficticio.</p>"
+      },
+      {
+        "heading": "Qué hacer cuando falla el teléfono o la conexión",
+        "body": "<p>Si el cobro se interrumpe, no generes un segundo pago hasta aclarar el estado del primero. Revisa el comprobante o la referencia de la operación. Si hubo un error confirmado, registra una reversión explicable en lugar de borrar el movimiento. Así el saldo y el historial siguen contando la misma historia.</p><p>Treinta permite registrar abonos parciales y consultar saldos por cliente; es una referencia útil. La v973 de friendly-123 añade mejoras documentadas en recuperación de pagos, asignaciones y cuotas exactas. Las verificaciones entre dispositivos físicos continúan siendo una prioridad.</p>"
+      }
+    ],
+    "sources": [
+      [
+        "Treinta: control de deudas",
+        "https://treinta.co/control-de-deudas"
+      ],
+      [
+        "Nota de versión v973",
+        "https://github.com/jfcarpiopuntocom/friendly-123/pull/1166"
+      ]
+    ],
+    "date": "2026-12-10",
+    "dateLabel": "10 de diciembre de 2026"
+  },
+  {
+    "slug": "datos-locales-y-confianza",
+    "title": "Qué significa local-first cuando tu negocio no puede detenerse",
+    "category": "Historia",
+    "period": "Octubre–noviembre de 2026",
+    "description": "Por qué importan el trabajo local, la recuperación y la sincronización para una pequeña tienda.",
+    "preview": "Una tienda no puede cerrar cada vez que falla la conexión. Pero trabajar sin red no equivale a tener resuelta la sincronización, la recuperación o las copias de seguridad.",
+    "photo": null,
+    "sections": [
+      {
+        "heading": "Primero, poder seguir trabajando",
+        "body": "<p>El enfoque local-first busca que los datos y las acciones importantes estén disponibles cerca de la persona que trabaja, sin depender de un viaje al servidor para cada interacción. En friendly-123, el trabajo de octubre y noviembre incluyó PIN, almacenamiento en el navegador y mecanismos de sincronización. El propósito es disminuir fricción, no prometer que ningún equipo fallará jamás.</p>"
+      },
+      {
+        "heading": "Después, poder recuperar",
+        "body": "<p>Imagina una venta guardada en el teléfono mientras la laptop está cerrada. Al volver a conectar los aparatos, hay que preservar ese hecho, evitar duplicarlo y mostrar si falta una confirmación. Para el comerciante la prueba es concreta: los productos, las cantidades y las cuentas deben coincidir al volver a abrir.</p>"
+      },
+      {
+        "heading": "Lo que todavía requiere prueba",
+        "body": "<p>Un ensayo automatizado en Chromium o WebKit ayuda a encontrar defectos, pero no sustituye una prueba en un teléfono real, con la PWA instalada y sus condiciones de conexión. Por eso distinguimos las pruebas del código, la publicación y la aceptación física. No recomendamos borrar datos ni reinstalar a ciegas cuando una operación sigue pendiente.</p><p>La mejora de fiabilidad es un trabajo continuo. Cuando un incidente revela un problema reproducible, procuramos conservar la prueba para que una próxima versión no repita el mismo error.</p>"
+      }
+    ],
+    "sources": [
+      [
+        "Publicación v973 y alcance de QA",
+        "https://github.com/jfcarpiopuntocom/friendly-123/pull/1166"
+      ]
+    ],
+    "date": "2026-12-10",
+    "dateLabel": "10 de diciembre de 2026"
+  },
+  {
+    "slug": "cierre-diario-ventas-caja-inventario",
+    "title": "Cerrar el día sin sumar tres veces: ventas, caja e inventario",
+    "category": "Guías",
+    "period": "Guía práctica · cierre de caja",
+    "description": "Un cierre de día para negocios pequeños que necesitan distinguir facturación, efectivo, fiados y mercadería.",
+    "preview": "A las seis de la tarde, el negocio no necesita otra hoja de cálculo. Necesita contestar tres preguntas: cuánto vendió, cuánto dinero entró y qué deberá resolver mañana.",
+    "photo": "books",
+    "sections": [
+      {
+        "heading": "Ventas no son lo mismo que caja",
+        "body": "<p>Se venden $120: $70 en efectivo, $30 por transferencia y $20 fiados. La venta total es $120; el ingreso de dinero de esas ventas es $100. Si además se cobran $15 de un fiado anterior, las entradas relacionadas con clientes ascienden a $115, pero esos $15 no son una venta nueva. Resta los gastos pagados y separa efectivo de transferencias antes de comparar el resultado con lo que hay en caja.</p>"
+      },
+      {
+        "heading": "Un cierre que se pueda repetir",
+        "body": "<ol><li>Compara el total de ventas con los medios de pago.</li><li>Registra abonos y devoluciones por separado.</li><li>Revisa gastos, retiros y movimientos de caja.</li><li>Cuenta efectivo y verifica transferencias.</li><li>Elige los productos críticos para el día siguiente.</li></ol><p>Si una diferencia no se explica, consérvala como diferencia pendiente. No inventes un gasto o ingreso para que el total cuadre.</p>"
+      },
+      {
+        "heading": "Por qué importa el tablero",
+        "body": "<p>El objetivo de nuestro dashboard es que una tienda pueda ver estas preguntas en el mismo lugar. En diciembre hemos corregido proyecciones financieras que podían representar un estado desconocido como cero, y la relación entre abonos y reversos. Un indicador útil no solo muestra números: reconoce cuándo no puede confirmarlos.</p>"
+      }
+    ],
+    "sources": [
+      [
+        "Cambios de integridad financiera v973",
+        "https://github.com/jfcarpiopuntocom/friendly-123/pull/1166"
+      ]
+    ],
+    "date": "2026-12-10",
+    "dateLabel": "10 de diciembre de 2026"
   }
 ];
+const style=":root{color-scheme:light;--ink:#14212a;--muted:#45515a;--paper:#fffdf8;--white:#fff;--gold:#efc31a;--accent:#5d4800}*{box-sizing:border-box}html{scroll-padding-top:16px}body{margin:0;background:var(--paper);color:var(--ink);font:18px/1.66 Arial,Helvetica,sans-serif;overflow-wrap:break-word}a{color:inherit;text-decoration-thickness:1.5px;text-underline-offset:4px}a:hover{text-decoration-thickness:3px}a:focus-visible,summary:focus-visible{outline:3px solid #7b5b00;outline-offset:4px}header{background:var(--ink);color:#fff}nav{max-width:1192px;margin:auto;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 28px;flex-wrap:wrap}nav a{min-height:44px;display:inline-flex;align-items:center;font-weight:700}nav .brand{text-decoration:none;color:var(--gold);font-size:24px;letter-spacing:-.04em}nav a:focus-visible{outline-color:var(--gold)}.navlinks{display:flex;gap:20px;align-items:center;flex-wrap:wrap}.skip{position:absolute;left:12px;top:-100px;padding:12px;background:var(--gold);color:var(--ink);z-index:10}.skip:focus{top:12px}.wrap{max-width:1192px;margin:0 auto;padding:0 28px}.mast{padding:54px 0 36px}.kicker,.meta,figcaption,.footer-meta{font-size:14px;line-height:1.55;color:var(--muted)}.kicker{font-weight:bold;letter-spacing:.065em;text-transform:uppercase;color:var(--accent)}h1,h2,h3,p{margin:0}h1{font:700 clamp(2.1rem,5.5vw,3.8rem)/1.07 Georgia,'Times New Roman',serif;letter-spacing:-.035em;margin:12px 0 20px}h2{font:700 clamp(1.6rem,3.2vw,2.2rem)/1.18 Georgia,'Times New Roman',serif;letter-spacing:-.02em;margin:16px 0 12px}h3{font:700 1.45rem/1.24 Georgia,'Times New Roman',serif;margin:10px 0 12px}p{margin:0 0 16px}.lead{font-size:clamp(1.1rem,2.4vw,1.35rem);line-height:1.55;max-width:64ch}.hero{display:grid;grid-template-columns:1fr 1fr;gap:36px;align-items:center;padding:16px 0 44px}.hero-copy{min-width:0}.hero .photo{margin:0}.photo{margin:0 0 14px;min-width:0}.photo img{display:block;width:100%;height:auto;aspect-ratio:8/5;object-fit:cover;background:#eae4d5}.photo figcaption{margin-top:6px}.action{background:var(--gold);display:inline-flex;min-height:44px;align-items:center;color:var(--ink);padding:11px 18px;font-weight:bold;text-decoration:none}.subnav{display:flex;gap:22px;flex-wrap:wrap;padding:0 0 30px}.subnav a{display:inline-flex;min-height:44px;align-items:center;font-weight:bold}.section-head{margin:28px 0 16px;max-width:720px}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:38px 34px;padding-bottom:25px}.entry{min-width:0}.entry .photo img{max-height:255px}.entry h3 a{text-decoration:none}.entry h3 a:hover{text-decoration:underline}.entry .meta{margin-bottom:8px}.entry p{font-size:17px;line-height:1.6}.entry details{margin-top:4px}.entry summary{width:fit-content;max-width:100%;min-height:44px;cursor:pointer;font-weight:700;color:var(--accent);padding:9px 6px 9px 0}.entry details p{padding:8px 0}.entry .permalink{display:inline-flex;align-items:center;min-height:44px;font-weight:700}.journey{background:#f4f0e5;padding:26px 28px;margin:12px 0 44px}.journey h2{margin-top:0}.timeline{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px}.timeline p{font-size:16px;margin:4px 0}.timeline strong{display:block;font-size:18px}.article-wrap{max-width:780px;margin:0 auto;padding:35px 28px 60px}.article-wrap h1{font-size:clamp(2.05rem,5.8vw,3.5rem)}.article-wrap .photo{margin:24px 0}.article-wrap h2{margin-top:35px}.article-wrap p,.article-wrap li{font-size:19px;line-height:1.74}.article-wrap li{padding-left:3px;margin-bottom:8px}.article-wrap .meta{font-size:15px;line-height:1.5}.article-wrap .lead{font-size:21px}.breadcrumb{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:22px;font-size:15px;color:var(--muted)}.breadcrumb a{display:inline-flex;align-items:center;min-height:44px}.evidence{background:#f4f0e5;padding:22px;margin-top:30px}.evidence h2{font-size:1.5rem;margin:0 0 12px}.evidence ul{padding-left:20px;margin:0}.evidence li{font-size:16px}.related{margin-top:40px}.related a{display:flex;min-height:44px;align-items:center;margin:7px 0}.signal-list{display:grid;gap:9px;padding:10px 0 20px}.signal-list span{display:flex;align-items:center;gap:12px}.signal-list i{width:20px;height:20px;background:var(--signal);border:1px solid var(--ink);flex-shrink:0}.bottom{background:var(--ink);color:#fff;margin-top:24px}.bottom .wrap{padding:30px 28px;display:flex;gap:25px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap}.bottom .footer-meta{color:#f0f0f0}.bottom a:focus-visible{outline-color:var(--gold)}.bottom a{min-height:44px;display:inline-flex;align-items:center}.bottom strong{font-size:22px}.footlinks{display:flex;flex-wrap:wrap;gap:16px}.small-note{font-size:15px;color:var(--muted)}@media(max-width:720px){.wrap,.article-wrap{padding-left:20px;padding-right:20px}.mast{padding-top:32px;padding-bottom:20px}.hero,.grid,.timeline{grid-template-columns:1fr;gap:25px}.hero{padding-top:0;padding-bottom:28px}.journey{padding:22px 18px}.subnav{gap:12px}.navlinks{gap:16px}.grid{gap:34px}nav{padding:10px 20px}.entry .photo img{max-height:none}}@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}";
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
-function shell(title,desc,canonical,body){
-return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} | friendly-123</title><meta name="description" content="${esc(desc)}"><link rel="canonical" href="${esc(canonical)}"><meta property="og:type" content="${canonical.endsWith("/blog/")?"website":"article"}"><meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(desc)}"><meta property="og:url" content="${esc(canonical)}"><link rel="icon" href="/icons/favicon-32x32.png"><style>*{box-sizing:border-box}body{margin:0;color:#0f1923;background:#fff;font:18px/1.68 Arial,Helvetica,sans-serif}header{background:#0f1923;color:#fff}nav{max-width:920px;margin:auto;padding:18px 24px;display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap}nav a{color:#fff;text-decoration:none;font-weight:bold}nav .brand{color:#efc31a;font-size:24px}main{max-width:760px;margin:0 auto;padding:48px 24px 60px}h1{font-size:clamp(32px,6vw,48px);line-height:1.12;letter-spacing:-.025em;margin:14px 0 20px}h2{font-size:26px;line-height:1.25;margin:36px 0 12px}p{margin:0 0 18px}a{color:inherit;text-decoration-thickness:1px;text-underline-offset:4px}a:focus-visible{outline:3px solid #a07000;outline-offset:4px}small,.meta{font-size:15px;color:#46535d}.lead{font-size:21px;line-height:1.5}.action{display:inline-block;background:#efc31a;color:#0f1923;text-decoration:none;font-weight:bold;padding:12px 18px;margin:14px 0}footer{max-width:760px;margin:auto;padding:12px 24px 35px;font-size:15px;color:#46535d}article{margin:30px 0}article h2{margin-top:8px}a:hover{text-decoration-thickness:2px}@media(max-width:500px){main{padding:32px 20px}body{font-size:17px}}</style></head><body><header><nav aria-label="Navegación"><a class="brand" href="/">friendly-123</a><a href="/blog/">Blog</a><a href="/app/">Abrir app</a></nav></header><main id="contenido">${body}</main><footer>friendly-123 · Stop guessing. Start seeing. · <a href="/">Inicio</a></footer></body></html>`;
+function photoUrl(key,w=800){return "https://images.unsplash.com/"+photos[key].id+"?auto=format&fit=crop&w="+w+"&h="+Math.round(w*.625)+"&q=72";}
+function photo(key,high=false,sizes="(max-width: 720px) 94vw, 640px"){if(!photos[key])return "";const p=photos[key];return `<figure class="photo"><img src="${esc(photoUrl(key,800))}" srcset="${[480,800,1200].map(w=>esc(photoUrl(key,w))+" "+w+"w").join(", ")}" sizes="${esc(sizes)}" width="800" height="500" alt="${esc(p.alt)}" ${high?'fetchpriority="high"':'loading="lazy"'} decoding="async" referrerpolicy="no-referrer"><figcaption>Fotografía: <a href="${esc(p.url)}">${esc(p.credit)} / Unsplash</a></figcaption></figure>`;}
+function link(p){return "/blog/"+p.slug+"/";}
+function readTime(p){return Math.max(2,Math.ceil(p.sections.map(s=>s.body.replace(/<[^>]*>/g," ")).join(" ").trim().split(/\s+/).length/180));}
+function jsonLD(x){return JSON.stringify(x).replace(/</g,"\\u003c");}
+function shell(title,desc,canonical,body,article=null){
+const data=article?{"@context":"https://schema.org","@type":"BlogPosting",headline:article.title,description:article.description,datePublished:article.date,dateModified:"2026-12-10",inLanguage:"es",mainEntityOfPage:canonical,author:{"@type":"Organization",name:"friendly-123",url:"https://friendly123.com/"},publisher:{"@type":"Organization",name:"friendly-123",url:"https://friendly123.com/"},...(article.photo?{image:[photoUrl(article.photo,1200)]}:{})}:{"@context":"https://schema.org","@type":"Blog",name:"El camino de friendly-123",url:canonical,description:desc,inLanguage:"es",publisher:{"@type":"Organization",name:"friendly-123"}};
+return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} | friendly-123</title><meta name="description" content="${esc(desc)}"><link rel="canonical" href="${esc(canonical)}"><meta name="robots" content="index,follow,max-image-preview:large"><meta property="og:type" content="${article?"article":"website"}"><meta property="og:locale" content="es_EC"><meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(desc)}"><meta property="og:url" content="${esc(canonical)}">${article?.photo?`<meta property="og:image" content="${esc(photoUrl(article.photo,1200))}"><meta property="og:image:alt" content="${esc(photos[article.photo].alt)}">`:""}<link rel="alternate" type="application/rss+xml" title="Blog de friendly-123" href="/blog/feed.xml"><link rel="icon" href="/icons/favicon-32x32.png"><script type="application/ld+json">${jsonLD(data)}</script><style>${style}</style></head><body><a class="skip" href="#contenido">Saltar al contenido</a><header><nav aria-label="Navegación principal"><a class="brand" href="/">friendly-123</a><div class="navlinks"><a href="/blog/"${article?"":' aria-current="page"'}>Blog</a><a href="/app/">Probar la app</a></div></nav></header>${body}<footer class="bottom"><div class="wrap"><div><strong>friendly-123</strong><p class="footer-meta" lang="en">Stop guessing. Start seeing.</p><p class="footer-meta">Hecho para pequeños negocios. Edición del blog v2.11.</p></div><div class="footlinks"><a href="/blog/">Blog</a><a href="/blog/feed.xml">RSS</a><a href="/blog/sitemap.xml">Mapa del blog</a><a href="/privacy/">Privacidad</a></div></div></footer></body></html>`;
 }
-function route(req){
- const u=new URL(req.url),p=u.pathname;
- if(p!=="/blog"&&!p.startsWith("/blog/"))return fetch(req);
- if(req.method!=="GET"&&req.method!=="HEAD")return new Response("Method not allowed",{status:405,headers:{Allow:"GET, HEAD"}});
- if(p==="/blog")return Response.redirect("https://friendly123.com/blog/"+u.search,308);
- const head={"Content-Type":"text/html; charset=utf-8","Cache-Control":"public, max-age=300","X-Content-Type-Options":"nosniff","Referrer-Policy":"strict-origin-when-cross-origin","Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"};
- let html,status=200;
- if(p==="/blog/"){
- html=shell("Blog de friendly-123","Novedades, avances de producto y aprendizajes de cada versión.","https://friendly123.com/blog/",`<h1>El camino de friendly-123</h1><p class="lead">Lo que mejoramos, lo que aprendemos de buenas aplicaciones y lo que nos queda por hacer.</p>${posts.map(x=>`<article><p class="meta"><time datetime="${x.date}">${esc(x.dateLabel)}</time> · ${esc(x.period)}</p><h2><a href="/blog/${x.slug}/">${esc(x.title)}</a></h2><p>${esc(x.description)}</p><a href="/blog/${x.slug}/">Leer artículo</a></article>`).join("")}`);
- }else{
- const item=posts.find(x=>p==="/blog/"+x.slug+"/"||p==="/blog/"+x.slug);
- if(!item){status=404;html=shell("Artículo no encontrado","El artículo no existe.","https://friendly123.com/blog/",'<h1>Artículo no encontrado</h1><p><a href="/blog/">Volver al blog</a></p>');head["Cache-Control"]="no-store";}
- else if(!p.endsWith("/"))return Response.redirect("https://friendly123.com"+p+"/"+u.search,308);
- else html=shell(item.title,item.description,"https://friendly123.com/blog/"+item.slug+"/",`<a href="/blog/">Todos los artículos</a><article><p class="meta"><time datetime="${item.date}">${esc(item.dateLabel)}</time> · ${esc(item.period)}</p><h1>${esc(item.title)}</h1>${item.sections.map(x=>`<section><h2>${esc(x.heading)}</h2>${x.body}</section>`).join("")}<p class="meta">Evidencia técnica: <a href="https://github.com/jfcarpiopuntocom/friendly-123/pull/1166">cambios de la v973</a> y <a href="https://github.com/jfcarpiopuntocom/friendly-123/actions/runs/48475999270">publicación y pruebas</a>.</p><a class="action" href="/app/">Conoce friendly-123</a></article>`);
- }
- return new Response(req.method==="HEAD"?null:html,{status,headers:head});
-}
+function entry(p){return `<article class="entry">${photo(p.photo,false,"(max-width: 720px) 94vw, 560px")}<p class="meta">${esc(p.category)} · ${esc(p.period)} · ${readTime(p)} min</p><h3><a href="${link(p)}">${esc(p.title)}</a></h3><p>${esc(p.description)}</p><details><summary>Ampliar: ${esc(p.title)}</summary><p>${esc(p.preview)}</p></details><a class="permalink" href="${link(p)}" aria-label="Leer artículo completo: ${esc(p.title)}">Leer artículo completo</a></article>`;}
+function home(){const featured=posts[0];return shell("Blog de friendly-123: del cuaderno al negocio visible","Historias, guías de inventario, ventas, comisiones y fiados para negocios que usan cuaderno y Excel. Avances reales de friendly-123.","https://friendly123.com/blog/",`<main class="wrap" id="contenido" tabindex="-1"><section class="mast"><p class="kicker">Cuaderno de campo · julio – diciembre 2026</p><h1>El negocio detrás<br>de cada cuaderno.</h1><p class="lead">Historias y herramientas para las personas que llevan una tienda, un taller o un pequeño negocio. Menos duplicar números. Más entender qué hacer mañana.</p></section><nav class="subnav" aria-label="Temas del blog"><a href="#historia">Nuestra historia</a><a href="#guias">Guías prácticas</a><a href="#avances">Avances y versiones</a></nav><section class="hero" aria-labelledby="destacado">${photo(featured.photo,true,"(max-width: 720px) 94vw, 560px")}<div class="hero-copy"><p class="kicker">Artículo destacado · nuestra historia</p><h2 id="destacado">${esc(featured.title)}</h2><p>${esc(featured.preview)}</p><a class="action" href="${link(featured)}">Leer la historia</a></div></section><section class="journey" id="historia" aria-labelledby="camino"><h2 id="camino">Una historia que seguimos construyendo</h2><div class="timeline"><div><strong>Julio</strong><p>De Amigable al primer friendly-123 bilingüe.</p></div><div><strong>Agosto–septiembre</strong><p>Inventario visual y una identidad propia.</p></div><div><strong>Octubre–noviembre</strong><p>La migración, acceso, recuperación y comisiones.</p></div><div><strong>Diciembre</strong><p>Fiados, abonos, exactitud y v973.</p></div></div></section><section id="avances" aria-labelledby="avances-title"><div class="section-head"><p class="kicker">Diario de producto</p><h2 id="avances-title">Avances que podemos explicar</h2><p>Lo publicado, lo probado y lo que aún merece trabajo.</p></div><div class="grid">${posts.filter(p=>p.category==="Avances"||p.slug==="datos-locales-y-confianza").map(entry).join("")}</div></section><section id="guias" aria-labelledby="guias-title"><div class="section-head"><p class="kicker">Trabajo real de todos los días</p><h2 id="guias-title">Del cuaderno y Excel a decisiones claras</h2><p>Ideas concretas, aunque todavía no uses friendly-123.</p></div><div class="grid">${posts.filter(p=>p.category==="Guías").map(entry).join("")}</div></section><section class="journey" aria-labelledby="metodo"><h2 id="metodo">Cómo escribimos este blog</h2><p>Publicamos avances verificables, reconocemos las buenas soluciones de otras aplicaciones y distinguimos los resultados internos de una comparación directa. Los ejemplos de negocios son ilustrativos; no exponemos información de clientes.</p><p>¿Quieres conocer la herramienta? <a href="/app/">Explora friendly-123</a>.</p></section></main>`);}
+function articlePage(p){const related=posts.filter(x=>x.slug!==p.slug).sort((a,b)=>Number(b.category===p.category)-Number(a.category===p.category)).slice(0,3);return shell(p.title,p.description,"https://friendly123.com"+link(p),`<main class="article-wrap" id="contenido" tabindex="-1"><nav class="breadcrumb" aria-label="Ruta de navegación"><a href="/blog/">Blog</a><span aria-hidden="true">/</span><span aria-current="page">${esc(p.category)}</span></nav><article><p class="kicker">${esc(p.category)} · ${esc(p.period)}</p><h1>${esc(p.title)}</h1><p class="meta"><time datetime="${p.date}">${esc(p.dateLabel)}</time> · ${readTime(p)} min de lectura · Equipo friendly-123</p><p class="lead">${esc(p.description)}</p>${photo(p.photo,true,"(max-width: 780px) 94vw, 720px")}${p.sections.map(s=>`<section><h2>${esc(s.heading)}</h2>${s.body}</section>`).join("")}${p.sources?.length?`<aside class="evidence" aria-label="Fuentes y evidencia"><h2>Fuentes y evidencia</h2><ul>${p.sources.map(s=>`<li><a href="${esc(s[1])}">${esc(s[0])}</a></li>`).join("")}</ul></aside>`:""}<p style="margin-top:28px"><a class="action" href="/app/">Explorar friendly-123</a></p></article><aside class="related" aria-label="Artículos relacionados"><h2>También te puede servir</h2>${related.map(x=>`<a href="${link(x)}">${esc(x.title)}</a>`).join("")}</aside></main>`,p);}
+function route(req){const u=new URL(req.url),p=u.pathname;if(p!=="/blog"&&!p.startsWith("/blog/"))return fetch(req);if(req.method!=="GET"&&req.method!=="HEAD")return new Response("Method not allowed",{status:405,headers:{Allow:"GET, HEAD"}});if(p==="/blog")return Response.redirect("https://friendly123.com/blog/"+u.search,308);const h={"Content-Type":"text/html; charset=utf-8","Cache-Control":"public, max-age=300","X-Content-Type-Options":"nosniff","Referrer-Policy":"strict-origin-when-cross-origin","Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; img-src 'self' https://images.unsplash.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'","X-Friendly-Blog-Version":"2.11"};
+let html,status=200;
+if(p==="/blog/sitemap.xml"){h["Content-Type"]="application/xml; charset=utf-8";html='<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://friendly123.com/blog/</loc><lastmod>2026-12-10</lastmod></url>'+posts.map(x=>'<url><loc>https://friendly123.com'+link(x)+'</loc><lastmod>'+x.date+'</lastmod></url>').join("")+'</urlset>';}
+else if(p==="/blog/feed.xml"){h["Content-Type"]="application/rss+xml; charset=utf-8";html='<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>friendly-123 · El camino</title><link>https://friendly123.com/blog/</link><description>Guías y avances para pequeños negocios</description><language>es</language>'+posts.map(x=>'<item><title>'+esc(x.title)+'</title><link>https://friendly123.com'+link(x)+'</link><guid isPermaLink="true">https://friendly123.com'+link(x)+'</guid><description>'+esc(x.description)+'</description><pubDate>Thu, 10 Dec 2026 05:00:00 GMT</pubDate></item>').join("")+'</channel></rss>';}
+else if(p==="/blog/")html=home();
+else {const item=posts.find(x=>p===link(x)||p===link(x).slice(0,-1));if(!item){status=404;h["Cache-Control"]="no-store";html=shell("Artículo no encontrado","El artículo no existe.","https://friendly123.com/blog/",'<main class="article-wrap" id="contenido" tabindex="-1"><h1>Artículo no encontrado</h1><p><a href="/blog/">Volver al blog</a></p></main>').replace('content="index,follow,max-image-preview:large"','content="noindex,follow"');}else if(!p.endsWith("/"))return Response.redirect("https://friendly123.com"+p+"/"+u.search,308);else html=articlePage(item);}
+return new Response(req.method==="HEAD"?null:html,{status,headers:h});}
 export default {fetch:route};
