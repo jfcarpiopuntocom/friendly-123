@@ -1,10 +1,10 @@
 {
-  "version": "v0.9.73",
-  "fecha": "2026-12-09",
-  "changelog": "v0.9.73: protección de cobros, reversos verificados y última cuota exacta; vencido y vence hoy separados.",
+  "version": "v0.9.74",
+  "fecha": "2026-12-10",
+  "changelog": "v0.9.74: recuperación de actualización verifica el controlador activo y conserva el shell previo si falla.",
   "requerida": false,
-  "shell": "f123-shell-v973",
+  "shell": "f123-shell-v974",
   "apagar": [],
-  "releaseName": "v0.9.73",
-  "cacheGeneration": "golden511"
+  "releaseName": "v0.9.74",
+  "cacheGeneration": "golden512"
 }

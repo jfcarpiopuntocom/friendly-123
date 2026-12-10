@@ -26,9 +26,13 @@ test('C216: PIN gate has NO extra yellow rehook button and keeps the original Em
  assert.match(auth.slice(purge,purge+600),/Emergency recovery/);
 });
 test('C210: standalone Safari rescue uses a single cache-busted navigation without deleting notebook storage',()=>{
- assert.match(rescue,/navigator\.serviceWorker\.getRegistrations\(\)/);
- assert.match(rescue,/regs\[i\]\.unregister\(\)/);
- assert.match(rescue,/caches\.delete\(names\[j\]\)/);
+ // The previous implementation required destructive retirement before takeover.
+ // Preserve the same user-visible contract, but fail closed on unverified adoption.
+ assert.match(rescue,/sw\.register\("\.\/sw\.js",\{scope:"\.\/",updateViaCache:"none"\}\)/);
+ assert.match(rescue,/reg\.update\(\)/);
+ assert.match(rescue,/info\.shell===version\.shell/);
+ assert.match(rescue,/info\.cacheGeneration/);
+ assert.doesNotMatch(rescue,/\.unregister\s*\(|caches\.delete\s*\(/);
  assert.match(rescue,/location\.replace\(target\)/);
  assert.match(rescue,/\?_purge=/);
  assert.match(rescue,/a\[hidden\]\{display:none\}/);
