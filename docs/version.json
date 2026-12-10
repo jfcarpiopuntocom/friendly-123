@@ -1,10 +1,10 @@
 {
-  "version": "v0.9.72",
+  "version": "v0.9.73",
   "fecha": "2026-12-09",
-  "changelog": "v0.9.72: paridad financiera, recuperación de recibos y protección de los módulos de cobro durante la actualización.",
+  "changelog": "v0.9.73: protección de cobros, reversos verificados y última cuota exacta; vencido y vence hoy separados.",
   "requerida": false,
-  "shell": "f123-shell-v972",
+  "shell": "f123-shell-v973",
   "apagar": [],
-  "releaseName": "v0.9.72",
-  "cacheGeneration": "golden510"
+  "releaseName": "v0.9.73",
+  "cacheGeneration": "golden511"
 }

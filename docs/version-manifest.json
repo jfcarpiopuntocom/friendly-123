@@ -1,6 +1,6 @@
 {
-  "version": "v0.9.72",
-  "shell": "f123-shell-v972",
+  "version": "v0.9.73",
+  "shell": "f123-shell-v973",
   "algoritmo": "sha256",
   "files": {
     "./index.html": "sha256-d55e6cef569762bbddd86df9e05bdc44146bb4e9f2fc7a14524de44bfc33ec3d",
@@ -83,7 +83,7 @@
     "./device-environment.js": "sha256-5517a20f30d38eed8097a82f1925e9d2c6f456de19aed6e443ed383705d4b5cd",
     "./micelio-ui.min.js": "sha256-3dea3a568249b3576a0e0a7e8ed8e6cc76aec313ad88dfd50a7abf803b24e0ca",
     "./tablero.html": "sha256-084ef03c6d1420c9ddfa692818cca1fc710f83f6b3db54ec73bfeb5fb7ee2387",
-    "./dashboard.html": "sha256-0246cd0ec73baf73267c0e434e4441f2f768eb941fae9c25f488981026511ba0",
+    "./dashboard.html": "sha256-59878a43c3cf572a213bf01dfcf779fcd9095f7ced5be87c41d2ab0de9e5df9f",
     "./dashboard-updates.js": "sha256-e91bf81e3fd1262a24c3b40a008927cd9c0371791ba5d4821bbefb7879cf10c4",
     "./tablero-avanzado.js": "sha256-c0ffd90aa930474c4cb48025660ee244a94b7260bfdeb4f1b91fee0c26d71454",
     "./borradores.min.js": "sha256-074c104a416e866382a20e5302972d946c979d95fc508cf8468722bbb3212510",
@@ -106,8 +106,8 @@
     "./hechos.min.js": "sha256-3573aeda8339231704d7ad9369edf57c8e3526e25acc08b1018a4ecaa472eb4f",
     "./reconciliacion.min.js": "sha256-36365f7d8f1c164359bc5942bdf26c4b39d1f300be3037cc03d1346af3de4a5b",
     "./cartera.min.js": "sha256-fc4eec55eba7d2976a365322d3510d4568fc834d2d638ae3d0a5d18b91860806",
-    "./plan-pagos.min.js": "sha256-094bedb017808478b7768d3cdd50ebd10b2af11cdf80cdd65ba37f4b2771c7af",
-    "./plan-pagos-ui.min.js": "sha256-f8217b266928a84ae57e597f5f1f8765cc4ae4af6e63f258937804163b9fb669",
+    "./plan-pagos.min.js": "sha256-dff5ce229eacb6601ab0077e23268bd27e8d20b4150ccb80106169943999681c",
+    "./plan-pagos-ui.min.js": "sha256-86c66c55fc34a0a8feb48dfaa6a2fd57d3ef3ed9d3a3dd050eeb7a820f1bead2",
     "./pago-intento-idb.mjs": "sha256-147dca5506ffa7f6076b59aade3f3e013eaacac142a57b576d95879f2bc14db8",
     "./caja-chica.js": "sha256-a87a3d8624e5399b24d1804a9a7bfaf017a2cb5f31114b345048f93095efc3ed",
     "./respaldo-empleado.min.js": "sha256-5f96bfa8ed4d934b9d7bc872b86422297519165bc584880908438e610623720c",

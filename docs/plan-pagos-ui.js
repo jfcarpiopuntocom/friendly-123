@@ -190,10 +190,19 @@
         }
         el.appendChild(s);
       }
+      if (avisar && (e.pendienteVencido > 0 || e.pendienteHoy > 0)) {
+        var detalle = document.createElement("span");
+        detalle.className = "pp-prox";
+        detalle.textContent = [
+          e.pendienteVencido > 0 ? (esChip ? "Vencido: " : "Overdue: ") + fmt(e.pendienteVencido) : "",
+          e.pendienteHoy > 0 ? (esChip ? "Vence hoy: " : "Due today: ") + fmt(e.pendienteHoy) : ""
+        ].filter(Boolean).join(" · ");
+        el.appendChild(detalle);
+      }
       if (e.proximoVencimiento) {
         var p = document.createElement("span");
         p.className = "pp-prox";
-        p.textContent = "Next payment: " + fmt(e.montoCuota) + " on " +
+        p.textContent = (esChip ? "Próximo pago: " : "Next payment: ") + fmt(e.montoProximoVencimiento ?? e.montoCuota) + (esChip ? " el " : " on ") +
           global.AMG.PlanPagos.fechaEnPalabras(e.proximoVencimiento);
         el.appendChild(p);
       }
