@@ -8,7 +8,7 @@ const path=require('node:path');
 const {chromium,webkit}=require('playwright');
 const code={};
 for(const name of ['plan-pagos-ui.js','pago-intento-idb.mjs'])
- code['/'+name]=fs.readFileSync(path.join(__dirname,'../docs',name));
+ code['/'+name]=fs.readFileSync(path.join(__dirname,'../docs',name==='plan-pagos-ui.js'&&process.env.F123_TEST_COMPILED==='1'?'plan-pagos-ui.min.js':name));
 const license='F123-SYNTHETIC-QUOTA-TEST';
 function fixture(){
  const receipts=new Map(),allocations=new Map(),requests=[];
@@ -108,8 +108,21 @@ for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]]){
    await Promise.all([a.goto(url),b.goto(url)]);
    await Promise.all([a,b].map(p=>p.waitForFunction(()=>typeof window.ocEnviarAbono==='function')));
    await Promise.all([quota(a),quota(b)]);
-   const out=await Promise.allSettled([a.evaluate(()=>ocEnviarAbono('syn-client-A',3,'Abono')),
+   // Both business calls must observe the same generation before either may
+   // write. Concurrent Playwright evaluation alone does not guarantee this:
+   // WebKit may schedule one tab only after the other has acknowledged.
+   for(const p of [a,b]) await p.route('**/pago-intento-idb.mjs',route=>{
+    const source=code['/pago-intento-idb.mjs'].toString().replace('export function createPaymentIntentStore','function originalPaymentStore');
+    return route.fulfill({contentType:'text/javascript',body:source+
+      '\nexport function createPaymentIntentStore(args){const s=originalPaymentStore(args);return {...s,observe:async(p)=>{const snapshot=await s.observe(p);if(p.clientId==="syn-client-A"&&p.kind==="payment"&&!window.__observedPayment){window.__observedPayment=snapshot;await new Promise(resolve=>window.__releaseObservation=resolve);}return snapshot;}};}\n'});
+   });
+   const pending=Promise.allSettled([a.evaluate(()=>ocEnviarAbono('syn-client-A',3,'Abono')),
      b.evaluate(()=>ocEnviarAbono('syn-client-A',3,'Abono'))]);
+   await Promise.all([a,b].map(p=>p.waitForFunction(()=>typeof window.__releaseObservation==='function')));
+   const snapshots=await Promise.all([a,b].map(p=>p.evaluate(()=>window.__observedPayment)));
+   assert.deepEqual(snapshots,[{value:null,generation:0},{value:null,generation:0}],'both calls have the same empty observation');
+   await Promise.all([a,b].map(p=>p.evaluate(()=>window.__releaseObservation())));
+   const out=await pending;
    assert.equal(out.filter(x=>x.status==='fulfilled').length>=1,true,'at least original payment can be confirmed');
    assert.equal(f.receipts.size,1,'no duplicate financial movement in same notebook');
    await a.evaluate(()=>window.__active='F123-SYNTHETIC-OTHER-SHOP');
@@ -190,6 +203,129 @@ for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]]){
    assert.equal(f.receipts.size,1,'tab B stale modal must fail closed BEFORE issuing a second /abonar');
    assert.equal(f.requests.length,1,'only tab A reached /abonar');
    assert.equal(await b.locator('#pp-ab-ok').isDisabled(),true,'tab B submit remains locked after conflict');
+  }finally{await web.close();await new Promise(r=>f.server.close(r));}
+ });
+}
+
+for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]]){
+ test('stale unassigned modal '+name,async()=>{
+  const f=fixture(),url=await start(f),web=await engine.launch({headless:true});
+  try{
+   const context=await web.newContext(),a=await context.newPage(),b=await context.newPage();
+   await Promise.all([a.goto(url),b.goto(url)]);
+   for(const p of [a,b]){
+    await p.waitForFunction(()=>typeof window.abonarCliente==='function');
+    await quota(p);
+    await p.evaluate(()=>abonarCliente('direct-race-client','Synthetic direct customer'));
+    await p.waitForFunction(()=>document.getElementById('pp-ab-ok')&&!document.getElementById('pp-ab-ok').disabled);
+    await p.locator('#pp-ab-monto').fill('3');
+   }
+   await a.locator('#pp-ab-ok').click();
+   await a.waitForFunction(()=>!document.getElementById('pp-modal-abono'));
+   assert.equal(f.receipts.size,1);
+   await b.locator('#pp-ab-ok').click();
+   const red=process.env.EXPECT_RED==='1';
+   if(red){
+    await b.waitForFunction(()=>!document.getElementById('pp-modal-abono'));
+    assert.equal(f.receipts.size,2,'RED: two stale unassigned modals charge twice');
+   }else{
+    await b.waitForFunction(()=>document.getElementById('pp-ab-msg')?.textContent.includes('Cierra y vuelve a abrir'));
+    assert.equal(f.receipts.size,1);assert.equal(f.requests.length,1);
+    assert.equal(await b.locator('#pp-ab-ok').isDisabled(),true);
+    await b.locator('#pp-ab-cancel').click();
+    await b.evaluate(()=>abonarCliente('direct-race-client','Synthetic direct customer'));
+    await b.waitForFunction(()=>!document.getElementById('pp-ab-ok').disabled);
+    await b.locator('#pp-ab-monto').fill('3');
+    await b.locator('#pp-ab-ok').click();
+    await b.waitForFunction(()=>!document.getElementById('pp-modal-abono'));
+    assert.equal(f.receipts.size,2,'new modal permits legitimate equal payment');
+   }
+  }finally{await web.close();await new Promise(r=>f.server.close(r));}
+ });
+}
+
+
+// New cross-kind counterexamples. Same fixture, native IDB, real HTTP.
+// RED asserts concrete duplicate receipts, GREEN asserts no second POST.
+async function crossOpen(p,client){await p.waitForFunction(()=>typeof window.abonarCliente==='function');await quota(p);await p.evaluate(id=>abonarCliente(id,'Synthetic cross-kind'),client);await p.locator('#pp-ab-consumos .pp-chip').first().waitFor({state:'visible'});await p.waitForFunction(()=>!document.getElementById('pp-ab-ok').disabled);}
+async function holdPut(p,kind,after){
+ await p.route('**/pago-intento-idb.mjs',route=>{
+  const source=code['/pago-intento-idb.mjs'].toString().replace('export function createPaymentIntentStore','function originalPaymentStore');
+  return route.fulfill({contentType:'text/javascript',body:source+'\nexport function createPaymentIntentStore(args){const s=originalPaymentStore(args);return {...s,putIfAbsent:async(p)=>{if(p.kind!=='+JSON.stringify(kind)+'||window.__heldCross)return s.putIfAbsent(p);window.__heldCross=true;let value;if('+after+')value=await s.putIfAbsent(p);await new Promise(resolve=>window.__releaseCross=resolve);return '+after+'?value:s.putIfAbsent(p);}};}\n'});
+ });
+}
+async function closePay(p){await p.waitForFunction(()=>!document.getElementById('pp-modal-abono'),{},{timeout:10000});}
+async function blockedCross(p){await p.waitForFunction(()=>document.getElementById('pp-ab-msg')?.textContent.includes('Referencia no guardada'),{},{timeout:10000});assert.equal(await p.locator('#pp-ab-ok').isDisabled(),true);}
+for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]])for(const scenario of ['stale-open','before-allocation-write','after-allocation-write']){
+ test('review2 '+name+' '+scenario,{timeout:60000},async()=>{
+  const f=fixture(),url=await start(f),web=await engine.launch({headless:true});
+  try{
+   const ctx=await web.newContext(),a=await ctx.newPage(),b=await ctx.newPage(),client='cross-'+scenario;
+   if(scenario==='before-allocation-write')await holdPut(b,'allocation',false);
+   if(scenario==='after-allocation-write'){await holdPut(a,'payment',false);await holdPut(b,'allocation',true);}
+   await Promise.all([a.goto(url),b.goto(url)]);
+   await Promise.all([crossOpen(a,client),crossOpen(b,client)]);
+   await a.locator('#pp-ab-monto').fill('2');await b.locator('#pp-ab-consumos .pp-chip').first().click();
+   if(scenario==='stale-open'){await a.locator('#pp-ab-ok').click();await closePay(a);await b.locator('#pp-ab-ok').click();}
+   else if(scenario==='before-allocation-write'){await b.locator('#pp-ab-ok').click();await b.waitForFunction(()=>typeof window.__releaseCross==='function');await a.locator('#pp-ab-ok').click();await closePay(a);await b.evaluate(()=>window.__releaseCross());}
+   else {await a.locator('#pp-ab-ok').click();await a.waitForFunction(()=>typeof window.__releaseCross==='function');await b.locator('#pp-ab-ok').click();await b.waitForFunction(()=>typeof window.__releaseCross==='function');await a.evaluate(()=>window.__releaseCross());await closePay(a);await b.evaluate(()=>window.__releaseCross());}
+   await blockedCross(b);assert.equal(f.requests.length,1);assert.equal(f.receipts.size,1);assert.equal(f.allocations.size,0);
+   await b.unroute('**/pago-intento-idb.mjs'); // one-shot fault injection, not a second artificial stall
+   await b.reload();await b.waitForFunction(()=>typeof window.abonarCliente==='function');await quota(b);await b.evaluate(id=>abonarCliente(id,'Synthetic cross-kind'),client);await b.waitForFunction(()=>!document.getElementById('pp-ab-ok').disabled);
+   if(scenario==='after-allocation-write'){
+    assert.equal(await b.locator('#pp-ab-monto').isDisabled(),true,'persisted stale allocation stays visible');
+    await b.locator('#pp-ab-ok').click();await blockedCross(b);assert.equal(f.receipts.size,1);assert.equal(f.requests.length,1,'reload cannot launder stale observation');
+    await b.reload();await b.waitForFunction(()=>typeof window.abonarCliente==='function');await quota(b);await b.evaluate(id=>abonarCliente(id,'Synthetic cross-kind'),client);await b.waitForFunction(()=>!document.getElementById('pp-ab-ok').disabled);
+    await b.locator('#pp-ab-change').click();await b.waitForFunction(()=>!document.getElementById('pp-ab-monto').disabled&&!document.getElementById('pp-ab-ok').disabled);
+   }
+   await b.locator('#pp-ab-consumos .pp-chip').first().waitFor({state:'visible'});
+   await b.locator('#pp-ab-consumos .pp-chip').first().click();await b.locator('#pp-ab-ok').click();await closePay(b);
+   assert.equal(f.receipts.size,2,'fresh explicit operation is permitted');assert.equal(f.allocations.size,1);assert.equal(f.requests.length,2);
+  }finally{await web.close();await new Promise(r=>f.server.close(r));}
+ });
+}
+
+
+for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]])for(const scenario of ['live','reload','abort-handoff']){
+ test('review3 '+name+' adopted direct ACK '+scenario,{timeout:60000},async()=>{
+  const f=fixture(),url=await start(f),web=await engine.launch({headless:true});
+  try{
+   const ctx=await web.newContext(),a=await ctx.newPage(),b=await ctx.newPage(),client='adopted-'+scenario;
+   await holdPut(b,'allocation',true);
+   await Promise.all([a.goto(url),b.goto(url)]);
+   await a.waitForFunction(()=>typeof window.ocEnviarAbono==='function');await quota(a);
+   await a.evaluate(()=>{
+    const raw=fetch.bind(window);
+    window.fetch=async(u,o)=>{const res=await raw(u,o);if(String(u).endsWith('/abonar'))await new Promise(resolve=>window.__releaseDirectAck=resolve);return res};
+   });
+   const pending=a.evaluate(id=>ocEnviarAbono(id,5,'Abono'),client);
+   await a.waitForFunction(()=>typeof window.__releaseDirectAck==='function');
+   assert.equal(f.receipts.size,1);const op=f.requests[0].opId;
+   await crossOpen(b,client);
+   assert.equal(await b.locator('#pp-ab-monto').inputValue(),'5.00');
+   await b.locator('#pp-ab-consumos .pp-chip').first().click();await b.locator('#pp-ab-ok').click();
+   await b.waitForFunction(()=>typeof window.__releaseCross==='function');
+   if(scenario==='abort-handoff')await a.evaluate(()=>{
+    const raw=IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put=function(row,...rest){const req=raw.call(this,row,...rest);if(row?.value?.abonoId&&row?.value?.paymentOpId){this.transaction.abort();window.__handoffAborted=true;}return req;};
+   });
+   await a.evaluate(()=>window.__releaseDirectAck());const receipt=await pending;assert.equal(receipt.opId,op);
+   if(scenario==='abort-handoff')assert.equal(await a.evaluate(()=>window.__handoffAborted),true,'native handoff transaction was aborted');
+   await b.unroute('**/pago-intento-idb.mjs');
+   if(scenario==='reload'){
+    await b.reload();await b.waitForFunction(()=>typeof window.abonarCliente==='function');await quota(b);
+    await b.evaluate(id=>abonarCliente(id,'Synthetic adopted'),client);await b.waitForFunction(()=>!document.getElementById('pp-ab-ok').disabled);
+    assert.equal(await b.locator('#pp-ab-monto').isDisabled(),true);
+    await b.locator('#pp-ab-ok').click();
+   }else await b.evaluate(()=>window.__releaseCross());
+   {
+    await closePay(b);assert.equal(f.receipts.size,1,'one financial effect');assert.equal(f.allocations.size,1,'original receipt allocated');
+    assert.equal(f.requests.length,scenario==='abort-handoff'?2:1,'no payment POST after confirmed handoff; abort safely retries original');
+    assert.ok(f.requests.every(r=>r.opId===op));
+    await b.reload();await b.waitForFunction(()=>typeof window.abonarCliente==='function');await quota(b);
+    await b.evaluate(id=>ocEnviarAbono(id,5,'Abono'),client);assert.equal(f.receipts.size,2,'new explicit equal payment remains possible');
+    assert.notEqual(f.requests.at(-1).opId,op);
+   }
   }finally{await web.close();await new Promise(r=>f.server.close(r));}
  });
 }

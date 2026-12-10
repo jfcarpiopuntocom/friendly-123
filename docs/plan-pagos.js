@@ -324,8 +324,12 @@
         var saldoProvisional = !!(cartera && cartera.saldoProvisional);
         var integridadPendiente = !!(cartera && cartera.integridad && cartera.integridad.ok === false);
         var vencidas = cuotasVencidasA(plan, hoy);
-        var esperado = vencidas === plan.numCuotas ? plan.montoTotal :
-          Math.min(plan.montoTotal, +(vencidas * plan.montoCuota).toFixed(2));
+        function programado(cuotas) {
+          return cuotas === plan.numCuotas ? plan.montoTotal :
+            Math.min(plan.montoTotal, +(cuotas * plan.montoCuota).toFixed(2));
+        }
+        var esperado = programado(vencidas);
+        var montoProximoVencimiento = vencidas < plan.numCuotas ? +(programado(vencidas + 1) - esperado).toFixed(2) : null;
         if (saldoProvisional || integridadPendiente) {
           return {
             hayPlan: true,
@@ -343,6 +347,7 @@
             integridadPendiente: integridadPendiente,
             fechaAmbigua: false,
             razonProvisional: saldoProvisional ? "saldo_provisional" : "integridad_pendiente",
+            montoProximoVencimiento: montoProximoVencimiento,
             proximoVencimiento: proximoVencimiento(plan, hoy),
             avisarDesdeDias: plan.avisarDesdeDias
           };
@@ -357,10 +362,10 @@
                    diferencia: 0, proximoVencimiento: null,
                    avisarDesdeDias: plan.avisarDesdeDias };
         }
-        var fechaAmbigua = false;
+        var fechaAmbigua = false, reversoSinCartera = false;
         var lecturaAbonos = cartera && Array.isArray(cartera.movimientos)
           ? Promise.resolve(cartera.movimientos.filter(function (m) {
-              if (m.tipo !== "abono") return false;
+              if (m.tipo !== "abono" || m.revertido === true) return false;
               if (Array.isArray(m.fechaRango)) {
                 if (m.fechaRango[0] < plan.creadoEn && m.fechaRango[1] >= plan.creadoEn) {
                   fechaAmbigua = true;
@@ -371,6 +376,11 @@
               return Number(m.fecha) >= plan.creadoEn;
             }).reduce(function (a, m) { return a + Math.round(m.monto * 100); }, 0) / 100)
           : hechosDe(clienteId, contexto).then(function (hs) {
+              // Without the canonical Cartera projection, reversals cannot be verified.
+              if (hs.some(function (h) { return h.tipo === "cartera_reverso_abono"; })) {
+                reversoSinCartera = true;
+                return 0;
+              }
               return hs.filter(function (h) {
                 if (h.tipo !== "cartera_abono") return false;
                 var rg = rangoFechaDe(h);
@@ -382,7 +392,7 @@
               }).reduce(function (a, h) { return a + (Number(_d(h).monto) || 0); }, 0);
             });
         return lecturaAbonos.then(function (abonado) {
-        if (fechaAmbigua) {
+        if (fechaAmbigua || reversoSinCartera) {
           return {
             hayPlan: true,
             montoCuota: plan.montoCuota,
@@ -396,15 +406,19 @@
             estado: "en_revision",
             provisional: true,
             saldoProvisional: false,
-            integridadPendiente: false,
-            fechaAmbigua: true,
-            razonProvisional: "fecha_ambigua",
+            integridadPendiente: reversoSinCartera,
+            fechaAmbigua: fechaAmbigua,
+            razonProvisional: reversoSinCartera ? "integridad_pendiente" : "fecha_ambigua",
+            montoProximoVencimiento: montoProximoVencimiento,
             proximoVencimiento: proximoVencimiento(plan, hoy),
             avisarDesdeDias: plan.avisarDesdeDias
           };
         }
 
         var diferencia = +(abonado - esperado).toFixed(2);
+        var venceHoy = vencidas > 0 && sumarPeriodos(plan.primerVencimiento, plan.frecuencia, vencidas - 1, plan.diaAncla).getTime() === hoy.getTime();
+        var pendienteVencido = Math.max(0, +((venceHoy ? programado(vencidas - 1) : esperado) - abonado).toFixed(2));
+        var pendienteHoy = Math.max(0, +(-diferencia - pendienteVencido).toFixed(2));
 
         // avisarDesdeDias corre desde el vencimiento de la cuota mas vieja
         // impaga. Con 0 (el default) el atraso empieza el mismo dia.
@@ -429,6 +443,9 @@
           esperadoAHoy: esperado,
           abonadoDesdeElPlan: +abonado.toFixed(2),
           diferencia: diferencia,
+          pendienteVencido: pendienteVencido,
+          pendienteHoy: pendienteHoy,
+          montoProximoVencimiento: montoProximoVencimiento,
           estado: estado,
           proximoVencimiento: proximoVencimiento(plan, hoy),
           avisarDesdeDias: plan.avisarDesdeDias

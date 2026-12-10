@@ -1,0 +1,34 @@
+name: P0 finance product transfer
+on:
+  push:
+    branches: [qa/v969-finance-product-1208]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm ci --prefix cloudflare-yparty-worker --ignore-scripts --no-audit --no-fund
+      - name: Verify sealed release identity and reproducible bytes
+        run: |
+          export NODE_PATH="$PWD/cloudflare-yparty-worker/node_modules"
+          node -e 'const a=require("node:assert/strict"),v=require("./docs/version.json");a.equal(v.version,"v0.9.73");a.equal(v.shell,"f123-shell-v973");a.equal(v.cacheGeneration,"golden511")'
+          node scripts/build-app-entry.cjs
+          node scripts/build-dashboard-entry.cjs
+          node scripts/build-min-scripts.cjs
+          node scripts/gen-manifest.js
+          node scripts/build-app-entry.cjs --check
+          node scripts/build-dashboard-entry.cjs --check
+          node scripts/build-min-scripts.cjs --check
+          git diff --exit-code
+      - run: npx playwright install --with-deps chromium webkit
+      - name: Product and review-fix regressions
+        run: node --require ./test/helpers/sin-red-produccion.cjs --test --test-concurrency=2 --test-timeout=120000 test/p0-plan-consolidated-1209.test.cjs test/p0-plan-consolidated-browser-1209.test.cjs test/p0-v970-review-fixes.test.cjs test/ledger-v1.test.js test/p0-belen-dashboard-hechos-readonly.test.cjs test/p0-belen-dashboard-hechos-browser.test.cjs test/customer-payment-browser.test.js test/customer-debt-double-entry.test.js test/fiados-pagado-por-consumo-v557.test.js test/cartera-plan-dashboard-fijacion-2026-10-08.test.js test/demo-refresco.test.js

@@ -46,20 +46,29 @@ jobs:
           assert.equal(old.version,versionFromShell(old.shell),'base display version must exactly encode its shell');
           assert.match(v.shell,/^f123-shell-v\d+$/);
           assert.match(v.cacheGeneration,/^golden\d+$/);
-          // A shell rolled back from master is still used: browsers may hold its
-          // cache. Reserve the next NEVER-USED number, not merely master + 1.
-          // Same rule for golden generation; compare with actual Git history,
-          // not the most recent version.json (v921/golden458 was rolled back).
-          const usedHistory=cp.execFileSync('git',['log','--format=','-p','origin/master','--','docs/version.json'],
-            {encoding:'utf8',maxBuffer:32*1024*1024});
+          // Both published and superseded QA identities can remain cached.
+          // Exclude only the current contiguous identity segment, not older uses.
+          const git=(...args)=>cp.execFileSync('git',args,{encoding:'utf8',maxBuffer:32*1024*1024});
+          const event=JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH,'utf8'));
+          const candidate=event.pull_request?.head?.sha||'HEAD';
+          let previous=candidate;
+          const mergedParents=[];
+          for(const commit of git('rev-list','--first-parent',candidate,'^origin/master').trim().split('\n').filter(Boolean)){
+            const prior=JSON.parse(git('show',commit+':docs/version.json'));
+            if(prior.shell!==v.shell||prior.cacheGeneration!==v.cacheGeneration)break;
+            const parents=git('show','-s','--format=%P',commit).trim().split(/\s+/);
+            previous=parents[0];
+            mergedParents.push(...parents.slice(1));
+          }
+          const usedHistory=git('log','--full-history','-m','--format=','-p','origin/master',previous,...mergedParents,'--','docs/version.json');
           const nextUnused=(pattern,base)=>
             Math.max(base,...[...usedHistory.matchAll(pattern)].map(m=>Number(m[1])))+1;
           assert.equal(num(v.shell),
             nextUnused(/^[+-]\s*"shell":\s*"f123-shell-v(\d+)"/gm,num(old.shell)),
-            'release shell must be the next never-used shell in master history');
+            'release shell must be the next never-used shell in published and prior candidate history');
           assert.equal(num(v.cacheGeneration),
             nextUnused(/^[+-]\s*"cacheGeneration":\s*"golden(\d+)"/gm,num(old.cacheGeneration)),
-            'cache generation must be the next never-used generation in master history');
+            'cache generation must be the next never-used generation in published and prior candidate history');
           assert.equal(m.version,v.version);assert.equal(m.shell,v.shell);
           const vendor=fs.readFileSync('docs/vendor/yparty-piloto.min.js');
           const sha=crypto.createHash('sha256').update(vendor).digest('hex');
@@ -86,6 +95,8 @@ jobs:
       - name: Built bundle, switch and fallback synthetic source tests
         run: |
           node --require ./test/helpers/sin-red-produccion.cjs --test --test-concurrency=1 --test-timeout=120000 \
+            test/p0-shell-seal-merged-history.test.cjs \
+            test/p0-sw-install-manifest.test.cjs \
             test/p0-yparty-client-built-bundle.test.cjs \
             test/p0-yparty-pilot-origin.test.cjs \
             test/p0-bridge-store-switch.test.cjs \

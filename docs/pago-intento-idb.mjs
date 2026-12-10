@@ -135,9 +135,26 @@ export function createPaymentIntentStore({indexedDB,namespace}={}){
               if(params.expectedGeneration!==undefined&&generationOf(gen.result)!==params.expectedGeneration){
                 fail(new Error('Payment intent conflict: earlier intent was already confirmed; review original receipt'));return;
               }
-              const put=store.add({key:k,value});
-              put.onsuccess=()=>result({created:true,value});
-              put.onerror=()=>fail(put.error||new Error('Payment intent write failed'));
+              const insert=()=>{
+                const put=store.add({key:k,value});
+                put.onsuccess=()=>result({created:true,value});
+                put.onerror=()=>fail(put.error||new Error('Payment intent write failed'));
+              };
+              // A new allocation must be based on the payment generation
+              // observed when its modal opened, in this same transaction.
+              if(params.kind==='allocation'&&value.paymentGeneration!==undefined){
+                const pg=store.get(generationKey(key({kind:'payment',clientId:params.clientId})));
+                pg.onerror=()=>fail(pg.error||new Error('Payment generation read failed'));
+                pg.onsuccess=()=>{
+                  try{
+                    if(!Number.isSafeInteger(value.paymentGeneration)||value.paymentGeneration<0||
+                        generationOf(pg.result)!==value.paymentGeneration){
+                      fail(new Error('Payment intent conflict: stale payment observation'));return;
+                    }
+                    insert();
+                  }catch(error){fail(error);}
+                };
+              }else insert();
             }catch(error){fail(error);}
           };
           gen.onerror=()=>fail(gen.error||new Error('Payment generation read failed'));
@@ -221,6 +238,10 @@ export function createPaymentIntentStore({indexedDB,namespace}={}){
     async removeIfOp(params){
       const k=key(params);
       ensureText(params.expectedOpId,'expected opId');
+      if(params.confirmedReceipt!==undefined){
+        if(params.kind!=='payment')throw new Error('Invalid receipt handoff kind');
+        ensureText(params.confirmedReceipt,'confirmed receipt');
+      }
       return transact('readwrite',(store,result,fail)=>{
         const req=store.get(k);
         req.onsuccess=()=>{
@@ -228,6 +249,7 @@ export function createPaymentIntentStore({indexedDB,namespace}={}){
           if(req.result.value.opId!==params.expectedOpId){
             fail(new Error('Payment intent conflict: cannot delete newer opId'));return;
           }
+          const retire=()=>{
           const gen=store.get(generationKey(k));
           gen.onsuccess=()=>{
             try{
@@ -243,6 +265,31 @@ export function createPaymentIntentStore({indexedDB,namespace}={}){
             }catch(error){fail(error);}
           };
           gen.onerror=()=>fail(gen.error||new Error('Payment generation read failed'));
+          };
+          // The ACK and retirement must not strand an allocation that adopted
+          // this exact payment. Transfer its receipt in the SAME transaction.
+          if(params.confirmedReceipt!==undefined){
+            const ak=key({kind:'allocation',clientId:params.clientId}), ar=store.get(ak);
+            ar.onerror=()=>fail(ar.error);
+            ar.onsuccess=()=>{
+              try{
+                const a=ar.result?.value,p=req.result.value;
+                if(!a||a.paymentOpId!==p.opId){retire();return;}
+                if(a.monto!==p.monto||a.motivo!==p.motivo||
+                   (a.abonoId&&a.abonoId!==params.confirmedReceipt)){
+                  fail(new Error('Payment intent conflict: adopted receipt does not match'));return;
+                }
+                const put=store.put({key:ak,value:{...a,abonoId:params.confirmedReceipt}});
+                put.onerror=()=>fail(put.error);put.onsuccess=retire;
+              }catch(error){fail(error);}
+            };
+          }else if(params.onlyUnsent===true&&params.kind==='allocation'){
+            const pr=store.get(key({kind:'payment',clientId:params.clientId}));
+            pr.onerror=()=>fail(pr.error);pr.onsuccess=()=>{
+              if(req.result.value.abonoId||pr.result){fail(new Error('Payment intent conflict: allocation may have been paid'));return;}
+              retire();
+            };
+          }else retire();
         };
         req.onerror=()=>fail(req.error||new Error('Payment intent read failed'));
       });

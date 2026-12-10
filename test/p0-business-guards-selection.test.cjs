@@ -7,6 +7,12 @@ const fs=require('node:fs');
 const path=require('node:path');
 const {MANDATORY,selectP0Tests}=require('../scripts/p0-hotfix-tests.cjs');
 const REQUIRED=[
+ 'test/p0-plan-consolidated-1209.test.cjs',
+ 'test/p0-plan-consolidated-browser-1209.test.cjs',
+ 'test/p0-shell-seal-merged-history.test.cjs',
+ 'test/p0-v970-credit-custody.test.cjs',
+ 'test/p0-v970-credit-demo-app.test.cjs',
+ 'test/p0-v970-credit-real-ledger.test.cjs',
  'test/p0-commission-month-guard.test.cjs',
  'test/p0-commissions-historical-own-month-summary.test.cjs',
  'test/commissions-period.test.js',

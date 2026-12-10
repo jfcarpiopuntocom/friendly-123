@@ -669,6 +669,7 @@
     var aplicacionesByClient = new Map();
     var vinculosFactsByClient = new Map();
     var reversosByClient = new Map();
+    var reversalClientsByOp = new Map();
     var recibidasGlobal = Object.create(null);
 
     for (var i = 0; i < sorted.length; i++) {
@@ -709,6 +710,11 @@
           vArr.push(h);
         }
       } else if (h.tipo === REVERSO_ABONO) {
+        if (d.opId) {
+          var owners = reversalClientsByOp.get(String(d.opId));
+          if (!owners) { owners = new Set(); reversalClientsByOp.set(String(d.opId), owners); }
+          owners.add(cid);
+        }
         if (cid) {
           var rArr = reversosByClient.get(cid);
           if (!rArr) { rArr = []; reversosByClient.set(cid, rArr); }
@@ -833,6 +839,7 @@
       aplicacionesByClient: aplicacionesByClient,
       vinculosFactsByClient: vinculosFactsByClient,
       reversosByClient: reversosByClient,
+      reversalClientsByOp: reversalClientsByOp,
       porId: porId, restauradaDe: restauradaDe,
       ambiguousByClient: ambiguousByClient,
       ventasByClient: ventasByClient,
@@ -1035,18 +1042,34 @@
       for (var ai = 0; ai < movimientos.length; ai++) {
         if (movimientos[ai].tipo === "abono") abonosPorId[String(movimientos[ai].id)] = movimientos[ai];
       }
-      var revOpVistos = Object.create(null);
+      // Validate the entire reversal group before applying any of it.
+      var accepted = new Map(), badTargets = new Set(), ops = new Map();
       for (var rvi = 0; rvi < rawReversos.length; rvi++) {
         var rh = rawReversos[rvi], rd = _d(rh);
-        var rop = rd.opId ? String(rd.opId) : "";
-        if (rop && revOpVistos[rop]) continue;
+        var rop = String(rd.opId || "");
         var origAbId = String(rd.abonoId || "");
         var canonAbId = aliases.get(origAbId) || origAbId;
         var abOrig = abonosPorId[canonAbId];
-        if (!abOrig || abonosRevertidos[canonAbId]) continue;
-        var revCent = _centavos(rd.monto || abOrig.monto);
-        if (revCent <= 0 || revCent > _centavos(abOrig.monto)) continue;
-        if (rop) revOpVistos[rop] = true;
+        var revCent = _centavos(rd.monto);
+        var ts = Number(rh.ts), origTs = abOrig ? Number(abOrig.fechaRango ? abOrig.fechaRango[0] : abOrig.fecha) : NaN;
+        var owners = idx.reversalClientsByOp.get(rop);
+        var valid = !!(rop && rh.id && abOrig && owners && owners.size === 1 &&
+          !idx.opGroups.has(rop) && rd.monto != null && Number.isSafeInteger(revCent) &&
+          revCent > 0 && revCent === _centavos(abOrig.monto) && Number(rd.monto) === revCent / 100 &&
+          Number.isFinite(ts) && ts > 0 && Number.isFinite(origTs) && origTs > 0 && ts >= origTs &&
+          (!rd.metodoPago || !abOrig.metodoPago || rd.metodoPago === abOrig.metodoPago));
+        var sig = JSON.stringify([canonAbId, revCent, ts, String(rd.motivo || ""), String(rd.metodoPago || "")]);
+        var prior = ops.get(rop);
+        if (prior && prior.sig !== sig) { ambiguous++; badTargets.add(prior.target); badTargets.add(canonAbId); }
+        if (!prior && rop) ops.set(rop, {sig:sig,target:canonAbId});
+        if (!valid) { ambiguous++; badTargets.add(canonAbId); continue; }
+        if (accepted.has(canonAbId) && accepted.get(canonAbId).op !== rop) { ambiguous++; badTargets.add(canonAbId); continue; }
+        if (!accepted.has(canonAbId)) accepted.set(canonAbId,{h:rh,d:rd,op:rop,cents:revCent});
+      }
+      for (var pair of accepted) {
+        var canonAbId = pair[0], record = pair[1];
+        if (badTargets.has(canonAbId)) continue;
+        var rh = record.h, rd = record.d, revCent = record.cents, abOrig = abonosPorId[canonAbId];
         abonosRevertidos[canonAbId] = true;
         centavos -= revCent;
         abOrig.revertido = true;
