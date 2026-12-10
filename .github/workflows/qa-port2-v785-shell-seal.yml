@@ -52,12 +52,15 @@ jobs:
           const event=JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH,'utf8'));
           const candidate=event.pull_request?.head?.sha||'HEAD';
           let previous=candidate;
-          for(const commit of git('log','--first-parent','--format=%H',candidate,'--','docs/version.json').trim().split('\n')){
+          const mergedParents=[];
+          for(const commit of git('rev-list','--first-parent',candidate,'^origin/master').trim().split('\n').filter(Boolean)){
             const prior=JSON.parse(git('show',commit+':docs/version.json'));
             if(prior.shell!==v.shell||prior.cacheGeneration!==v.cacheGeneration)break;
-            previous=git('rev-parse',commit+'^').trim();
+            const parents=git('show','-s','--format=%P',commit).trim().split(/\s+/);
+            previous=parents[0];
+            mergedParents.push(...parents.slice(1));
           }
-          const usedHistory=git('log','--format=','-p','origin/master',previous,'--','docs/version.json');
+          const usedHistory=git('log','--full-history','-m','--format=','-p','origin/master',previous,...mergedParents,'--','docs/version.json');
           const nextUnused=(pattern,base)=>
             Math.max(base,...[...usedHistory.matchAll(pattern)].map(m=>Number(m[1])))+1;
           assert.equal(num(v.shell),
@@ -92,6 +95,8 @@ jobs:
       - name: Built bundle, switch and fallback synthetic source tests
         run: |
           node --require ./test/helpers/sin-red-produccion.cjs --test --test-concurrency=1 --test-timeout=120000 \
+            test/p0-shell-seal-merged-history.test.cjs \
+            test/p0-sw-install-manifest.test.cjs \
             test/p0-yparty-client-built-bundle.test.cjs \
             test/p0-yparty-pilot-origin.test.cjs \
             test/p0-bridge-store-switch.test.cjs \

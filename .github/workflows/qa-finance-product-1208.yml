@@ -20,7 +20,7 @@ jobs:
       - name: Verify sealed release identity and reproducible bytes
         run: |
           export NODE_PATH="$PWD/cloudflare-yparty-worker/node_modules"
-          node -e 'const a=require("node:assert/strict"),v=require("./docs/version.json");a.equal(v.version,"v0.9.71");a.equal(v.shell,"f123-shell-v971");a.equal(v.cacheGeneration,"golden509")'
+          node -e 'const a=require("node:assert/strict"),v=require("./docs/version.json");a.equal(v.version,"v0.9.72");a.equal(v.shell,"f123-shell-v972");a.equal(v.cacheGeneration,"golden510")'
           node scripts/build-app-entry.cjs
           node scripts/build-dashboard-entry.cjs
           node scripts/build-min-scripts.cjs
