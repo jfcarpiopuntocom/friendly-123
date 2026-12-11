@@ -289,6 +289,20 @@
         $("pp-monto").value = foto.value.monto;
         $("pp-motivo").value = foto.value.motivo;
         $("pp-monto").readOnly = $("pp-motivo").readOnly = true;
+        if (Object.prototype.hasOwnProperty.call(foto.value, "planAcordado")) {
+          var planPendiente = foto.value.planAcordado;
+          $("pp-conplan").checked = !!planPendiente;
+          $("pp-conplan").disabled = true;
+          if (planPendiente) {
+            $("pp-cuotas").value = planPendiente.numCuotas;
+            $("pp-frec").value = planPendiente.frecuencia;
+            $("pp-desde").value = planPendiente.primerVencimiento;
+            $("pp-gracia").value = planPendiente.avisarDesdeDias;
+            ["pp-cuotas", "pp-frec", "pp-desde", "pp-gracia"].forEach(function (id) { $(id).disabled = true; });
+            $("pp-campos").style.display = "block";
+            resumir();
+          }
+        }
         $("pp-msg").textContent = es ? "Hay un fiado pendiente de confirmar. Revisa y confirma la misma referencia." : "A credit is pending confirmation. Review and confirm the same reference.";
         $("pp-ok").textContent = es ? "Confirmar pendiente" : "Confirm pending credit";
       }
@@ -405,7 +419,9 @@
           var opFiar = (global.crypto && typeof global.crypto.randomUUID === "function")
             ? ("customer-credit:" + global.crypto.randomUUID())
             : ("customer-credit:" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10));
-          intentoActual = {opId:opFiar, firma:firmaFiar, monto:monto, motivo:motivo};
+          intentoActual = {opId:opFiar, firma:firmaFiar, monto:monto, motivo:motivo,
+            planAcordado:planDatos ? {numCuotas:nCuotas, frecuencia:$("pp-frec").value,
+              primerVencimiento:$("pp-desde").value, avisarDesdeDias:planDatos.avisarDesdeDias} : null};
           m._intentoFiar = intentoActual;
           await ctx.store.putIfAbsent({clientId:claveFiar.clientId, kind:"credit", value:intentoActual, expectedGeneration:apertura.generation});
         }
@@ -415,6 +431,12 @@
             canonicalPaymentJSON(comprobado.value) !== canonicalPaymentJSON(intentoActual))
           throw new Error("Credit durable readback mismatch.");
         m._intentoFiar = intentoActual;
+        if (Object.prototype.hasOwnProperty.call(intentoActual, "planAcordado")) {
+          var acordado = intentoActual.planAcordado;
+          planDatos = acordado ? {montoTotal:intentoActual.monto, numCuotas:acordado.numCuotas,
+            frecuencia:acordado.frecuencia, primerVencimiento:new Date(acordado.primerVencimiento + "T00:00:00"),
+            avisarDesdeDias:acordado.avisarDesdeDias, motivo:intentoActual.motivo} : null;
+        }
         $("pp-monto").readOnly = $("pp-motivo").readOnly = true;
         _pagoMismaSesion(ctx);
         _pagoAutorizarCobro();
