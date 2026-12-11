@@ -22,3 +22,11 @@ for(const file of ['docs/plan-pagos.js','docs/plan-pagos.min.js'])test(file+' re
  await assert.rejects(window.AMG.PlanPagos.crearPlan('synthetic',{montoTotal:100,numCuotas:3,frecuencia:'mensual',primerVencimiento:new Date(2027,0,31)}),/plan.*guard/i);
  await assert.rejects(window.AMG.PlanPagos.anularPlan('synthetic','synthetic'),/plan.*guard/i);
 });
+for(const file of ['docs/plan-pagos.js','docs/plan-pagos.min.js'])test(file+' retries by credit reference and rejects a conflicting or existing plan',async()=>{
+ const window={};vm.runInNewContext(fs.readFileSync(file,'utf8'),{window});const facts=[];let queue=Promise.resolve();
+ window.AMG.Hechos={registrar(tipo,datos,opciones){const next=queue.then(()=>{const old=opciones?.repetido(facts);if(old)return old;const h={tipo,datos,ts:Date.now()};facts.push(h);return h;});queue=next.catch(()=>null);return queue;}};
+ const data={montoTotal:100,numCuotas:4,frecuencia:'semanal',primerVencimiento:new Date('2027-01-01T00:00:00Z'),referenciaFiado:'synthetic-credit',soloSiSinPlan:true};
+ await Promise.all([window.AMG.PlanPagos.crearPlan('client',data),window.AMG.PlanPagos.crearPlan('client',data)]);assert.equal(facts.length,1);
+ await assert.rejects(window.AMG.PlanPagos.crearPlan('client',{...data,numCuotas:5}),/guard/i);
+ await assert.rejects(window.AMG.PlanPagos.crearPlan('client',{...data,referenciaFiado:'other'}),/guard/i);assert.equal(facts.length,1);
+});

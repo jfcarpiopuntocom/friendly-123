@@ -229,6 +229,25 @@
       motivo: String((datos && datos.motivo) || "").slice(0, 300),
       quien: quienSoy()
     };
+    var referencia = datos && datos.referenciaFiado;
+    if (referencia) payload.referenciaFiado = String(referencia);
+    var registrarOpciones = referencia ? {repetido:function (lista) {
+      var coincidentes = lista.filter(function (h) { return h.tipo === TIPO_CREADO && _d(h).referenciaFiado === referencia; });
+      if (coincidentes.length > 1) throw new Error("plan-pagos: referencia duplicada");
+      if (coincidentes.length) {
+        var original = _d(coincidentes[0]);
+        var campos = ["clienteId", "montoTotal", "numCuotas", "montoCuota", "primerVencimiento", "frecuencia", "diaAncla", "avisarDesdeDias", "motivo"];
+        if (campos.some(function(k) { return original[k] !== payload[k]; })) throw new Error("plan-pagos: referencia incompatible");
+        return coincidentes[0];
+      }
+      if (datos.soloSiSinPlan) {
+        var hs = lista.filter(function(h) { return String(_d(h).clienteId) === String(clienteId); });
+        var creados = hs.filter(function(h) { return h.tipo === TIPO_CREADO; }).sort(function(a,b) { return fechaDe(a)-fechaDe(b); });
+        var ultimo = creados[creados.length-1];
+        if (ultimo && !hs.some(function(h) { return h.tipo === TIPO_ANULADO && fechaDe(h) >= fechaDe(ultimo); })) throw new Error("plan-pagos: existe un plan previo; revisar");
+      }
+      return null;
+    }} : undefined;
 
     /* UN SOLO CAMINO DE ESCRITURA (fix 2026-08-13). Antes esto emitia
        ":completado" ANTES de registrar, y hechos.js lo persistia por su cuenta:
@@ -237,7 +256,7 @@
        ":registrado" a proposito: hechos.js solo persiste ":completado", asi que
        este aviso no puede volver a duplicar nada. */
     if (global.AMG && global.AMG.Hechos && global.AMG.Hechos.registrar) {
-      return global.AMG.Hechos.registrar(TIPO_CREADO, payload).then(function (r) {
+      return global.AMG.Hechos.registrar(TIPO_CREADO, payload, registrarOpciones).then(function (r) {
         if (!r) throw new Error("plan-pagos: no se pudo guardar el plan");
         var eb = bus();
         if (eb) eb.emit(TIPO_CREADO + ":registrado", { payload: payload });

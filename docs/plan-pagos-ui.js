@@ -276,7 +276,7 @@
 
     var $ = function (id) { return m.querySelector("#" + id); };
     // Capture the session and durable generation before enabling a credit.
-    var enCurso = false, apertura, aperturaError;
+    var enCurso = false, apertura, aperturaError, recuperacionPlan;
     var claveFiar = {clientId: String(clienteId), kind: "credit"};
     $("pp-ok").disabled = true;
     _pagoIDB(true).then(async function (ctx) {
@@ -302,8 +302,11 @@
         $("pp-campos").style.display = "block";
         resumir();
         $("pp-msg").textContent = es
-          ? "Hay un plan pendiente de revisar. Comprueba el historial del fiado y el plan antes de registrar otro."
-          : "A payment plan needs review. Check the debt history and plan before recording another.";
+          ? "Fiado confirmado. Recupera el plan acordado sin registrar otro fiado."
+          : "Debt confirmed. Restore the agreed plan without recording another debt.";
+        recuperacionPlan = guardado;
+        $("pp-ok").textContent = es ? "Recuperar plan" : "Restore plan";
+        $("pp-ok").disabled = false;
         return;
       }
       if (foto.value) {
@@ -375,6 +378,36 @@
       var btn = ev.currentTarget;
       if (btn.disabled) return;
       var msg = $("pp-msg");
+      var es = !!(global.OCI18n && global.OCI18n.locale && String(global.OCI18n.locale()).startsWith("es"));
+      if (recuperacionPlan) {
+        var pendiente = recuperacionPlan, ctxRecuperacion = apertura.ctx;
+        var datosRecuperados = pendiente.planAcordado;
+        btn.disabled = true; enCurso = true;
+        Promise.resolve().then(async function () {
+          _pagoMismaSesion(ctxRecuperacion); _pagoAutorizarCobro();
+          var actual = await ctxRecuperacion.store.observe(claveFiar);
+          var respaldo = await ctxRecuperacion.store.observe({clientId:claveFiar.clientId, kind:"credit-plan"});
+          _pagoMismaSesion(ctxRecuperacion);
+          if (actual.value || canonicalPaymentJSON(respaldo.value) !== canonicalPaymentJSON(pendiente))
+            throw new Error("Pending credit or recovery reference changed");
+          await global.AMG.PlanPagos.crearPlan(clienteId, {montoTotal:pendiente.monto,
+            numCuotas:datosRecuperados.numCuotas, frecuencia:datosRecuperados.frecuencia,
+            primerVencimiento:new Date(datosRecuperados.primerVencimiento + "T00:00:00"),
+            avisarDesdeDias:datosRecuperados.avisarDesdeDias, motivo:pendiente.motivo,
+            referenciaFiado:pendiente.opId, soloSiSinPlan:true});
+          _pagoMismaSesion(ctxRecuperacion);
+          if (!await ctxRecuperacion.store.removeIfOp({clientId:claveFiar.clientId, kind:"credit-plan", expectedOpId:pendiente.opId}))
+            throw new Error("Payment plan recovery reference changed");
+        }).then(function () {
+          enCurso = false; cerrar();
+          if (global.pintarSaldoCartera) global.pintarSaldoCartera(clienteId);
+          refrescarHoy();
+        }).catch(function () {
+          enCurso = false; btn.disabled = false;
+          msg.textContent = es ? "No se pudo recuperar el plan. Revisa si ya existe un plan para este cliente antes de reintentar." : "Could not restore the plan. Check for an existing plan before retrying.";
+        });
+        return;
+      }
       var monto = Number($("pp-monto").value);
       if (!(monto > 0) || !Number.isSafeInteger(Math.round(monto * 100)) || Math.round(monto * 100) <= 0) {
         msg.style.color = "#B0183E";
@@ -410,7 +443,6 @@
       /* El cargo va PRIMERO y el plan despues, a proposito: si el plan falla,
          la deuda igual quedo registrada. Al reves se perderia el dinero.
          Custodia opId write-ahead: cada intento reutiliza el mismo opId al reintentar. */
-      var es = global.OCI18n && global.OCI18n.locale && String(global.OCI18n.locale()).startsWith("es");
       var firmaFiar = JSON.stringify([String(clienteId), Math.round(monto * 100), String(motivo)]);
       var planDatos = conPlan ? {montoTotal:monto, numCuotas:nCuotas, frecuencia:$("pp-frec").value,
         primerVencimiento:fechaPlan, avisarDesdeDias:Math.max(0, Number($("pp-gracia").value) || 0), motivo:motivo} : null;
@@ -477,6 +509,7 @@
         _pagoMismaSesion(ctx);
         if (!liberado) throw new Error("Credit already confirmed elsewhere; review before creating a plan.");
         if (planDatos) {
+          if (intentoActual.planAcordado) planDatos.referenciaFiado = intentoActual.opId;
           await global.AMG.PlanPagos.crearPlan(clienteId, planDatos);
           if (intentoActual.planAcordado) {
             _pagoMismaSesion(ctx);
