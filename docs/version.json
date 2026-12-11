@@ -1,10 +1,10 @@
 {
-  "version": "v0.9.74",
+  "version": "v0.9.75",
   "fecha": "2026-12-10",
-  "changelog": "v0.9.74: recuperación de actualización verifica el controlador activo y conserva el shell previo si falla.",
+  "changelog": "v0.9.75: corrige el resumen de la última cuota de fiados.",
   "requerida": false,
-  "shell": "f123-shell-v974",
+  "shell": "f123-shell-v975",
   "apagar": [],
-  "releaseName": "v0.9.74",
-  "cacheGeneration": "golden512"
+  "releaseName": "v0.9.75",
+  "cacheGeneration": "golden513"
 }
