@@ -35,7 +35,7 @@ export function createPaymentIntentStore({indexedDB,namespace}={}){
   if(!/^[a-f0-9]{64}$/.test(namespace||''))
     throw new TypeError('SHA-256 business namespace required');
   function key({kind,clientId}){
-    if(!['payment','allocation','credit'].includes(kind))throw new TypeError('Invalid intent kind');
+    if(!['payment','allocation','credit','credit-plan'].includes(kind))throw new TypeError('Invalid intent kind');
     return JSON.stringify([namespace,ensureText(clientId,'clientId') ,kind]);
   }
   function open(){
@@ -136,9 +136,26 @@ export function createPaymentIntentStore({indexedDB,namespace}={}){
                 fail(new Error('Payment intent conflict: earlier intent was already confirmed; review original receipt'));return;
               }
               const insert=()=>{
-                const put=store.add({key:k,value});
-                put.onsuccess=()=>result({created:true,value});
-                put.onerror=()=>fail(put.error||new Error('Payment intent write failed'));
+                const insertCredit=()=>{
+                  const put=store.add({key:k,value});
+                  put.onsuccess=()=>result({created:true,value});
+                  put.onerror=()=>fail(put.error||new Error('Payment intent write failed'));
+                };
+                // Legacy versions may retire the credit without understanding
+                // its plan. Keep an independent copy in this same transaction.
+                if(params.kind==='credit'){
+                  const shadowKey=key({kind:'credit-plan',clientId:params.clientId});
+                  const shadow=store.get(shadowKey);
+                  shadow.onerror=()=>fail(shadow.error||new Error('Payment plan recovery read failed'));
+                  shadow.onsuccess=()=>{
+                    if(shadow.result){fail(new Error('Payment plan needs reconciliation'));return;}
+                    if(value.planAcordado){
+                      const saved=store.add({key:shadowKey,value});
+                      saved.onerror=()=>fail(saved.error||new Error('Payment plan recovery write failed'));
+                      saved.onsuccess=insertCredit;
+                    }else insertCredit();
+                  };
+                }else insertCredit();
               };
               // A new allocation must be based on the payment generation
               // observed when its modal opened, in this same transaction.

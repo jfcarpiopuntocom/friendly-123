@@ -283,8 +283,29 @@
       if (!ctx || !ctx.store) throw new Error("Durable credit storage unavailable.");
       _pagoMismaSesion(ctx);
       var foto = await ctx.store.observe(claveFiar);
+      var respaldoPlan = await ctx.store.observe({clientId:claveFiar.clientId, kind:"credit-plan"});
       _pagoMismaSesion(ctx);
       apertura = {ctx:ctx, generation:foto.generation, value:foto.value};
+      if (!foto.value && respaldoPlan.value) {
+        var guardado = respaldoPlan.value, acuerdo = guardado.planAcordado;
+        if (!acuerdo) throw new Error("Invalid pending payment plan");
+        $("pp-monto").value = guardado.monto;
+        $("pp-motivo").value = guardado.motivo;
+        $("pp-monto").readOnly = $("pp-motivo").readOnly = true;
+        $("pp-conplan").checked = true;
+        $("pp-conplan").disabled = true;
+        $("pp-cuotas").value = acuerdo.numCuotas;
+        $("pp-frec").value = acuerdo.frecuencia;
+        $("pp-desde").value = acuerdo.primerVencimiento;
+        $("pp-gracia").value = acuerdo.avisarDesdeDias;
+        ["pp-cuotas", "pp-frec", "pp-desde", "pp-gracia"].forEach(function (id) { $(id).disabled = true; });
+        $("pp-campos").style.display = "block";
+        resumir();
+        $("pp-msg").textContent = es
+          ? "Hay un plan pendiente de revisar. Comprueba el historial del fiado y el plan antes de registrar otro."
+          : "A payment plan needs review. Check the debt history and plan before recording another.";
+        return;
+      }
       if (foto.value) {
         $("pp-monto").value = foto.value.monto;
         $("pp-motivo").value = foto.value.motivo;
@@ -455,7 +476,14 @@
         var liberado = await ctx.store.removeIfOp({clientId:claveFiar.clientId, kind:"credit", expectedOpId:intentoActual.opId});
         _pagoMismaSesion(ctx);
         if (!liberado) throw new Error("Credit already confirmed elsewhere; review before creating a plan.");
-        if (planDatos) await global.AMG.PlanPagos.crearPlan(clienteId, planDatos);
+        if (planDatos) {
+          await global.AMG.PlanPagos.crearPlan(clienteId, planDatos);
+          if (intentoActual.planAcordado) {
+            _pagoMismaSesion(ctx);
+            var planLiberado = await ctx.store.removeIfOp({clientId:claveFiar.clientId, kind:"credit-plan", expectedOpId:intentoActual.opId});
+            if (!planLiberado) throw new Error("Payment plan recovery reference unavailable");
+          }
+        }
       }).then(function () {
         enCurso = false;
         cerrar();
