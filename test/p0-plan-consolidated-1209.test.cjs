@@ -16,3 +16,8 @@ for(const file of ['docs/plan-pagos.js','docs/plan-pagos.min.js'])test(file+' ex
  const verified=await status(1,28,data);assert.equal(verified.abonadoDesdeElPlan,0);assert.equal(verified.diferencia,-66.66);
  assert.equal(JSON.stringify(data),before);
 });
+for(const file of ['docs/plan-pagos.js','docs/plan-pagos.min.js'])test(file+' rejects a failed durable plan registration',async()=>{
+ const window={};vm.runInNewContext(fs.readFileSync(file,'utf8'),{window});
+ window.AMG.Hechos={registrar:async()=>null};
+ await assert.rejects(window.AMG.PlanPagos.crearPlan('synthetic',{montoTotal:100,numCuotas:3,frecuencia:'mensual',primerVencimiento:new Date(2027,0,31)}),/plan.*guard/i);
+});
