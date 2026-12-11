@@ -31,6 +31,14 @@ test('credit plan shadow survives legacy retirement and blocks a new credit',asy
   await a.removeIfOp({kind:'credit-plan',clientId:'synthetic',expectedOpId:pending.opId});
   assert.equal((await b.putIfAbsent({kind:'credit',clientId:'synthetic',value:{opId:'new-credit',monto:1}})).created,true);
 });
+test('racing credits retain the same winner in credit and plan shadow',async()=>{
+ const db=new IDBFactory(),a=await setup(db),b=await setup(db);
+ const make=id=>({opId:'customer-credit:'+id,monto:10,planAcordado:{numCuotas:3}});
+ const results=await Promise.allSettled([a.putIfAbsent({kind:'credit',clientId:'synthetic',value:make('a')}),b.putIfAbsent({kind:'credit',clientId:'synthetic',value:make('b')})]);
+ assert.equal(results.filter(r=>r.status==='fulfilled').length,1);
+ assert.equal(results.filter(r=>r.status==='rejected').length,1);
+ assert.deepEqual(await a.get({kind:'credit',clientId:'synthetic'}),await a.get({kind:'credit-plan',clientId:'synthetic'}));
+});
 test('RED Belén: browser storage-full does not prevent IDB durable pending payment readback after reopen',async()=>{
   const indexedDB=new IDBFactory();
   const store=await setup(indexedDB);
