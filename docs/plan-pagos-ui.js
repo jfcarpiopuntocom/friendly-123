@@ -316,9 +316,16 @@
       var total = Number($("pp-monto").value) || 0;
       var n = Math.max(1, Math.floor(Number($("pp-cuotas").value) || 1));
       if (!(total > 0)) { $("pp-resumen").textContent = "Enter the amount first."; return; }
-      var cuota = total / n;
+      // Match the stored plan and its capped cumulative projection, including
+      // the last installment that absorbs rounding differences.
+      var cuota = +(total / n).toFixed(2);
+      var totalPlan = +total.toFixed(2);
+      var anterior = Math.min(totalPlan, +((n - 1) * cuota).toFixed(2));
+      var ultima = +(totalPlan - anterior).toFixed(2);
       var cada = { mensual: "a month", quincenal: "every two weeks", semanal: "a week" }[$("pp-frec").value];
-      $("pp-resumen").textContent = n + " payments of " + fmt(cuota) + " " + cada + ".";
+      $("pp-resumen").textContent = n === 1
+        ? "1 payment of " + fmt(totalPlan) + "."
+        : n + " payments " + cada + ". Regular amount: " + fmt(cuota) + "; final payment: " + fmt(ultima) + ".";
     }
     ["pp-monto", "pp-cuotas", "pp-frec"].forEach(function (id) {
       $(id).addEventListener("input", resumir);
