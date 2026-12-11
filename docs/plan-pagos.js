@@ -264,6 +264,7 @@
        este aviso no puede volver a duplicar nada. */
     if (global.AMG && global.AMG.Hechos && global.AMG.Hechos.registrar) {
       return global.AMG.Hechos.registrar(TIPO_ANULADO, payload).then(function (r) {
+        if (!r) throw new Error("plan-pagos: no se pudo guardar la anulacion del plan");
         var eb = bus();
         if (eb) eb.emit(TIPO_ANULADO + ":registrado", { payload: payload });
         return r;

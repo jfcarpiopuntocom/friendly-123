@@ -20,4 +20,5 @@ for(const file of ['docs/plan-pagos.js','docs/plan-pagos.min.js'])test(file+' re
  const window={};vm.runInNewContext(fs.readFileSync(file,'utf8'),{window});
  window.AMG.Hechos={registrar:async()=>null};
  await assert.rejects(window.AMG.PlanPagos.crearPlan('synthetic',{montoTotal:100,numCuotas:3,frecuencia:'mensual',primerVencimiento:new Date(2027,0,31)}),/plan.*guard/i);
+ await assert.rejects(window.AMG.PlanPagos.anularPlan('synthetic','synthetic'),/plan.*guard/i);
 });
