@@ -49,6 +49,22 @@ for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]])for(const l
    await partial.waitFor({state:'visible'});
    const amounts=page.locator('#pp-ab-atajos button');
    await amounts.last().waitFor({state:'visible'});
+   // Measure the shipped cascade. Global button rules can leave an invisible
+   // label after selecting a different tender, even with a correct aria state.
+   const tenders=page.locator('#pp-ab-metodos button');
+   for(const method of ['transferencia','tarjeta','efectivo']){
+    await page.locator('[data-mp="'+method+'"]').click();
+    const rendered=await tenders.evaluateAll(items=>items.map(el=>{
+     const css=getComputedStyle(el);
+     return {method:el.dataset.mp,on:el.getAttribute('aria-pressed'),
+      ink:css.webkitTextFillColor||css.color,background:css.backgroundColor};
+    }));
+    assert.equal(rendered.length,3);
+    for(const chip of rendered){
+     assert.equal(chip.on,String(chip.method===method));
+     assert.notEqual(chip.ink,chip.background,'visible payment method '+chip.method);
+    }
+   }
    const labels=await amounts.allTextContents();
    assert.match(labels[0],lang==='es'?/Pagar todo.*15[.,]00/:/Pay full.*15[.,]00/);
    assert.match(labels[1],lang==='es'?/1 cuota.*5[.,]00/:/1 installment.*5[.,]00/);
