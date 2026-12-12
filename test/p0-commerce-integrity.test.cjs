@@ -141,7 +141,7 @@ for (const [engineName, engine] of [['chromium', chromium], ['webkit', webkit]])
 // ---- estados comerciales visibles ES/EN (acciones 19-20) ----------------------------------------------
 test('estados de cobro ES/EN: sin ACK falso y 409 conservado (acciones 19-20)', () => {
   const code = read('docs/plan-pagos-ui.js');
-  const a = code.indexOf('      var errorAsignacion = function (e) {'), b = code.indexOf('\n      function finalizar()', a);
+  const a = code.indexOf('      var errorAsignacion = function (e) {'), b = code.indexOf('\n      async function finalizar()', a);
   assert.ok(a > 0 && b > a);
   const block = code.slice(a, b);
   const say = (es, pendienteAsignacion, e) => { const msg = { style: {} }; new Function('msg', 'es', 'pendienteAsignacion', 'e', block + '\nerrorAsignacion(e);')(msg, es, pendienteAsignacion, e); return msg.textContent; };

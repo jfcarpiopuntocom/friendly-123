@@ -107,7 +107,7 @@
     "./reconciliacion.min.js": "sha256-36365f7d8f1c164359bc5942bdf26c4b39d1f300be3037cc03d1346af3de4a5b",
     "./cartera.min.js": "sha256-fc4eec55eba7d2976a365322d3510d4568fc834d2d638ae3d0a5d18b91860806",
     "./plan-pagos.min.js": "sha256-12c10ca23f89f35807524b4fefbcb87878598a9330dc7820b53f19c632142e71",
-    "./plan-pagos-ui.min.js": "sha256-abdc772169197bad70a7e17783b389747b6d2c75cc53cbcf0b3784d053fdf6e5",
+    "./plan-pagos-ui.min.js": "sha256-965bdb8c16bcfc84ec23eb9020844e57d62426bb92b3120a3f88a99c24e7171c",
     "./pago-intento-idb.mjs": "sha256-f44fbd92c6410b0a3f7a952c0968a95c61842762ba9a1effdb6146f09d257378",
     "./caja-chica.js": "sha256-a87a3d8624e5399b24d1804a9a7bfaf017a2cb5f31114b345048f93095efc3ed",
     "./respaldo-empleado.min.js": "sha256-5f96bfa8ed4d934b9d7bc872b86422297519165bc584880908438e610623720c",

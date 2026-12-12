@@ -51,7 +51,7 @@
     ".pp-chip{display:inline-block;font-size:14px;font-weight:700;padding:6px 12px;border-radius:8px;" +
       "color:#FFFFFF !important;-webkit-text-fill-color:#FFFFFF !important;}" +
     "#pp-ab-consumos .pp-chip{color:#19354B !important;-webkit-text-fill-color:#19354B !important;}" +
-    "#pp-ab-consumos .pp-chip.pp-chip-on{background:#19354B !important;color:#FFFFFF !important;-webkit-text-fill-color:#FFFFFF !important;}" +
+    "#pp-ab-consumos .pp-chip.pp-chip-on{background:#19354B !important;color:#FFFFFF !important;-webkit-text-fill-color:#FFFFFF !important;}#pp-ab-metodos button{background:#FFFFFF !important;color:#19354B !important;-webkit-text-fill-color:#19354B !important;}#pp-ab-metodos button.pp-mp-on{background:#19354B !important;color:#FFFFFF !important;-webkit-text-fill-color:#FFFFFF !important;}" +
     ".pp-prox{display:block;font-size:14px;color:#2C3E50 !important;-webkit-text-fill-color:#2C3E50 !important;margin-top:6px;}" +
     "#pp-filtro{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px;}" +
     "#pp-filtro button,#pp-filtro-reset,#pp-ab-atajos button{min-height:44px;padding:10px 16px;border:2px solid #E2E8ED;border-radius:10px;background:#FFFFFF;" +
@@ -259,7 +259,7 @@
       '<div class="pp-caja" role="dialog" aria-labelledby="pp-titulo">' +
         '<h3 id="pp-titulo">' + (es ? 'Anotar fiado para ' : 'Record debt (fiado) for ') + esc(nombre) + '</h3>' +
         '<div class="pp-fg"><label for="pp-monto">' + (es ? "Monto del fiado" : "How much") + '</label>' +
-          '<input id="pp-monto" type="number" inputmode="decimal" min="0.01" step="0.01"></div>' +
+          '<input id="pp-monto" type="number" inputmode="decimal" min="0.01" step="any"></div>' +
         '<div class="pp-fg"><label for="pp-motivo">' + (es ? "Motivo (opcional)" : "Reason (optional)") + '</label>' +
           '<input id="pp-motivo" type="text" maxlength="300" autocomplete="off"></div>' +
         '<label class="pp-check"><input type="checkbox" id="pp-conplan"> ' + (es ? "Acordar un plan de pagos" : "Set up a payment plan") + '</label>' +
