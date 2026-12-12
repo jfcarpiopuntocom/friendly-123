@@ -100,7 +100,13 @@ export function createPaymentIntentStore({indexedDB,namespace}={}){
         req.onsuccess=()=>{
           const gen=store.get(generationKey(k));
           gen.onsuccess=()=>{
-            try{result({value:req.result?req.result.value:null,generation:generationOf(gen.result)});}
+            try{
+              const snapshot={value:req.result?req.result.value:null,generation:generationOf(gen.result)};
+              if(params.kind!=='credit'||!params.includePlan)return result(snapshot);
+              const shadow=store.get(key({clientId:params.clientId,kind:'credit-plan'}));
+              shadow.onsuccess=()=>result({...snapshot,plan:shadow.result?shadow.result.value:null});
+              shadow.onerror=()=>fail(shadow.error||new Error('Credit plan read failed'));
+            }
             catch(error){fail(error);}
           };
           gen.onerror=()=>fail(gen.error||new Error('Payment generation read failed'));

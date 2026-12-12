@@ -1,7 +1,7 @@
 {
   "version": "v0.9.75",
-  "fecha": "2026-12-10",
-  "changelog": "v0.9.75: corrige el resumen de la última cuota de fiados.",
+  "fecha": "2026-12-12",
+  "changelog": "v0.9.75: muestra el desglose exacto de cuotas, recupera planes con sus abonos y conserva el medio de pago y el saldo verificado del recibo.",
   "requerida": false,
   "shell": "f123-shell-v975",
   "apagar": [],

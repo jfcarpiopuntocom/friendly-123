@@ -60,6 +60,14 @@
     "#pp-filtro button.on{background:#0F1923;border-color:#0F1923;color:#FFFFFF !important;-webkit-text-fill-color:#FFFFFF !important;}" +
     ".pp-modal{position:fixed;inset:0;z-index:9998;background:rgba(15,25,35,.82);display:flex;align-items:center;" +
       "justify-content:center;padding:20px;overflow-y:auto;}" +
+    ".pp-modal,.pp-modal *{box-sizing:border-box;}" +
+    ".pp-modal .pp-caja{min-width:0;overflow-wrap:anywhere;}" +
+    ".pp-modal .pp-fg input,.pp-modal .pp-fg select{min-width:0;max-width:100%;}" +
+    ".pp-modal .pp-btn:not(.gris){background:#AD3A20;}" +
+    ".pp-modal :focus-visible{outline:3px solid #156B93;outline-offset:2px;}" +
+    ".pp-modal .pp-btn:disabled{background:#536575;cursor:wait;}" +
+    "#pp-resumen{white-space:pre-line;font-variant-numeric:tabular-nums;}" +
+    "@media(max-width:480px){.pp-modal{padding:10px;}.pp-modal .pp-caja{padding:16px;}.pp-modal .pp-fg{margin-bottom:10px;}}" +
     ".pp-caja{background:#FFFFFF;border-radius:16px;padding:24px 20px;max-width:440px;width:100%;margin:auto;}" +
     ".pp-caja h3{font-size:20px;font-weight:800;color:#0F1923 !important;-webkit-text-fill-color:#0F1923 !important;margin:0 0 14px;}" +
     ".pp-fg{margin-bottom:14px;}" +
@@ -248,87 +256,75 @@
     m.className = "pp-modal";
     m.id = "pp-modal-fiar";
     m.innerHTML =
-      '<div class="pp-caja">' +
-        '<h3>' + (es ? 'Anotar fiado para ' : 'Record debt (fiado) for ') + esc(nombre) + '</h3>' +
-        '<div class="pp-fg"><label for="pp-monto">How much</label>' +
-          '<input id="pp-monto" type="number" inputmode="decimal" min="0" step="any"></div>' +
-        '<div class="pp-fg"><label for="pp-motivo">Reason (optional)</label>' +
-          '<input id="pp-motivo" type="text" autocomplete="off"></div>' +
-        '<label class="pp-check"><input type="checkbox" id="pp-conplan"> Set up a payment plan</label>' +
+      '<div class="pp-caja" role="dialog" aria-labelledby="pp-titulo">' +
+        '<h3 id="pp-titulo">' + (es ? 'Anotar fiado para ' : 'Record debt (fiado) for ') + esc(nombre) + '</h3>' +
+        '<div class="pp-fg"><label for="pp-monto">' + (es ? "Monto del fiado" : "How much") + '</label>' +
+          '<input id="pp-monto" type="number" inputmode="decimal" min="0.01" step="0.01"></div>' +
+        '<div class="pp-fg"><label for="pp-motivo">' + (es ? "Motivo (opcional)" : "Reason (optional)") + '</label>' +
+          '<input id="pp-motivo" type="text" maxlength="300" autocomplete="off"></div>' +
+        '<label class="pp-check"><input type="checkbox" id="pp-conplan"> ' + (es ? "Acordar un plan de pagos" : "Set up a payment plan") + '</label>' +
         '<div id="pp-campos" style="display:none;margin-top:12px;">' +
-          '<div class="pp-fg"><label for="pp-cuotas">Number of payments</label>' +
+          '<div class="pp-fg"><label for="pp-cuotas">' + (es ? "Número de cuotas" : "Number of payments") + '</label>' +
             '<input id="pp-cuotas" type="number" inputmode="numeric" min="1" step="1" value="3"></div>' +
-          '<div class="pp-fg"><label for="pp-frec">How often</label>' +
-            '<select id="pp-frec"><option value="mensual">Monthly</option>' +
-            '<option value="quincenal">Every two weeks</option>' +
-            '<option value="semanal">Weekly</option></select></div>' +
-          '<div class="pp-fg"><label for="pp-desde">First payment due</label>' +
+          '<div class="pp-fg"><label for="pp-frec">' + (es ? "Frecuencia" : "How often") + '</label>' +
+            '<select id="pp-frec"><option value="mensual">' + (es ? "Mensual" : "Monthly") + '</option>' +
+            '<option value="quincenal">' + (es ? "Quincenal" : "Every two weeks") + '</option>' +
+            '<option value="semanal">' + (es ? "Semanal" : "Weekly") + '</option></select></div>' +
+          '<div class="pp-fg"><label for="pp-desde">' + (es ? "Primer vencimiento" : "First payment due") + '</label>' +
             '<input id="pp-desde" type="date"></div>' +
-          '<div class="pp-fg"><label for="pp-gracia">Start warning after how many days late</label>' +
+          '<div class="pp-fg"><label for="pp-gracia">' + (es ? "Días de atraso antes del aviso" : "Start warning after how many days late") + '</label>' +
             '<input id="pp-gracia" type="number" inputmode="numeric" min="0" step="1" value="0"></div>' +
-          '<p class="pp-resumen" id="pp-resumen"></p>' +
+          '<p class="pp-resumen" id="pp-resumen" role="status"></p>' +
         '</div>' +
-        '<button type="button" class="pp-btn" id="pp-ok">Record</button>' +
-        '<button type="button" class="pp-btn gris" id="pp-cancel">Cancel</button>' +
-        '<p class="pp-msg" id="pp-msg"></p>' +
+        '<button type="button" class="pp-btn" id="pp-ok">' + (es ? "Guardar fiado" : "Record") + '</button>' +
+        '<button type="button" class="pp-btn gris" id="pp-cancel">' + (es ? "Cancelar" : "Cancel") + '</button>' +
+        '<p class="pp-msg" id="pp-msg" role="status"></p>' +
       '</div>';
     document.body.appendChild(m);
 
     var $ = function (id) { return m.querySelector("#" + id); };
     // Capture the session and durable generation before enabling a credit.
     var enCurso = false, apertura, aperturaError, recuperacionPlan;
-    var claveFiar = {clientId: String(clienteId), kind: "credit"};
+    var claveFiar = {clientId: String(clienteId), kind: "credit", includePlan:true};
     $("pp-ok").disabled = true;
     _pagoIDB(true).then(async function (ctx) {
       if (!ctx || !ctx.store) throw new Error("Durable credit storage unavailable.");
       _pagoMismaSesion(ctx);
       var foto = await ctx.store.observe(claveFiar);
-      var respaldoPlan = await ctx.store.observe({clientId:claveFiar.clientId, kind:"credit-plan"});
       _pagoMismaSesion(ctx);
-      apertura = {ctx:ctx, generation:foto.generation, value:foto.value};
-      if (!foto.value && respaldoPlan.value) {
-        var guardado = respaldoPlan.value, acuerdo = guardado.planAcordado;
-        if (!acuerdo) throw new Error("Invalid pending payment plan");
+      apertura = {ctx:ctx, generation:foto.generation, value:foto.value, plan:foto.plan};
+      var guardado = foto.value || foto.plan;
+      if (guardado) {
+        var acuerdo = guardado.planAcordado;
+        if ((!foto.value && !acuerdo) || (foto.plan && canonicalPaymentJSON(foto.plan) !== canonicalPaymentJSON(guardado)) ||
+            !Number.isFinite(guardado.monto) || !Number.isSafeInteger(Math.round(guardado.monto * 100)) ||
+            Math.round(guardado.monto * 100) < 1 || typeof guardado.motivo !== "string" ||
+            !guardado.opId || guardado.firma !== JSON.stringify([String(clienteId), Math.round(guardado.monto * 100), guardado.motivo]))
+          throw new Error("Invalid pending credit");
         $("pp-monto").value = guardado.monto;
         $("pp-motivo").value = guardado.motivo;
-        $("pp-monto").readOnly = $("pp-motivo").readOnly = true;
-        $("pp-conplan").checked = true;
-        $("pp-conplan").disabled = true;
-        $("pp-cuotas").value = acuerdo.numCuotas;
-        $("pp-frec").value = acuerdo.frecuencia;
-        $("pp-desde").value = acuerdo.primerVencimiento;
-        $("pp-gracia").value = acuerdo.avisarDesdeDias;
-        ["pp-cuotas", "pp-frec", "pp-desde", "pp-gracia"].forEach(function (id) { $(id).disabled = true; });
-        $("pp-campos").style.display = "block";
-        resumir();
-        $("pp-msg").textContent = es
-          ? "Fiado confirmado. Recupera el plan acordado sin registrar otro fiado."
-          : "Debt confirmed. Restore the agreed plan without recording another debt.";
-        recuperacionPlan = guardado;
-        $("pp-ok").textContent = es ? "Recuperar plan" : "Restore plan";
-        $("pp-ok").disabled = false;
-        return;
-      }
-      if (foto.value) {
-        $("pp-monto").value = foto.value.monto;
-        $("pp-motivo").value = foto.value.motivo;
-        $("pp-monto").readOnly = $("pp-motivo").readOnly = true;
-        if (Object.prototype.hasOwnProperty.call(foto.value, "planAcordado")) {
-          var planPendiente = foto.value.planAcordado;
-          $("pp-conplan").checked = !!planPendiente;
-          $("pp-conplan").disabled = true;
-          if (planPendiente) {
-            $("pp-cuotas").value = planPendiente.numCuotas;
-            $("pp-frec").value = planPendiente.frecuencia;
-            $("pp-desde").value = planPendiente.primerVencimiento;
-            $("pp-gracia").value = planPendiente.avisarDesdeDias;
-            ["pp-cuotas", "pp-frec", "pp-desde", "pp-gracia"].forEach(function (id) { $(id).disabled = true; });
-            $("pp-campos").style.display = "block";
-            resumir();
-          }
+        if (acuerdo) {
+          $("pp-cuotas").value = acuerdo.numCuotas;
+          $("pp-frec").value = acuerdo.frecuencia;
+          $("pp-desde").value = acuerdo.primerVencimiento;
+          $("pp-gracia").value = acuerdo.avisarDesdeDias;
+          if (!Number.isSafeInteger(acuerdo.numCuotas) || acuerdo.numCuotas < 1 ||
+              !$("pp-frec").value || !$("pp-desde").value ||
+              !Number.isFinite(acuerdo.avisarDesdeDias) || acuerdo.avisarDesdeDias < 0)
+            throw new Error("Invalid pending terms");
+          resumir();
         }
-        $("pp-msg").textContent = es ? "Hay un fiado pendiente de confirmar. Revisa y confirma la misma referencia." : "A credit is pending confirmation. Review and confirm the same reference.";
-        $("pp-ok").textContent = es ? "Confirmar pendiente" : "Confirm pending credit";
+        $("pp-conplan").checked = !!acuerdo;
+        $("pp-campos").style.display = acuerdo ? "block" : "none";
+        congelar();
+        if (!foto.value) {
+          recuperacionPlan = guardado;
+          $("pp-msg").textContent = es ? "Verifica el fiado y recupera el plan sin repetir el cargo." : "Verify the debt and restore the plan without another charge.";
+          $("pp-ok").textContent = es ? "Recuperar plan" : "Restore plan";
+        } else {
+          $("pp-msg").textContent = es ? "Hay un fiado pendiente de confirmar. Revisa y confirma la misma referencia." : "A credit is pending confirmation. Review and confirm the same reference.";
+          $("pp-ok").textContent = es ? "Confirmar pendiente" : "Confirm pending credit";
+        }
       }
       $("pp-ok").disabled = false;
     }).catch(function (e) {
@@ -350,20 +346,38 @@
     m.addEventListener("click", function (ev) { if (ev.target === m) cerrar(); });
     $("pp-cancel").addEventListener("click", cerrar);
 
+    function congelar() {
+      $("pp-monto").readOnly = $("pp-motivo").readOnly = true;
+      ["pp-conplan", "pp-cuotas", "pp-frec", "pp-desde", "pp-gracia"].forEach(function (id) { $(id).disabled = true; });
+    }
+    function importeValido(monto) {
+      // Older builds persisted the raw decimal. Only replay the exact stored
+      // value, which is compared again with the durable snapshot before POST.
+      var previo = apertura && (apertura.value || apertura.plan);
+      if (previo && monto === previo.monto) return true;
+      return monto > 0 && Number.isSafeInteger(Math.round(monto * 100)) && Math.round(monto * 100) / 100 === monto;
+    }
     function resumir() {
-      var total = Number($("pp-monto").value) || 0;
-      var n = Math.max(1, Math.floor(Number($("pp-cuotas").value) || 1));
-      if (!(total > 0)) { $("pp-resumen").textContent = "Enter the amount first."; return; }
-      // Match the stored plan and its capped cumulative projection, including
-      // the last installment that absorbs rounding differences.
-      var cuota = +(total / n).toFixed(2);
-      var totalPlan = +total.toFixed(2);
-      var anterior = Math.min(totalPlan, +((n - 1) * cuota).toFixed(2));
-      var ultima = +(totalPlan - anterior).toFixed(2);
-      var cada = { mensual: "a month", quincenal: "every two weeks", semanal: "a week" }[$("pp-frec").value];
-      $("pp-resumen").textContent = n === 1
-        ? "1 payment of " + fmt(totalPlan) + "."
-        : n + " payments " + cada + ". Regular amount: " + fmt(cuota) + "; final payment: " + fmt(ultima) + ".";
+      var total = Number($("pp-monto").value), n = Number($("pp-cuotas").value);
+      var salida = $("pp-resumen");
+      if (!importeValido(total)) { salida.textContent = es ? "Ingresa el monto con hasta dos decimales." : "Enter the amount with up to two decimals."; return; }
+      if (!Number.isSafeInteger(n) || n < 1) { salida.textContent = es ? "Ingresa un número entero de cuotas." : "Enter a whole number of payments."; return; }
+      if (n === 1) { salida.textContent = (es ? "1 cuota de " : "1 payment of ") + fmt(total); return; }
+      // Group identical installments in constant space. The ledger caps the
+      // cumulative due at the total, even if rounding exhausts it early.
+      var cents = Math.round(+total.toFixed(2) * 100), regular = Math.round(+(total / n).toFixed(2) * 100);
+      var count = regular ? Math.min(n - 1, Math.floor(cents / regular)) : n - 1;
+      var rest = cents - count * regular, groups = [];
+      function group(size, amount) {
+        if (size) groups.push(size + " × " + fmt(amount / 100));
+      }
+      if (rest === regular) { count++; rest = 0; }
+      group(count, regular);
+      if (rest) group(1, rest);
+      group(n - count - (rest ? 1 : 0), 0);
+      var labels = es ? {mensual:"cuotas mensuales",quincenal:"cuotas quincenales",semanal:"cuotas semanales"}
+        : {mensual:"monthly payments",quincenal:"biweekly payments",semanal:"weekly payments"};
+      salida.textContent = fmt(total) + " · " + n + " " + labels[$("pp-frec").value] + "\n" + groups.join(" + ");
     }
     ["pp-monto", "pp-cuotas", "pp-frec"].forEach(function (id) {
       $(id).addEventListener("input", resumir);
@@ -386,9 +400,8 @@
         Promise.resolve().then(async function () {
           _pagoMismaSesion(ctxRecuperacion); _pagoAutorizarCobro();
           var actual = await ctxRecuperacion.store.observe(claveFiar);
-          var respaldo = await ctxRecuperacion.store.observe({clientId:claveFiar.clientId, kind:"credit-plan"});
           _pagoMismaSesion(ctxRecuperacion);
-          if (actual.value || canonicalPaymentJSON(respaldo.value) !== canonicalPaymentJSON(pendiente))
+          if (actual.value || canonicalPaymentJSON(actual.plan) !== canonicalPaymentJSON(pendiente))
             throw new Error("Pending credit or recovery reference changed");
           await global.AMG.PlanPagos.crearPlan(clienteId, {montoTotal:pendiente.monto,
             numCuotas:datosRecuperados.numCuotas, frecuencia:datosRecuperados.frecuencia,
@@ -409,9 +422,9 @@
         return;
       }
       var monto = Number($("pp-monto").value);
-      if (!(monto > 0) || !Number.isSafeInteger(Math.round(monto * 100)) || Math.round(monto * 100) <= 0) {
+      if (!importeValido(monto)) {
         msg.style.color = "#B0183E";
-        msg.textContent = "The amount must be greater than zero.";
+        msg.textContent = es ? "Ingresa un monto positivo con hasta dos decimales." : "Enter a positive amount with up to two decimals.";
         $("pp-monto").focus();
         return;
       }
@@ -424,17 +437,24 @@
          volvia a fiar. Aca no se toca un centavo hasta que el plan cierre. */
       var nCuotas = 0, fechaPlan = null;
       if (conPlan) {
-        nCuotas = Math.floor(Number($("pp-cuotas").value));
-        if (!(nCuotas >= 1)) {
+        nCuotas = Number($("pp-cuotas").value);
+        if (!Number.isSafeInteger(nCuotas) || nCuotas < 1) {
           msg.style.color = "#B0183E";
-          msg.textContent = "Enter how many payments, at least one.";
+          msg.textContent = es ? "Ingresa al menos una cuota, sin decimales." : "Enter a whole number of payments, at least one.";
           $("pp-cuotas").focus();
           return;
         }
-        fechaPlan = new Date(($("pp-desde").value || "") + "T00:00:00");
+        var gracia = Number($("pp-gracia").value), fechaElegida = $("pp-desde").value;
+        var acuerdoPrevio = apertura && apertura.value && apertura.value.planAcordado;
+        if ((!Number.isSafeInteger(gracia) || gracia < 0) && (!acuerdoPrevio || gracia !== acuerdoPrevio.avisarDesdeDias)) {
+          msg.textContent = es ? "Ingresa días completos, desde cero." : "Enter zero or more whole days.";
+          $("pp-gracia").focus();
+          return;
+        }
+        fechaPlan = new Date(fechaElegida + "T00:00:00");
         if (isNaN(fechaPlan.getTime())) {
           msg.style.color = "#B0183E";
-          msg.textContent = "Pick the date of the first payment.";
+          msg.textContent = es ? "Elige el primer vencimiento." : "Pick the date of the first payment.";
           $("pp-desde").focus();
           return;
         }
@@ -445,10 +465,11 @@
          Custodia opId write-ahead: cada intento reutiliza el mismo opId al reintentar. */
       var firmaFiar = JSON.stringify([String(clienteId), Math.round(monto * 100), String(motivo)]);
       var planDatos = conPlan ? {montoTotal:monto, numCuotas:nCuotas, frecuencia:$("pp-frec").value,
-        primerVencimiento:fechaPlan, avisarDesdeDias:Math.max(0, Number($("pp-gracia").value) || 0), motivo:motivo} : null;
+        primerVencimiento:fechaPlan, avisarDesdeDias:gracia, motivo:motivo} : null;
       btn.disabled = true;
       enCurso = true;
       btn.textContent = es ? "Guardando..." : "Saving...";
+      congelar();
       var cargoConfirmado = false, enviado = false;
       var intentoActual;
       Promise.resolve().then(async function () {
@@ -473,8 +494,8 @@
             ? ("customer-credit:" + global.crypto.randomUUID())
             : ("customer-credit:" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10));
           intentoActual = {opId:opFiar, firma:firmaFiar, monto:monto, motivo:motivo,
-            planAcordado:planDatos ? {numCuotas:nCuotas, frecuencia:$("pp-frec").value,
-              primerVencimiento:$("pp-desde").value, avisarDesdeDias:planDatos.avisarDesdeDias} : null};
+            planAcordado:planDatos ? {numCuotas:nCuotas, frecuencia:planDatos.frecuencia,
+              primerVencimiento:fechaElegida, avisarDesdeDias:planDatos.avisarDesdeDias} : null};
           m._intentoFiar = intentoActual;
           await ctx.store.putIfAbsent({clientId:claveFiar.clientId, kind:"credit", value:intentoActual, expectedGeneration:apertura.generation});
         }
@@ -852,7 +873,7 @@ function canonicalPaymentJSON(dato){
       var r;
       try {
         r = await global.ocEnviarAbono(clienteId, dato.monto, dato.motivo == null ? "Abono" : dato.motivo,
-          { opId: dato.paymentOpId, conservarIntencion: true, contextoPago: contextoPago,
+          { opId: dato.paymentOpId, metodoPago: dato.metodoPago, conservarIntencion: true, contextoPago: contextoPago,
             paymentObservation: dato.paymentGeneration === undefined ? null : {ctx:contextoPago,generation:dato.paymentGeneration} });
       } catch (error) {
         _pagoMismaSesion(contextoPago);
@@ -880,10 +901,9 @@ function canonicalPaymentJSON(dato){
     var metodoPagoElegido = "efectivo";
     var permitirExcesoSinAsignar = false;
     var clienteTelefono = "";
-    var saldoAntesDeAbonar = null;
     m.innerHTML =
-      '<div class="pp-caja">' +
-        '<h3>' + tituloAbono + '</h3>' +
+      '<div class="pp-caja" role="dialog" aria-labelledby="pp-ab-titulo">' +
+        '<h3 id="pp-ab-titulo">' + tituloAbono + '</h3>' +
         '<p class="pp-resumen" id="pp-ab-ctx">' + (es ? "Cargando..." : "Loading...") + '</p>' +
         '<div id="pp-ab-atajos"></div>' +
         '<div class="pp-fg"><label for="pp-ab-monto">' + (es ? "Monto del abono" : "Payment amount") + '</label>' +
@@ -892,9 +912,9 @@ function canonicalPaymentJSON(dato){
           '<button type="button" id="pp-ab-change" class="pp-anular" style="display:none;">' + (es ? "Cambiar monto antes de cobrar" : "Change amount before payment") + '</button></div>' +
         '<div class="pp-fg" id="pp-ab-metodo-wrap"><label>' + (es ? "Medio de pago" : "Payment method") + '</label>' +
           '<div id="pp-ab-metodos" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;">' +
-            '<button type="button" class="pp-mp-chip pp-mp-on" data-mp="efectivo" style="min-height:40px;padding:6px 12px;border:2px solid #19354B;border-radius:18px;background:#19354B;color:#fff;font-size:14px;font-weight:700;cursor:pointer;">' + (es ? "Efectivo" : "Cash") + '</button>' +
-            '<button type="button" class="pp-mp-chip" data-mp="transferencia" style="min-height:40px;padding:6px 12px;border:2px solid #19354B;border-radius:18px;background:#fff;color:#19354B;font-size:14px;font-weight:700;cursor:pointer;">' + (es ? "Transferencia" : "Transfer") + '</button>' +
-            '<button type="button" class="pp-mp-chip" data-mp="tarjeta" style="min-height:40px;padding:6px 12px;border:2px solid #19354B;border-radius:18px;background:#fff;color:#19354B;font-size:14px;font-weight:700;cursor:pointer;">' + (es ? "Tarjeta" : "Card") + '</button>' +
+            '<button type="button" class="pp-mp-chip pp-mp-on" data-mp="efectivo" style="min-height:44px;padding:6px 12px;border:2px solid #19354B;border-radius:18px;background:#19354B;color:#fff;font-size:14px;font-weight:700;cursor:pointer;">' + (es ? "Efectivo" : "Cash") + '</button>' +
+            '<button type="button" class="pp-mp-chip" data-mp="transferencia" style="min-height:44px;padding:6px 12px;border:2px solid #19354B;border-radius:18px;background:#fff;color:#19354B;font-size:14px;font-weight:700;cursor:pointer;">' + (es ? "Transferencia" : "Transfer") + '</button>' +
+            '<button type="button" class="pp-mp-chip" data-mp="tarjeta" style="min-height:44px;padding:6px 12px;border:2px solid #19354B;border-radius:18px;background:#fff;color:#19354B;font-size:14px;font-weight:700;cursor:pointer;">' + (es ? "Tarjeta" : "Card") + '</button>' +
           '</div></div>' +
         '<div class="pp-fg"><label for="pp-ab-nota">' + (es ? "Nota (opcional)" : "Note (optional)") + '</label>' +
           '<input id="pp-ab-nota" type="text" autocomplete="off" maxlength="160" placeholder="' + (es ? "Ej. Transferencia Pichincha" : "e.g. Bank transfer") + '"></div>' +
@@ -905,23 +925,28 @@ function canonicalPaymentJSON(dato){
         '<div id="pp-ab-exceso-acciones" style="display:none;margin:0 0 10px;gap:8px;flex-wrap:wrap;"></div>' +
         '<button type="button" class="pp-btn" id="pp-ab-ok">' + (es ? "Registrar abono" : "Record payment") + '</button>' +
         '<button type="button" class="pp-btn gris" id="pp-ab-cancel">' + (es ? "Cancelar" : "Cancel") + '</button>' +
-        '<p class="pp-msg" id="pp-ab-msg"></p>' +
+        '<p class="pp-msg" id="pp-ab-msg" role="status"></p>' +
       '</div>';
     document.body.appendChild(m);
     var q = function (id) { return m.querySelector("#" + id); };
     var sugerenciaAbono = es ? "Puedes abonar una parte, por ejemplo $10 de $35." : "You can pay part of the balance, e.g. $10 of $35.";
     q("pp-ab-partial-hint").textContent = sugerenciaAbono;
     var montoEditadoPorOperador = false;
-    Array.prototype.forEach.call(m.querySelectorAll("#pp-ab-metodos button"), function (b) {
-      b.addEventListener("click", function () {
-        metodoPagoElegido = b.getAttribute("data-mp") || "efectivo";
-        Array.prototype.forEach.call(m.querySelectorAll("#pp-ab-metodos button"), function (x) {
-          var on = x === b;
-          x.classList.toggle("pp-mp-on", on);
-          x.style.background = on ? "#19354B" : "#fff";
-          x.style.color = on ? "#fff" : "#19354B";
-        });
+    function mostrarMedio(medio, bloqueado) {
+      metodoPagoElegido = medio;
+      Array.prototype.forEach.call(m.querySelectorAll("#pp-ab-metodos button"), function (x) {
+        var on = x.getAttribute("data-mp") === medio;
+        x.disabled = bloqueado;
+        x.setAttribute("aria-pressed", String(on));
+        x.classList.toggle("pp-mp-on", on);
+        x.style.background = on ? "#19354B" : "#fff";
+        x.style.color = on ? "#fff" : "#19354B";
       });
+      q("pp-ab-nota").readOnly = bloqueado;
+    }
+    mostrarMedio(metodoPagoElegido, false);
+    Array.prototype.forEach.call(m.querySelectorAll("#pp-ab-metodos button"), function (b) {
+      b.addEventListener("click", function () { mostrarMedio(b.getAttribute("data-mp"), false); });
     });
     q("pp-ab-monto").addEventListener("input", function (ev) {
       permitirExcesoSinAsignar = false;
@@ -967,6 +992,13 @@ function canonicalPaymentJSON(dato){
       leerReferenciaDurable(clienteId, "allocation", observacionAsignacion)]).then(function (refs) {
       if (!referenciaLocalValida) throw new Error("La referencia anterior requiere revisión.");
       anterior = refs[0]; pendienteAsignacion = refs[1];
+      var previo = anterior || pendienteAsignacion;
+      if (previo) {
+        mostrarMedio(previo.metodoPago, true);
+        q("pp-ab-nota").value = previo.motivo === "Abono" ? "" : (previo.motivo || "");
+      }
+      if (anterior && pendienteAsignacion && anterior.metodoPago && pendienteAsignacion.metodoPago &&
+          anterior.metodoPago !== pendienteAsignacion.metodoPago) throw new Error(es ? "Revisa el medio de pago en el historial." : "Review the payment method in history.");
       if (anterior) montoEditadoPorOperador = true; // Pending amount is not a chip suggestion.
       // An allocation intent alone is safe to replace only if the mandatory
       // PAYMENT write-ahead reference was never persisted. Once a payment
@@ -1064,6 +1096,7 @@ function canonicalPaymentJSON(dato){
         observacionAsignacion = {};
         await leerReferenciaDurable(clienteId, "allocation", observacionAsignacion);
         pendienteAsignacion = null;
+        mostrarMedio(metodoPagoElegido || "efectivo", false);
         q("pp-ab-monto").disabled = false;
         q("pp-ab-monto").value = "";
         montoEditadoPorOperador = false;
@@ -1176,7 +1209,6 @@ function canonicalPaymentJSON(dato){
           return;
         }
         var debe = info && info.saldo < 0 ? -info.saldo : 0;
-        saldoAntesDeAbonar = debe;
         if (info && info.telefono) clienteTelefono = String(info.telefono);
         var estadoSeguro = Promise.resolve().then(function () {
           return global.AMG && global.AMG.PlanPagos && global.AMG.PlanPagos.estadoDelPlan
@@ -1205,7 +1237,7 @@ function canonicalPaymentJSON(dato){
           if (!resultados[1] || anterior || pendienteAsignacion || (info && info.consumosEnRevision) ||
               !Number.isFinite(debe) || debe <= 0) return;
           var sugeridos = [[es ? "Pagar todo" : "Pay full", debe]];
-          var cuota = Number(e.montoCuota);
+          var cuota = Number(e.montoProximoVencimiento ?? e.montoCuota);
           if (e.hayPlan && cuota > 0 && cuota < debe)
             sugeridos.push([es ? "1 cuota" : "1 installment", cuota]);
           sugeridos.forEach(function (atajo) {
@@ -1256,11 +1288,25 @@ function canonicalPaymentJSON(dato){
         else msg.textContent = es
           ? "Pago sin confirmar. Reanuda con la misma referencia." : "Payment unconfirmed. Resume with the same reference.";
       };
-      function finalizar() {
-        var montoFinal = monto;
-        var saldoRest = saldoAntesDeAbonar != null ? Math.max(0, +(saldoAntesDeAbonar - montoFinal).toFixed(2)) : null;
+      async function finalizar() {
+        // The opening balance may already include a replayed payment.
+        // Receipt enrichment must never turn an acknowledged payment into a retry.
+        var saldoRest = null, ctx = observacionPago.ctx || observacionAsignacion.ctx;
+        var timeout;
+        try {
+          _pagoMismaSesion(ctx);
+          var info = await Promise.race([
+            fetch(API + "/clientes/" + clienteId + "/cartera", {cache:"no-store"})
+              .then(function (r) { return r.ok ? r.json() : null; }),
+            new Promise(function (resolve) { timeout = setTimeout(resolve, 2000); })
+          ]);
+          if (info && !info.error && !info.saldoProvisional && (!info.integridad || info.integridad.ok !== false) && Number.isFinite(info.saldo))
+            saldoRest = Math.max(0, -info.saldo);
+        } catch (_) { /* Show the confirmed amount alone when balance is unavailable. */ }
+        finally { clearTimeout(timeout); }
         cerrar();
-        mostrarReciboAbono({ monto: montoFinal, saldoRestante: saldoRest, telefono: clienteTelefono, nombre: nombre });
+        try { _pagoMismaSesion(ctx); } catch (_) { return; }
+        mostrarReciboAbono({ monto: monto, saldoRestante: saldoRest, telefono: clienteTelefono, nombre: nombre });
         if (global.pintarSaldoCartera) global.pintarSaldoCartera(clienteId);
         refrescarHoy();
       }
@@ -1327,6 +1373,7 @@ function canonicalPaymentJSON(dato){
         return;
       }
       var notaUsuario = (q("pp-ab-nota") && q("pp-ab-nota").value || "").trim();
+      mostrarMedio(metodoPagoElegido, true);
       var motivo = anterior ? anterior.motivo : (notaUsuario || "Abono");
       var tarea;
       if (partes.length) {
@@ -1338,6 +1385,8 @@ function canonicalPaymentJSON(dato){
           paymentOpId: pagoId, opId: "customer-allocation:" + pagoId.slice("customer-payment:".length),
           abonoId: null, partes: partes, monto: monto, motivo: motivo
         };
+        var medio = anterior ? anterior.metodoPago : metodoPagoElegido;
+        if (medio) pendienteAsignacion.metodoPago = medio;
         if (observacionPago.ctx && observacionPago.ctx.store) pendienteAsignacion.paymentGeneration = observacionPago.generation;
         tarea = guardarReferenciaPagoDurable(
           claveAsignacion(clienteId), pendienteAsignacion, false, clienteId, "allocation", observacionAsignacion)

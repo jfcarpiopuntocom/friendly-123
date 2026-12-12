@@ -92,3 +92,30 @@ for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]]){
   }finally{await browser.close();}
  });
 }
+
+for (const [name,engine] of [['Chromium',chromium],['WebKit',webkit]]) {
+ test(name+' recovery includes interim payments and freezes original terms',async()=>{
+  const browser=await engine.launch();
+  try {
+   const ctx=await browser.newContext({viewport:{width:320,height:580}});
+   const a=await boot(ctx);
+   await open(a);
+   await a.locator('#pp-monto').fill('100');
+   await a.locator('#pp-conplan').check();
+   await a.locator('#pp-desde').fill('2020-01-31');
+   await a.evaluate(()=>window.__loseAck=true);
+   await click(a);
+   const frozen=await a.locator('#pp-desde').isDisabled();
+   await a.evaluate(()=>AMG.Cartera.registrarMovimiento('c1','abono',40,'Transfer',{opId:'customer-payment:synthetic-transfer',metodoPago:'transferencia'}));
+   await a.close();
+   const b=await boot(ctx);
+   await open(b);
+   await click(b);
+   const result=await b.evaluate(()=>AMG.PlanPagos.estadoDelPlan('c1',new Date(2028,0,1)));
+   assert.equal((await facts(b)).saldo,-60);
+   assert.equal(result.abonadoDesdeElPlan,40);
+   assert.equal(result.pendienteVencido,60);
+   assert.equal(frozen,true);
+  } finally {await browser.close();}
+ });
+}
