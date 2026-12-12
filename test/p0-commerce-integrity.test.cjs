@@ -236,3 +236,20 @@ test('review2 timestamp ordering with offset, date-only and invalid controls',()
 });
 
 }
+
+test('imported receipts with conflicting payment methods stay provisional in either order', async () => {
+  const opId = 'customer-payment:conflict-001';
+  const a = fact('a', 'cartera_abono', 10, opId, T0, { metodoPago: 'efectivo' });
+  const b = fact('b', 'cartera_abono', 10, opId, T0, { metodoPago: 'transferencia' });
+  for (const rows of [[a, b], [b, a]]) {
+    const w = { AMG: { Hechos: { todos: async () => rows } } };
+    vm.runInNewContext(read('docs/cartera.js'), { window: w });
+    const api = w.AMG.Cartera;
+    const view = await api.saldoDesdeHechos(rows, 'syn', [], () => ({ ok: true }));
+    assert.equal(view.saldoProvisional, true);
+    assert.equal(view.saldo, 10);
+    for (const metodoPago of ['efectivo', 'transferencia']) {
+      await assert.rejects(api.registrarMovimiento('syn', 'abono', 10, 'cartera_abono', { opId, metodoPago }), { status: 409 });
+    }
+  }
+});

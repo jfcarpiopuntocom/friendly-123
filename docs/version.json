@@ -1,10 +1,10 @@
 {
-  "version": "v0.9.78",
+  "version": "v0.9.79",
   "fecha": "2026-12-12",
-  "changelog": "v0.9.78: permite imprimir el estado de cuenta tras revertir un abono y distingue ambos movimientos del saldo vigente.",
+  "changelog": "v0.9.79: protege los abonos simultáneos en dos pestañas y detecta reintentos con otro medio de pago.",
   "requerida": false,
-  "shell": "f123-shell-v978",
+  "shell": "f123-shell-v979",
   "apagar": [],
-  "releaseName": "v0.9.78",
-  "cacheGeneration": "golden516"
+  "releaseName": "v0.9.79",
+  "cacheGeneration": "golden517"
 }

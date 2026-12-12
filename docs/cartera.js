@@ -91,14 +91,21 @@
     try { return global.AMG && global.AMG.EventBus; } catch (_) { return null; }
   }
   function movimientoExistente(hechos, clienteId, tipo, monto, motivo, relacion) {
-    var existente = hechos.find(function (h) { return _d(h).opId === String(relacion.opId); });
-    if (!existente) return null;
-    var d = _d(existente);
-    if (existente.tipo !== TIPOS[tipo] || d.clienteId !== String(clienteId) ||
-        Number(d.monto) !== Number(Number(monto).toFixed(2)) || d.motivo !== String(motivo || '').slice(0,300) ||
-        String(d.ventaId || '') !== String(relacion.ventaId || '')) {
-      var conflicto = new Error('This payment reference already belongs to a different movement.');
-      conflicto.status = 409; throw conflicto;
+    var existente = null;
+    var opId = String(relacion.opId);
+    for (var i = 0; i < hechos.length; i++) {
+      var recibo = hechos[i];
+      if (_d(recibo).opId !== opId) continue;
+      var d = _d(recibo);
+      if (recibo.tipo !== TIPOS[tipo] || d.clienteId !== String(clienteId) ||
+          Number(d.monto) !== Number(Number(monto).toFixed(2)) || d.motivo !== String(motivo || '').slice(0,300) ||
+          // Legacy payments without a method can only replay without one.
+          (tipo === 'abono' && String(d.metodoPago || '') !== String(relacion.metodoPago || '')) ||
+          String(d.ventaId || '') !== String(relacion.ventaId || '')) {
+        var conflicto = new Error('This payment reference already belongs to a different movement.');
+        conflicto.status = 409; throw conflicto;
+      }
+      if (!existente) existente = recibo;
     }
     return existente;
   }
@@ -204,7 +211,7 @@
        ":registrado" a proposito: hechos.js solo persiste ":completado", asi que
        este aviso no puede volver a duplicar nada. */
     if (global.AMG && global.AMG.Hechos && global.AMG.Hechos.registrar) {
-      var opciones = relacion && relacion.opId ? { repetido: function (hechos) {
+      var opciones = relacion && relacion.opId ? { verificarRevision: tipo === 'abono', propagarConflicto: true, repetido: function (hechos) {
         return movimientoExistente(hechos, clienteId, tipo, monto, motivo, relacion);
       }} : null;
       return global.AMG.Hechos.registrar(TIPOS[tipo], payload, opciones).then(function (r) {
@@ -869,6 +876,9 @@
         var fp0 = fingerprint(g[0]);
         if (g.some(function (h) { return fingerprint(h) !== fp0; })) { ambiguous++; return; }
         if (g[0].tipo === TIPOS.abono) {
+          // Keep one economic effect even when the tender needs review.
+          var medio = String(_d(g[0]).metodoPago || '');
+          if (g.some(function (h) { return String(_d(h).metodoPago || '') !== medio; })) ambiguous++;
           for (var gi = 1; gi < g.length; gi++) aliases.set(String(g[gi].id), String(g[0].id));
           if (hasAliasFecha && g.length > 1) {
             var minT = Infinity, maxT = -Infinity;
