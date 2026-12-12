@@ -1,6 +1,6 @@
 {
-  "version": "v0.9.76",
-  "shell": "f123-shell-v976",
+  "version": "v0.9.77",
+  "shell": "f123-shell-v977",
   "algoritmo": "sha256",
   "files": {
     "./index.html": "sha256-d55e6cef569762bbddd86df9e05bdc44146bb4e9f2fc7a14524de44bfc33ec3d",
@@ -83,7 +83,7 @@
     "./device-environment.js": "sha256-5517a20f30d38eed8097a82f1925e9d2c6f456de19aed6e443ed383705d4b5cd",
     "./micelio-ui.min.js": "sha256-3dea3a568249b3576a0e0a7e8ed8e6cc76aec313ad88dfd50a7abf803b24e0ca",
     "./tablero.html": "sha256-084ef03c6d1420c9ddfa692818cca1fc710f83f6b3db54ec73bfeb5fb7ee2387",
-    "./dashboard.html": "sha256-77f1d3d3fb06c087ae4de5fd39794f8c951265446298de4710ff1bf8f35e0746",
+    "./dashboard.html": "sha256-c7e88045f2df7e570c19d72518ca18eb5250d7777701bd37af5aef111443a1e5",
     "./dashboard-updates.js": "sha256-e91bf81e3fd1262a24c3b40a008927cd9c0371791ba5d4821bbefb7879cf10c4",
     "./tablero-avanzado.js": "sha256-c0ffd90aa930474c4cb48025660ee244a94b7260bfdeb4f1b91fee0c26d71454",
     "./borradores.min.js": "sha256-074c104a416e866382a20e5302972d946c979d95fc508cf8468722bbb3212510",
@@ -107,7 +107,7 @@
     "./reconciliacion.min.js": "sha256-36365f7d8f1c164359bc5942bdf26c4b39d1f300be3037cc03d1346af3de4a5b",
     "./cartera.min.js": "sha256-fc4eec55eba7d2976a365322d3510d4568fc834d2d638ae3d0a5d18b91860806",
     "./plan-pagos.min.js": "sha256-12c10ca23f89f35807524b4fefbcb87878598a9330dc7820b53f19c632142e71",
-    "./plan-pagos-ui.min.js": "sha256-203d83ad4789937319f5fd2683182a8e6c186c83c04148757a9b60e30469cbed",
+    "./plan-pagos-ui.min.js": "sha256-26a766330eeaef99f3f49acffff54df8b05e833978ef2595c4d16522c7db04c9",
     "./pago-intento-idb.mjs": "sha256-f44fbd92c6410b0a3f7a952c0968a95c61842762ba9a1effdb6146f09d257378",
     "./caja-chica.js": "sha256-a87a3d8624e5399b24d1804a9a7bfaf017a2cb5f31114b345048f93095efc3ed",
     "./respaldo-empleado.min.js": "sha256-5f96bfa8ed4d934b9d7bc872b86422297519165bc584880908438e610623720c",

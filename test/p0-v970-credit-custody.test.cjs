@@ -99,6 +99,52 @@ for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]]){
   assert.equal(f.requests[1].monto,10.123);
   assert.equal(await p.evaluate(()=>window.__plans[0].p.avisarDesdeDias),1.5);
  });
+ check('only the current excess split can send an assigned payment',async(ctx,f)=>{
+  const p=await newPage(ctx,f),payments=[],allocations=[];
+  await p.route('**/api/clientes/c1/*',async route=>{
+   const req=route.request(),body=req.postDataJSON();
+   if(req.url().endsWith('/abonar')){
+    payments.push(body);
+    return route.fulfill({json:{opId:body.opId,movimientoId:'payment-1'}});
+   }
+   if(req.url().endsWith('/aplicar')){
+    allocations.push(body);
+    return route.fulfill({json:{opId:body.opId,aplicacionId:'allocation-1'}});
+   }
+   return route.fulfill({json:{saldo:payments.length?-5:-15,consumosPendientes:[
+    {cargoKey:'cargo:a',monto:4,pendiente:4},{cargoKey:'cargo:b',monto:3,pendiente:3}
+   ]}});
+  });
+  await p.evaluate(()=>abonarCliente('c1','Synthetic'));
+  const chips=p.locator('#pp-ab-consumos button'),confirm=p.locator('#pp-ab-exceso-acciones button').last();
+  await chips.first().click();
+  await p.locator('#pp-ab-monto').fill('10');
+  await p.locator('#pp-ab-ok').click();
+  const old=await confirm.elementHandle();
+  await chips.last().click();
+  await old.evaluate(button=>button.click());
+  await p.locator('#pp-ab-ok').click();
+  assert.match(await confirm.textContent(),/7[.,]00.*3[.,]00/);
+  assert.equal(payments.length,0);
+  await confirm.click();
+  await p.locator('#pp-modal-abono').waitFor({state:'detached',timeout:3500});
+  assert.deepEqual(payments.map(x=>x.monto),[10]);
+  assert.deepEqual(allocations.map(x=>x.partes),[[{cargoKey:'cargo:a',monto:4},{cargoKey:'cargo:b',monto:3}]]);
+ });
+ check('missing balance never presents a settled account or suggested amount',async(ctx,f)=>{
+  const p=await newPage(ctx,f);
+  let response={consumosPendientes:[{cargoKey:'cargo:x',monto:12,pendiente:12}]};
+  await p.route('**/api/clientes/c1/cartera',route=>route.fulfill({json:response}));
+  await p.evaluate(()=>abonarCliente('c1','Synthetic'));
+  const balance=p.locator('#pp-ab-ctx');
+  await p.waitForFunction(()=>!document.querySelector('#pp-ab-ctx').textContent.includes('Cargando'));
+  assert.match(await balance.textContent(),/No se pudo leer el saldo/);
+  assert.equal(await p.locator('#pp-ab-consumos button,#pp-ab-atajos button').count(),0);
+  response={saldo:-12};
+  await balance.locator('button').click();
+  await p.locator('#pp-ab-atajos button').first().waitFor({timeout:3500});
+  assert.match(await balance.textContent(),/Debe .*12[.,]00/);
+ });
  check('mobile credit preview matches every scheduled cent and rejects fractional terms',async(ctx,f)=>{
   const p=await newPage(ctx,f);
   await p.setViewportSize({width:320,height:568});
