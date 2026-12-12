@@ -92,3 +92,25 @@ for (const engine of [chromium, webkit]) test(engine.name() + ' prints from the 
     await browser.close();
   }
 });
+
+test('statement reconciles only complete reversal pairs, independently of order', () => {
+  const render = new Function(source.slice(source.indexOf('function statement(view)'),
+    source.indexOf('async function', source.indexOf('function renderStatement('))) + '\nreturn renderStatement;')();
+  const charge = { id: 'c', tipo: 'cargo', monto: 100, pendiente: 100 };
+  const cash = { id: 'a', tipo: 'abono', monto: 20, sinAsignar: 20 };
+  const payment = { id: 'b', tipo: 'abono', monto: 30, sinAsignar: 30, revertido: true };
+  const reversal = { id: 'r', tipo: 'reverso_abono', abonoId: 'b', monto: 30, sinAsignar: 30 };
+  const report = (rows, locale) => render({ puedeExportar: true, integridad: { ok: true },
+    saldo: -80, historial: [charge, cash, ...rows] }, { locale });
+  const result = report([reversal, payment]);
+  assert.equal(result.status, 'ready');
+  assert.match(result.html, /Abono revertido/);
+  assert.match(result.html, /Reverso de abono/);
+  assert.match(report([payment, reversal], 'en-US').html, /Payment reversal/);
+  for (const rows of [[payment], [reversal], [payment, reversal, {...reversal, id: 'r2'}],
+      [payment, {...reversal, monto: 29}], [payment, {...reversal, abonoId: 'a'}],
+      [payment, reversal, payment], [payment, {...reversal, id: 'b'}],
+      [payment, {...reversal, sinAsignar: 0}]]) {
+    assert.equal(report(rows).status, 'pending');
+  }
+});

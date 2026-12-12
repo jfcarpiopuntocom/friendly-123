@@ -1,10 +1,10 @@
 {
-  "version": "v0.9.77",
+  "version": "v0.9.78",
   "fecha": "2026-12-12",
-  "changelog": "v0.9.77: actualiza las opciones de reparto al cambiar consumos y permite reintentar si falta el saldo.",
+  "changelog": "v0.9.78: permite imprimir el estado de cuenta tras revertir un abono y distingue ambos movimientos del saldo vigente.",
   "requerida": false,
-  "shell": "f123-shell-v977",
+  "shell": "f123-shell-v978",
   "apagar": [],
-  "releaseName": "v0.9.77",
-  "cacheGeneration": "golden515"
+  "releaseName": "v0.9.78",
+  "cacheGeneration": "golden516"
 }
