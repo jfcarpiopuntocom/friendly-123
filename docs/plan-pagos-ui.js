@@ -51,7 +51,7 @@
     ".pp-chip{display:inline-block;font-size:14px;font-weight:700;padding:6px 12px;border-radius:8px;" +
       "color:#FFFFFF !important;-webkit-text-fill-color:#FFFFFF !important;}" +
     "#pp-ab-consumos .pp-chip{color:#19354B !important;-webkit-text-fill-color:#19354B !important;}" +
-    "#pp-ab-consumos .pp-chip.pp-chip-on{background:#19354B !important;color:#FFFFFF !important;-webkit-text-fill-color:#FFFFFF !important;}#pp-ab-metodos button{background:#FFFFFF !important;color:#19354B !important;-webkit-text-fill-color:#19354B !important;}#pp-ab-metodos button.pp-mp-on{background:#19354B !important;color:#FFFFFF !important;-webkit-text-fill-color:#FFFFFF !important;}" +
+    "#pp-ab-consumos .pp-chip.pp-chip-on{background:#19354B !important;color:#FFFFFF !important;-webkit-text-fill-color:#FFFFFF !important;}" +
     ".pp-prox{display:block;font-size:14px;color:#2C3E50 !important;-webkit-text-fill-color:#2C3E50 !important;margin-top:6px;}" +
     "#pp-filtro{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px;}" +
     "#pp-filtro button,#pp-filtro-reset,#pp-ab-atajos button{min-height:44px;padding:10px 16px;border:2px solid #E2E8ED;border-radius:10px;background:#FFFFFF;" +
@@ -66,6 +66,12 @@
     ".pp-modal .pp-btn:not(.gris){background:#AD3A20;}" +
     ".pp-modal :focus-visible{outline:3px solid #156B93;outline-offset:2px;}" +
     ".pp-modal .pp-btn:disabled{background:#536575;cursor:wait;}" +
+    "#pp-ab-metodos{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;}" +
+    "#pp-ab-metodos .pp-mp-chip{flex:1 0 auto;min-height:44px;padding:6px 8px;border:2px solid #19354B;border-radius:12px;" +
+      "font-size:14px;font-weight:700;text-transform:none;letter-spacing:normal;cursor:pointer;box-shadow:none;transition:none !important;" +
+      "color:#19354B !important;-webkit-text-fill-color:currentColor !important;background:#fff !important;}" +
+    "#pp-ab-metodos .pp-mp-chip[aria-pressed=true]{color:#fff !important;background:#19354B !important;}" +
+    "#pp-ab-metodos .pp-mp-chip:disabled{opacity:1;cursor:default;}" +
     "#pp-resumen{white-space:pre-line;font-variant-numeric:tabular-nums;}" +
     "@media(max-width:480px){.pp-modal{padding:10px;}.pp-modal .pp-caja{padding:16px;}.pp-modal .pp-fg{margin-bottom:10px;}}" +
     ".pp-caja{background:#FFFFFF;border-radius:16px;padding:24px 20px;max-width:440px;width:100%;margin:auto;}" +
@@ -911,10 +917,10 @@ function canonicalPaymentJSON(dato){
           '<p id="pp-ab-partial-hint" role="status" style="font-size:13px;margin:6px 0 0;">' + (es ? "Puedes abonar una parte, por ejemplo $10 de $35." : "You can pay part of the amount owed, e.g. $10 of $35.") + '</p>' +
           '<button type="button" id="pp-ab-change" class="pp-anular" style="display:none;">' + (es ? "Cambiar monto antes de cobrar" : "Change amount before payment") + '</button></div>' +
         '<div class="pp-fg" id="pp-ab-metodo-wrap"><label>' + (es ? "Medio de pago" : "Payment method") + '</label>' +
-          '<div id="pp-ab-metodos" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;">' +
-            '<button type="button" class="pp-mp-chip pp-mp-on" data-mp="efectivo" style="min-height:44px;padding:6px 12px;border:2px solid #19354B;border-radius:18px;background:#19354B;color:#fff;font-size:14px;font-weight:700;cursor:pointer;">' + (es ? "Efectivo" : "Cash") + '</button>' +
-            '<button type="button" class="pp-mp-chip" data-mp="transferencia" style="min-height:44px;padding:6px 12px;border:2px solid #19354B;border-radius:18px;background:#fff;color:#19354B;font-size:14px;font-weight:700;cursor:pointer;">' + (es ? "Transferencia" : "Transfer") + '</button>' +
-            '<button type="button" class="pp-mp-chip" data-mp="tarjeta" style="min-height:44px;padding:6px 12px;border:2px solid #19354B;border-radius:18px;background:#fff;color:#19354B;font-size:14px;font-weight:700;cursor:pointer;">' + (es ? "Tarjeta" : "Card") + '</button>' +
+          '<div id="pp-ab-metodos">' +
+            '<button type="button" class="pp-mp-chip pp-mp-on" data-mp="efectivo">' + (es ? "Efectivo" : "Cash") + '</button>' +
+            '<button type="button" class="pp-mp-chip" data-mp="transferencia">' + (es ? "Transferencia" : "Transfer") + '</button>' +
+            '<button type="button" class="pp-mp-chip" data-mp="tarjeta">' + (es ? "Tarjeta" : "Card") + '</button>' +
           '</div></div>' +
         '<div class="pp-fg"><label for="pp-ab-nota">' + (es ? "Nota (opcional)" : "Note (optional)") + '</label>' +
           '<input id="pp-ab-nota" type="text" autocomplete="off" maxlength="160" placeholder="' + (es ? "Ej. Transferencia Pichincha" : "e.g. Bank transfer") + '"></div>' +
@@ -939,8 +945,6 @@ function canonicalPaymentJSON(dato){
         x.disabled = bloqueado;
         x.setAttribute("aria-pressed", String(on));
         x.classList.toggle("pp-mp-on", on);
-        x.style.background = on ? "#19354B" : "#fff";
-        x.style.color = on ? "#fff" : "#19354B";
       });
       q("pp-ab-nota").readOnly = bloqueado;
     }
