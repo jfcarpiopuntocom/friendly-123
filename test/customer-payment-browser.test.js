@@ -78,6 +78,18 @@ for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]])for(const l
    assert.equal(await amount.inputValue(),'4.25');
    await amount.fill('5');
    assert.match(await summary.textContent(),lang==='es'?/supera lo seleccionado/:/exceeds the selection/);
+   await page.locator('#pp-ab-ok').click();
+   const excess=page.locator('#pp-ab-exceso-acciones button');
+   assert.match(await excess.last().textContent(),/0[.,]75/);
+   await first.click();
+   assert.equal(await excess.count(),0,'changing purchases invalidates the old split');
+   assert.equal(await page.locator('#pp-ab-msg').textContent(),'');
+   assert.equal(await amount.inputValue(),'5');
+   await first.click();
+   await page.locator('#pp-ab-ok').click();
+   await excess.first().click();
+   assert.equal(await amount.inputValue(),'4.25');
+   assert.equal(await excess.count(),0);
    await amount.fill('');
    await first.click();
    assert.equal(await amount.inputValue(),'13.75');

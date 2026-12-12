@@ -1,10 +1,10 @@
 {
-  "version": "v0.9.76",
+  "version": "v0.9.77",
   "fecha": "2026-12-12",
-  "changelog": "v0.9.76: mantiene visibles Efectivo, Transferencia y Tarjeta al cambiar el medio de pago de un abono.",
+  "changelog": "v0.9.77: actualiza las opciones de reparto al cambiar consumos y permite reintentar si falta el saldo.",
   "requerida": false,
-  "shell": "f123-shell-v976",
+  "shell": "f123-shell-v977",
   "apagar": [],
-  "releaseName": "v0.9.76",
-  "cacheGeneration": "golden514"
+  "releaseName": "v0.9.77",
+  "cacheGeneration": "golden515"
 }

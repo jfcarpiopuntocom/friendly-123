@@ -905,7 +905,7 @@ function canonicalPaymentJSON(dato){
     var es = global.OCI18n && String(global.OCI18n.locale()).startsWith('es');
     var tituloAbono = (es ? "Registrar abono" : "Record a payment") + (nombre ? " — " + esc(nombre) : "");
     var metodoPagoElegido = "efectivo";
-    var permitirExcesoSinAsignar = false;
+    var repartoConfirmado = null;
     var clienteTelefono = "";
     m.innerHTML =
       '<div class="pp-caja" role="dialog" aria-labelledby="pp-ab-titulo">' +
@@ -952,10 +952,15 @@ function canonicalPaymentJSON(dato){
     Array.prototype.forEach.call(m.querySelectorAll("#pp-ab-metodos button"), function (b) {
       b.addEventListener("click", function () { mostrarMedio(b.getAttribute("data-mp"), false); });
     });
+    function descartarReparto() {
+      var acciones = q("pp-ab-exceso-acciones");
+      if (!acciones || !acciones.firstChild) return;
+      acciones.style.display = "none";
+      acciones.textContent = "";
+      q("pp-ab-msg").textContent = "";
+    }
     q("pp-ab-monto").addEventListener("input", function (ev) {
-      permitirExcesoSinAsignar = false;
-      var exBox = q("pp-ab-exceso-acciones");
-      if (exBox) { exBox.style.display = "none"; exBox.textContent = ""; }
+      descartarReparto();
       montoEditadoPorOperador = ev.currentTarget.value !== "" || ev.currentTarget.validity.badInput;
       actualizarResumenAbono(centavosElegidos());
     });
@@ -1160,6 +1165,7 @@ function canonicalPaymentJSON(dato){
       }).join("");
       Array.prototype.forEach.call(box.querySelectorAll(".pp-chip"), function (b) {
         b.addEventListener("click", function () {
+          descartarReparto();
           var k = b.getAttribute("data-k"), i = elegidos.indexOf(k);
           if (i === -1) { elegidos.push(k); b.classList.add("pp-chip-on"); }
           else { elegidos.splice(i, 1); b.classList.remove("pp-chip-on"); }
@@ -1198,8 +1204,8 @@ function canonicalPaymentJSON(dato){
         return r.json();
       })
       .then(function (info) {
-        consumosCargados = info && info.consumosPendientes || [];
-        pintarConsumos(consumosCargados);
+        if (!info || info.error || (!info.saldoProvisional && !Number.isFinite(info.saldo)))
+          throw new Error("Balance unavailable");
         if (info && info.consumosEnRevision) {
           q("pp-ab-msg").style.color = "#B0183E";
           q("pp-ab-msg").textContent = es
@@ -1212,7 +1218,9 @@ function canonicalPaymentJSON(dato){
           q("pp-ab-ctx").textContent = "";
           return;
         }
-        var debe = info && info.saldo < 0 ? -info.saldo : 0;
+        consumosCargados = info.consumosPendientes || [];
+        pintarConsumos(consumosCargados);
+        var debe = info.saldo < 0 ? -info.saldo : 0;
         if (info && info.telefono) clienteTelefono = String(info.telefono);
         var estadoSeguro = Promise.resolve().then(function () {
           return global.AMG && global.AMG.PlanPagos && global.AMG.PlanPagos.estadoDelPlan
@@ -1330,7 +1338,9 @@ function canonicalPaymentJSON(dato){
       var partes = partesElegidas(monto);
       if (recuperacionOriginal && partes.length) { btn.disabled = false; return; }
       var asignadoCentavos = partes.reduce(function (s, p) { return s + Math.round(p.monto * 100); }, 0);
-      if (elegidos.length && asignadoCentavos !== centavos && !permitirExcesoSinAsignar) {
+      // Consent covers one amount and one ordered set of purchases.
+      var reparto = JSON.stringify([centavos, partes]);
+      if (elegidos.length && asignadoCentavos !== centavos && repartoConfirmado !== reparto) {
         btn.disabled = false;
         btn.textContent = textoBtnOriginal;
         msg.style.color = "#B0183E";
@@ -1347,9 +1357,9 @@ function canonicalPaymentJSON(dato){
           bAjustar.className = "pp-anular";
           bAjustar.textContent = es ? ("Ajustar abono a " + fmt(asignadoCentavos / 100)) : ("Adjust payment to " + fmt(asignadoCentavos / 100));
           bAjustar.addEventListener("click", function () {
+            if (!exBox.contains(bAjustar)) return;
+            descartarReparto();
             q("pp-ab-monto").value = (asignadoCentavos / 100).toFixed(2);
-            exBox.style.display = "none";
-            msg.textContent = "";
             actualizarResumenAbono(centavosElegidos());
           });
           var bDejar = document.createElement("button");
@@ -1359,10 +1369,11 @@ function canonicalPaymentJSON(dato){
             ? ("Aplicar " + fmt(asignadoCentavos / 100) + " y dejar " + fmt(sobraCents / 100) + " sin asignar")
             : ("Apply " + fmt(asignadoCentavos / 100) + " and leave " + fmt(sobraCents / 100) + " unassigned");
           bDejar.addEventListener("click", function () {
-            permitirExcesoSinAsignar = true;
-            exBox.style.display = "none";
-            msg.textContent = "";
-            q("pp-ab-ok").click();
+            if (!exBox.contains(bDejar)) return;
+            descartarReparto();
+            repartoConfirmado = reparto;
+            try { q("pp-ab-ok").click(); }
+            finally { repartoConfirmado = null; }
           });
           exBox.appendChild(bAjustar);
           exBox.appendChild(bDejar);
