@@ -116,9 +116,11 @@ function makeFixture(sw,version,generation){
  const manifest={shell,files:Object.fromEntries(Object.entries(files).map(([k,v])=>[k,'sha256-'+crypto.createHash('sha256').update(v).digest('hex')]))};
  return {sw,html,files,manifest,version:JSON.stringify({shell,version:'v0.9.'+version.slice(1),cacheGeneration:generation})};
 }
-const oldFixture=makeFixture(oldSource,'963','golden501'),newFixture=makeFixture(newSource,'974','golden512');
+const candidateVersion=JSON.parse(fs.readFileSync('docs/version.json','utf8'));
+const candidateShell=candidateVersion.shell.match(/^f123-shell-v(\d+)$/)[1];
+const oldFixture=makeFixture(oldSource,'963','golden501'),newFixture=makeFixture(newSource,candidateShell,candidateVersion.cacheGeneration);
 for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]]){
- test('P0 exact v963 to v974 '+name+' two tabs, sealed shell and durable data',{timeout:120000},async()=>{
+ test('P0 exact v963 to candidate '+candidateShell+' '+name+' two tabs, sealed shell and durable data',{timeout:120000},async()=>{
   let publish=false,enableNewWorker=false;
   const server=http.createServer((req,res)=>{
    const u=new URL(req.url,'http://localhost'),f=publish?newFixture:oldFixture;
@@ -155,14 +157,14 @@ for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]]){
    assert.equal(await page.locator('#version').textContent(),'963','exact old SW rejects newer network HTML');
    enableNewWorker=true;
    await page.goto(base+'reenganchar.html?retry=1',{waitUntil:'domcontentloaded'}).catch(e=>{if(!/interrupted|aborted/i.test(String(e.message)))throw e;});
-   await page.waitForFunction(()=>document.querySelector('#version')?.textContent==='974',{},{timeout:65000});
+   await page.waitForFunction(version=>document.querySelector('#version')?.textContent===version,candidateShell,{timeout:65000});
    const evidence=await page.evaluate(async()=>{
      const durable=await new Promise((resolve,reject)=>{const r=indexedDB.open('synthetic-notebook',1);r.onerror=()=>reject(r.error);r.onsuccess=()=>{const db=r.result,tx=db.transaction('data','readonly'),q=tx.objectStore('data').get('sentinel');q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error);tx.oncomplete=()=>db.close();};});
      return {owner:localStorage.getItem('f123_test_owner'),durable,keys:await caches.keys(),regs:(await navigator.serviceWorker.getRegistrations()).length};
    });
    assert.equal(evidence.owner,'preserved');assert.equal(evidence.durable,'durable');assert.equal(evidence.regs,1);
    assert.ok(evidence.keys.includes('f123-shell-v963-golden501'),'open peer retains old shell');
-   assert.ok(evidence.keys.includes('f123-shell-v974-golden512'));
+   assert.ok(evidence.keys.includes(candidateVersion.shell+'-'+candidateVersion.cacheGeneration));
    const asset=await peer.evaluate(()=>fetch('./app-inline-03.min.js').then(r=>r.text()));
    assert.equal(asset,'synthetic 963 ./app-inline-03.min.js','peer never mixes executable generations');
    await context.close();

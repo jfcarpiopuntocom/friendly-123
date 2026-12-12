@@ -3,7 +3,7 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {pathToFileURL}=require('node:url');
 const path=require('node:path');
-const {IDBFactory}=require('fake-indexeddb');
+const {IDBFactory,IDBObjectStore}=require('fake-indexeddb');
 const url=pathToFileURL(path.join(__dirname,'../src/pago-intento-idb.mjs')).href;
 const NS_A='a'.repeat(64),NS_B='b'.repeat(64);
 async function setup(indexedDB=new IDBFactory(),namespace=NS_A){
@@ -11,6 +11,34 @@ async function setup(indexedDB=new IDBFactory(),namespace=NS_A){
   return createPaymentIntentStore({indexedDB,namespace});
 }
 const info=(id,amount=5)=>({opId:'customer-payment:'+id,monto:amount,motivo:'Fixture'});
+test('aborting the credit write also rolls back the plan shadow',async()=>{
+ const s=await setup(),original=IDBObjectStore.prototype.add;
+ IDBObjectStore.prototype.add=function(row,...rest){const req=original.call(this,row,...rest);if(row.key?.endsWith(',"credit"]'))this.transaction.abort();return req;};
+ try {await assert.rejects(s.putIfAbsent({kind:'credit',clientId:'synthetic',value:{opId:'synthetic',monto:5,planAcordado:{numCuotas:2}}}));}
+ finally {IDBObjectStore.prototype.add=original;}
+ assert.equal(await s.get({kind:'credit',clientId:'synthetic'}),null);
+ assert.equal(await s.get({kind:'credit-plan',clientId:'synthetic'}),null);
+});
+test('credit plan shadow survives legacy retirement and blocks a new credit',async()=>{
+  const db=new IDBFactory(),a=await setup(db),b=await setup(db);
+  const pending={opId:'customer-credit:synthetic',monto:100,motivo:'Fixture',planAcordado:{numCuotas:4,frecuencia:'semanal',primerVencimiento:'2026-12-20',avisarDesdeDias:0}};
+  await a.putIfAbsent({kind:'credit',clientId:'synthetic',value:pending});
+  assert.deepEqual(await b.get({kind:'credit-plan',clientId:'synthetic'}),pending);
+  await b.removeIfOp({kind:'credit',clientId:'synthetic',expectedOpId:pending.opId});
+  assert.deepEqual(await a.get({kind:'credit-plan',clientId:'synthetic'}),pending);
+  await assert.rejects(a.putIfAbsent({kind:'credit',clientId:'synthetic',value:{opId:'new-credit',monto:1}}),/reconciliation/i);
+  assert.equal(await a.get({kind:'credit',clientId:'synthetic'}),null);
+  await a.removeIfOp({kind:'credit-plan',clientId:'synthetic',expectedOpId:pending.opId});
+  assert.equal((await b.putIfAbsent({kind:'credit',clientId:'synthetic',value:{opId:'new-credit',monto:1}})).created,true);
+});
+test('racing credits retain the same winner in credit and plan shadow',async()=>{
+ const db=new IDBFactory(),a=await setup(db),b=await setup(db);
+ const make=id=>({opId:'customer-credit:'+id,monto:10,planAcordado:{numCuotas:3}});
+ const results=await Promise.allSettled([a.putIfAbsent({kind:'credit',clientId:'synthetic',value:make('a')}),b.putIfAbsent({kind:'credit',clientId:'synthetic',value:make('b')})]);
+ assert.equal(results.filter(r=>r.status==='fulfilled').length,1);
+ assert.equal(results.filter(r=>r.status==='rejected').length,1);
+ assert.deepEqual(await a.get({kind:'credit',clientId:'synthetic'}),await a.get({kind:'credit-plan',clientId:'synthetic'}));
+});
 test('RED Belén: browser storage-full does not prevent IDB durable pending payment readback after reopen',async()=>{
   const indexedDB=new IDBFactory();
   const store=await setup(indexedDB);

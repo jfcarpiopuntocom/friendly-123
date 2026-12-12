@@ -189,6 +189,7 @@
       var p = _d(ultimo);
       return {
         creadoEn: fechaDe(ultimo),
+        inicioAbonos: Number(p.inicioAbonos) || fechaDe(ultimo),
         montoTotal: Number(p.montoTotal) || 0,
         numCuotas: Number(p.numCuotas) || 0,
         montoCuota: Number(p.montoCuota) || 0,
@@ -229,6 +230,38 @@
       motivo: String((datos && datos.motivo) || "").slice(0, 300),
       quien: quienSoy()
     };
+    var referencia = datos && datos.referenciaFiado;
+    if (referencia) payload.referenciaFiado = String(referencia);
+    function conflicto(mensaje) {
+      var error = new Error("plan-pagos: " + mensaje);
+      error.status = 409;
+      throw error;
+    }
+    var registrarOpciones = referencia ? {propagarConflicto:true, repetido:function (lista) {
+      // Validate in the same durable snapshot as the write, including retries.
+      var cargos = lista.filter(function (h) { return h.tipo === "cartera_cargo" && _d(h).opId === referencia; });
+      if (cargos.length !== 1) conflicto("cargo ausente o duplicado");
+      var cargo = _d(cargos[0]);
+      if (String(cargo.clienteId) !== payload.clienteId || Number(cargo.monto) !== payload.montoTotal ||
+          (cargo.motivo || "") !== payload.motivo || !fechaDe(cargos[0])) conflicto("cargo incompatible");
+      // Recovery may happen after the first payment. Keep creation order independent.
+      payload.inicioAbonos = fechaDe(cargos[0]);
+      var coincidentes = lista.filter(function (h) { return h.tipo === TIPO_CREADO && _d(h).referenciaFiado === referencia; });
+      if (coincidentes.length > 1) conflicto("referencia duplicada");
+      if (coincidentes.length) {
+        var original = _d(coincidentes[0]);
+        var campos = ["clienteId", "montoTotal", "numCuotas", "montoCuota", "primerVencimiento", "frecuencia", "diaAncla", "avisarDesdeDias", "motivo"];
+        if (campos.some(function(k) { return original[k] !== payload[k]; })) conflicto("referencia incompatible");
+        return coincidentes[0];
+      }
+      if (datos.soloSiSinPlan) {
+        var hs = lista.filter(function(h) { return String(_d(h).clienteId) === String(clienteId); });
+        var creados = hs.filter(function(h) { return h.tipo === TIPO_CREADO; }).sort(function(a,b) { return fechaDe(a)-fechaDe(b); });
+        var ultimo = creados[creados.length-1];
+        if (ultimo && !hs.some(function(h) { return h.tipo === TIPO_ANULADO && fechaDe(h) >= fechaDe(ultimo); })) conflicto("existe un plan previo; revisar");
+      }
+      return null;
+    }} : undefined;
 
     /* UN SOLO CAMINO DE ESCRITURA (fix 2026-08-13). Antes esto emitia
        ":completado" ANTES de registrar, y hechos.js lo persistia por su cuenta:
@@ -237,7 +270,8 @@
        ":registrado" a proposito: hechos.js solo persiste ":completado", asi que
        este aviso no puede volver a duplicar nada. */
     if (global.AMG && global.AMG.Hechos && global.AMG.Hechos.registrar) {
-      return global.AMG.Hechos.registrar(TIPO_CREADO, payload).then(function (r) {
+      return global.AMG.Hechos.registrar(TIPO_CREADO, payload, registrarOpciones).then(function (r) {
+        if (!r || !r.id) throw new Error("plan-pagos: no se pudo guardar el plan");
         var eb = bus();
         if (eb) eb.emit(TIPO_CREADO + ":registrado", { payload: payload });
         return r;
@@ -263,6 +297,7 @@
        este aviso no puede volver a duplicar nada. */
     if (global.AMG && global.AMG.Hechos && global.AMG.Hechos.registrar) {
       return global.AMG.Hechos.registrar(TIPO_ANULADO, payload).then(function (r) {
+        if (!r || !r.id) throw new Error("plan-pagos: no se pudo guardar la anulacion del plan");
         var eb = bus();
         if (eb) eb.emit(TIPO_ANULADO + ":registrado", { payload: payload });
         return r;
@@ -367,13 +402,13 @@
           ? Promise.resolve(cartera.movimientos.filter(function (m) {
               if (m.tipo !== "abono" || m.revertido === true) return false;
               if (Array.isArray(m.fechaRango)) {
-                if (m.fechaRango[0] < plan.creadoEn && m.fechaRango[1] >= plan.creadoEn) {
+                if (m.fechaRango[0] < plan.inicioAbonos && m.fechaRango[1] >= plan.inicioAbonos) {
                   fechaAmbigua = true;
                   return false;
                 }
-                return m.fechaRango[0] >= plan.creadoEn;
+                return m.fechaRango[0] >= plan.inicioAbonos;
               }
-              return Number(m.fecha) >= plan.creadoEn;
+              return Number(m.fecha) >= plan.inicioAbonos;
             }).reduce(function (a, m) { return a + Math.round(m.monto * 100); }, 0) / 100)
           : hechosDe(clienteId, contexto).then(function (hs) {
               // Without the canonical Cartera projection, reversals cannot be verified.
@@ -384,11 +419,11 @@
               return hs.filter(function (h) {
                 if (h.tipo !== "cartera_abono") return false;
                 var rg = rangoFechaDe(h);
-                if (rg[0] !== rg[1] && rg[0] < plan.creadoEn && rg[1] >= plan.creadoEn) {
+                if (rg[0] !== rg[1] && rg[0] < plan.inicioAbonos && rg[1] >= plan.inicioAbonos) {
                   fechaAmbigua = true;
                   return false;
                 }
-                return rg[0] >= plan.creadoEn;
+                return rg[0] >= plan.inicioAbonos;
               }).reduce(function (a, h) { return a + (Number(_d(h).monto) || 0); }, 0);
             });
         return lecturaAbonos.then(function (abonado) {

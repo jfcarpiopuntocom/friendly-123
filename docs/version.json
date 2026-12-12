@@ -1,10 +1,10 @@
 {
-  "version": "v0.9.74",
-  "fecha": "2026-12-10",
-  "changelog": "v0.9.74: recuperación de actualización verifica el controlador activo y conserva el shell previo si falla.",
+  "version": "v0.9.75",
+  "fecha": "2026-12-12",
+  "changelog": "v0.9.75: muestra el desglose exacto de cuotas, recupera planes con sus abonos y conserva el medio de pago y el saldo verificado del recibo.",
   "requerida": false,
-  "shell": "f123-shell-v974",
+  "shell": "f123-shell-v975",
   "apagar": [],
-  "releaseName": "v0.9.74",
-  "cacheGeneration": "golden512"
+  "releaseName": "v0.9.75",
+  "cacheGeneration": "golden513"
 }
