@@ -1615,10 +1615,33 @@ function statement(view) {
       ? rounded : null;
   }
 
+  // A reversal can sort before its payment. Reconcile both before printing.
+  const byId = new Map();
+  const reversed = new Set();
+  for (const movement of view.historial) {
+    if (!movement?.id || byId.has(movement.id)) return { status: 'pending' };
+    byId.set(movement.id, movement);
+  }
+  for (const reversal of view.historial) {
+    if (reversal.tipo !== 'reverso_abono') continue;
+    const payment = byId.get(reversal.abonoId);
+    const amount = cents(reversal.monto);
+    if (payment?.tipo !== 'abono' || payment.revertido !== true || reversed.has(payment.id) ||
+        !(amount > 0) || amount !== cents(payment.monto) ||
+        amount !== cents(payment.sinAsignar) || amount !== cents(reversal.sinAsignar))
+      return { status: 'pending' };
+    reversed.add(payment.id);
+  }
+
   const totals = { charges: 0, payments: 0, chargesOpen: 0, unapplied: 0 };
   const rows = [];
   for (const movement of view.historial) {
     const { id, tipo, fecha, motivo } = movement;
+    if (tipo === 'reverso_abono' || reversed.has(id)) {
+      rows.push({ id, tipo, fecha, motivo, original: cents(movement.monto), amount: 0, applied: 0, remainder: 0 });
+      continue;
+    }
+    if (movement.revertido) return { status: 'pending' };
     const charge = tipo === 'cargo';
     if (!charge && tipo !== 'abono') return { status: 'pending' };
     const amount = cents(movement.monto);
@@ -1649,11 +1672,13 @@ function renderStatement(view, { customer, locale = 'es-EC', currency = 'USD' } 
 
   const es = locale.startsWith('es');
   const t = es ? {
+    reversed: 'Abono revertido', reversal: 'Reverso de abono',
     title: 'Estado de cuenta', cut: 'Al corte de este dispositivo', due: 'Saldo por cobrar', credit: 'Crédito a favor',
     open: 'Consumos por aplicar', unapplied: 'Abonos sin asignar', date: 'Fecha',
     movement: 'Movimiento', amount: 'Importe vigente', applied: 'Aplicado',
     remainder: 'Sin aplicar', charge: 'Consumo', payment: 'Abono', empty: 'Sin movimientos',
   } : {
+    reversed: 'Reversed payment', reversal: 'Payment reversal',
     title: 'Account statement', cut: 'As of this device’s latest available records', due: 'Balance due', credit: 'Customer credit',
     open: 'Unpaid purchases', unapplied: 'Unallocated payments', date: 'Date',
     movement: 'Transaction', amount: 'Current amount', applied: 'Applied',
@@ -1670,7 +1695,9 @@ function renderStatement(view, { customer, locale = 'es-EC', currency = 'USD' } 
     '<div><dt>' + label + '</dt><dd>' + formatMoney(cents) + '</dd></div>').join('');
   const rows = model.rows.map(row => {
     const when = new Date(row.fecha);
-    const description = row.tipo === 'cargo' ? t.charge : t.payment;
+    const description = row.original
+      ? (row.tipo === 'abono' ? t.reversed : t.reversal) + ' (' + formatMoney(row.original) + ')'
+      : row.tipo === 'cargo' ? t.charge : t.payment;
     return '<tr><td>' + (row.fecha > 0 && Number.isFinite(when.getTime()) ? html(date.format(when)) : '—') +
       '</td><th scope="row">' + description + (row.motivo ? ' · ' + html(row.motivo) : '') +
       '</th><td>' + formatMoney(row.amount) + '</td><td>' + formatMoney(row.applied) +
