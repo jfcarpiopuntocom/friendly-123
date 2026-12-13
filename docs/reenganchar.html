@@ -59,7 +59,8 @@ a{display:inline-flex;align-items:center;justify-content:center;min-height:48px;
   }
   async function adopt(){
     status.textContent="1/3 Comprobando la versión publicada…";
-    const response=await deadline(fetch("./version.json?rescue="+Date.now(),{cache:"no-store"}),8000,"VERSION_TIMEOUT");
+    const vCtrl=typeof AbortController==="function"?new AbortController():null;
+    const response=await deadline(fetch("./version.json?rescue="+Date.now(),vCtrl?{cache:"no-store",signal:vCtrl.signal}:{cache:"no-store"}),8000,"VERSION_TIMEOUT").catch(function(err){try{vCtrl&&vCtrl.abort();}catch(_){}throw err;});
     if(!response||!response.ok)throw new Error("VERSION_UNAVAILABLE");
     const version=await deadline(response.json(),5000,"VERSION_JSON");
     if(!version||!/^f123-shell-v[0-9]+$/.test(version.shell)||!/^golden[0-9]+$/.test(version.cacheGeneration))throw new Error("VERSION_INVALID");

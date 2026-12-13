@@ -220,10 +220,12 @@
       var hash = await crypto.subtle.digest("SHA-256",bytes);
       var key = Array.from(new Uint8Array(hash)).map(function(b){return b.toString(16).padStart(2,"0");}).join("");
       // Keep cold boot responsive even when the policy asset is unreachable.
+      var rCtrl = typeof AbortController === "function" ? new AbortController() : null;
+      var rTimer;
       var res = await Promise.race([
-        fetch("./sync-rollout.json",{cache:"no-store",credentials:"same-origin"}),
-        new Promise(function(resolve){setTimeout(function(){resolve(null);},900);})
-      ]);
+        fetch("./sync-rollout.json", rCtrl ? {cache:"no-store",credentials:"same-origin",signal:rCtrl.signal} : {cache:"no-store",credentials:"same-origin"}),
+        new Promise(function(resolve){rTimer = setTimeout(function(){try{rCtrl && rCtrl.abort();}catch(_){}resolve(null);},900);})
+      ]).finally(function(){clearTimeout(rTimer);});
       if (!res || !res.ok) return off;
       var cfg = await res.json();
       if (!cfg || cfg.schema !== 1 || !["owner-canary","consenting-client","all"].includes(cfg.stage)) return off;

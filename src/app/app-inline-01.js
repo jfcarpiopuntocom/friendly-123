@@ -1,5 +1,25 @@
 
 const API = "/api";
+// Zero-PII diagnostic ring buffer + global error boundary + persistent storage request.
+(function initF123Diag() {
+  if (typeof window === "undefined" || window.F123Diag) return;
+  const MAX = 150, buf = [];
+  function log(subsystem, code, err) {
+    try {
+      const msg = err && typeof err === "object" ? String(err.message || err.name || "") : String(err || "");
+      buf.push({ ts: new Date().toISOString(), subsystem: String(subsystem || "app").slice(0, 40), code: String(code || "ERR").slice(0, 60), msg: msg.slice(0, 180) });
+      if (buf.length > MAX) buf.splice(0, buf.length - MAX);
+    } catch (_) {}
+  }
+  window.F123Diag = Object.freeze({ log, dump: () => buf.slice(), clear: () => { buf.length = 0; } });
+  window.addEventListener("error", (ev) => { log("window", "UNCAUGHT_ERROR", ev && (ev.error || ev.message)); });
+  window.addEventListener("unhandledrejection", (ev) => { log("promise", "UNHANDLED_REJECTION", ev && ev.reason); });
+  try {
+    if (navigator.storage && typeof navigator.storage.persist === "function") {
+      navigator.storage.persisted().then((ok) => { if (!ok) return navigator.storage.persist(); }).catch(() => {});
+    }
+  } catch (_) {}
+})();
 // Belén, 2026-10-14: the wheel scrolls the form; it must not edit a price.
 // Blur only the focused price field, preserving native page/modal scrolling.
 document.addEventListener('wheel',function(e){
@@ -137,18 +157,19 @@ function pintarCarrito() {
   if (!panel || !lista || !subtotalEl) return;
   if (!_carritoVenta.length) { panel.style.display = "none"; return; }
   panel.style.display = "block";
-  let subtotal = 0;
+  let subtotalCents = 0;
   lista.innerHTML = _carritoVenta.map(l => {
-    subtotal += l.precio * l.cantidad;
+    const lineCents = Math.round(Number(l.precio) * 100) * Number(l.cantidad);
+    subtotalCents += lineCents;
     return `<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--linea,#D7E0E8);">
       <span style="flex:1;font-size:14px;color:#0F1923;">${escHtml(l.nombre)}</span>
       <button data-carrito-menos="${l.productoId}" style="width:28px;height:28px;border-radius:6px;border:2px solid var(--azul-medio,#2c4a68);background:transparent;color:var(--azul-medio,#2c4a68) !important;-webkit-text-fill-color:var(--azul-medio,#2c4a68) !important;cursor:pointer;font-weight:700;">−</button>
       <span style="min-width:20px;text-align:center;font-weight:700;">${l.cantidad}</span>
       <button data-carrito-mas="${l.productoId}" ${l.cantidad >= l.stockDisponible ? "disabled" : ""} style="width:28px;height:28px;border-radius:6px;border:2px solid var(--azul-medio,#2c4a68);background:transparent;color:var(--azul-medio,#2c4a68) !important;-webkit-text-fill-color:var(--azul-medio,#2c4a68) !important;cursor:pointer;font-weight:700;">+</button>
-      <span style="min-width:70px;text-align:right;font-weight:700;">${fmtMoney(l.precio * l.cantidad)}</span>
+      <span style="min-width:70px;text-align:right;font-weight:700;">${fmtMoney(lineCents / 100)}</span>
     </div>`;
   }).join("");
-  subtotalEl.textContent = fmtMoney(subtotal);
+  subtotalEl.textContent = fmtMoney(subtotalCents / 100);
 }
 
 document.getElementById("listaCarrito") && document.getElementById("listaCarrito").addEventListener("click", (e) => {
@@ -991,7 +1012,11 @@ if (elVentasSold) elVentasSold.addEventListener("toggle", function(){ if (this.o
 
   imprimirBtn.addEventListener("click", () => {
     const w = window.open("", "_blank", "width=640,height=800");
-    if (!w) return;
+    if (!w) {
+      if (window.ocAlert) window.ocAlert(t("common.allowPopup") || "Allow pop-ups to print this list.");
+      return;
+    }
+    w.opener = null;
     const filasHtml = _filas.map((f) => {
       const cli = _cliPorNombre[f.nombre];
       const fecha = f.ultima ? new Date(f.ultima).toLocaleDateString() : "—";
@@ -8844,7 +8869,7 @@ async function enviarResumenWhatsApp(){
   }
   if (criticos.length){ L.push("Critical stock:"); criticos.forEach(c => L.push("• " + c)); }
   else L.push("No critical stock. Everything is fine.");
-  window.open("https://wa.me/?text=" + encodeURIComponent(L.join("\n")), "_blank");
+  window.open("https://wa.me/?text=" + encodeURIComponent(L.join("\n")), "_blank", "noopener,noreferrer");
 }
 
 // Mejora #5 (JFC 2026-07-16): resumen SEMANAL por WhatsApp, ofrecido solo (no
@@ -8873,7 +8898,7 @@ async function enviarResumenSemanalWhatsApp(){
   const numPropio = (window.OCSecure && window.OCSecure.leerWhatsapp && String(window.OCSecure.leerWhatsapp() || "").replace(/\D/g, "")) || "";
   // Guard: sin numero registrado, wa.me abre picker de contactos — el resumen
   // podria acabar en el chat equivocado. Mejor avisar y abrir picker consciente.
-  window.open("https://wa.me/" + (numPropio || "") + "?text=" + encodeURIComponent(numPropio ? mensaje : mensaje + "\n\n(" + t("weekly.noWhatsappHint") + ")"), "_blank");
+  window.open("https://wa.me/" + (numPropio || "") + "?text=" + encodeURIComponent(numPropio ? mensaje : mensaje + "\n\n(" + t("weekly.noWhatsappHint") + ")"), "_blank", "noopener,noreferrer");
 }
 
 function ofrecerResumenSemanalSiToca(){
