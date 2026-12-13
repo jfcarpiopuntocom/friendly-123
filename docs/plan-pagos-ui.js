@@ -71,7 +71,7 @@
       "font-size:14px;font-weight:700;text-transform:none;letter-spacing:normal;cursor:pointer;box-shadow:none;transition:none !important;" +
       "color:#19354B !important;-webkit-text-fill-color:currentColor !important;background:#fff !important;}" +
     "#pp-ab-metodos .pp-mp-chip[aria-pressed=true]{color:#fff !important;background:#19354B !important;}" +
-    "#pp-ab-metodos .pp-mp-chip:disabled{opacity:1;cursor:default;}" +
+    "#pp-ab-metodos .pp-mp-chip:disabled{border-style:dashed;opacity:.82;cursor:not-allowed;}" +
     "#pp-resumen{white-space:pre-line;font-variant-numeric:tabular-nums;}" +
     "@media(max-width:480px){.pp-modal{padding:10px;}.pp-modal .pp-caja{padding:16px;}.pp-modal .pp-fg{margin-bottom:10px;}}" +
     ".pp-caja{background:#FFFFFF;border-radius:16px;padding:24px 20px;max-width:440px;width:100%;margin:auto;}" +
@@ -271,7 +271,7 @@
         '<label class="pp-check"><input type="checkbox" id="pp-conplan"> ' + (es ? "Acordar un plan de pagos" : "Set up a payment plan") + '</label>' +
         '<div id="pp-campos" style="display:none;margin-top:12px;">' +
           '<div class="pp-fg"><label for="pp-cuotas">' + (es ? "Número de cuotas" : "Number of payments") + '</label>' +
-            '<input id="pp-cuotas" type="number" inputmode="numeric" min="1" step="1" value="3"></div>' +
+            '<input id="pp-cuotas" type="number" inputmode="numeric" min="1" max="120" step="1" value="3"></div>' +
           '<div class="pp-fg"><label for="pp-frec">' + (es ? "Frecuencia" : "How often") + '</label>' +
             '<select id="pp-frec"><option value="mensual">' + (es ? "Mensual" : "Monthly") + '</option>' +
             '<option value="quincenal">' + (es ? "Quincenal" : "Every two weeks") + '</option>' +
@@ -289,6 +289,8 @@
     document.body.appendChild(m);
 
     var $ = function (id) { return m.querySelector("#" + id); };
+    var hoy = new Date();
+    $("pp-desde").value = new Date(hoy.getTime() - hoy.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
     // Capture the session and durable generation before enabling a credit.
     var enCurso = false, apertura, aperturaError, recuperacionPlan;
     var claveFiar = {clientId: String(clienteId), kind: "credit", includePlan:true};
@@ -335,10 +337,9 @@
       $("pp-ok").disabled = false;
     }).catch(function (e) {
       aperturaError = e;
+      try { console.error("[modalFiar:open]", e); } catch (_) {}
       $("pp-msg").textContent = es ? "No se puede guardar el fiado. Cierra y vuelve a abrir; no borres datos." : "Credit cannot be saved. Close and reopen; do not clear data.";
     });
-    var hoy = new Date();
-    $("pp-desde").value = new Date(hoy.getTime() - hoy.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 
     function cerrar() { if (enCurso) return; try { m.remove(); } catch (_) {} document.removeEventListener("keydown", onKey, true); }
     function onKey(ev) {
@@ -421,9 +422,13 @@
           enCurso = false; cerrar();
           if (global.pintarSaldoCartera) global.pintarSaldoCartera(clienteId);
           refrescarHoy();
-        }).catch(function () {
+        }).catch(function (err) {
           enCurso = false; btn.disabled = false;
-          msg.textContent = es ? "No se pudo recuperar el plan. Revisa si ya existe un plan para este cliente antes de reintentar." : "Could not restore the plan. Check for an existing plan before retrying.";
+          try { console.error("[modalFiar:recuperarPlan]", err); } catch (_) {}
+          msg.style.color = "#B0183E";
+          msg.textContent = (err && err.status === 409)
+            ? (es ? "Ya existe un plan activo distinto para este cliente. Revisa el historial antes de reintentar." : "A different active plan already exists for this customer. Review history before retrying.")
+            : (es ? "No se pudo recuperar el plan. Revisa si ya existe un plan para este cliente antes de reintentar." : "Could not restore the plan. Check for an existing plan before retrying.");
         });
         return;
       }
@@ -453,6 +458,7 @@
         var gracia = Number($("pp-gracia").value), fechaElegida = $("pp-desde").value;
         var acuerdoPrevio = apertura && apertura.value && apertura.value.planAcordado;
         if ((!Number.isSafeInteger(gracia) || gracia < 0) && (!acuerdoPrevio || gracia !== acuerdoPrevio.avisarDesdeDias)) {
+          msg.style.color = "#B0183E";
           msg.textContent = es ? "Ingresa días completos, desde cero." : "Enter zero or more whole days.";
           $("pp-gracia").focus();
           return;
@@ -556,9 +562,11 @@
         msg.style.color = "#B0183E";
         if (cargoConfirmado) {
           btn.disabled = true;
-          msg.textContent = es
-            ? "Fiado confirmado. Revisa el historial y el plan antes de registrar otro. No lo dupliques."
-            : "Credit confirmed. Review history and the plan before recording another. Do not duplicate it.";
+          msg.textContent = planDatos
+            ? (es ? "Fiado confirmado. El acuerdo quedó respaldado; cierra y vuelve a abrir Anotar fiado para recuperar el plan sin duplicar la deuda."
+                  : "Credit confirmed. The plan was backed up; close and reopen Record debt to restore the plan without duplicating the charge.")
+            : (es ? "Fiado confirmado. Revisa el historial y el plan antes de registrar otro. No lo dupliques."
+                  : "Credit confirmed. Review history and the plan before recording another. Do not duplicate it.");
         } else {
           btn.disabled = !enviado;
           btn.textContent = es ? "Reintentar" : "Try again";
@@ -910,14 +918,14 @@ function canonicalPaymentJSON(dato){
     m.innerHTML =
       '<div class="pp-caja" role="dialog" aria-labelledby="pp-ab-titulo">' +
         '<h3 id="pp-ab-titulo">' + tituloAbono + '</h3>' +
-        '<p class="pp-resumen" id="pp-ab-ctx">' + (es ? "Cargando..." : "Loading...") + '</p>' +
+        '<div class="pp-resumen" id="pp-ab-ctx" role="status" aria-live="polite">' + (es ? "Cargando..." : "Loading...") + '</div>' +
         '<div id="pp-ab-atajos"></div>' +
         '<div class="pp-fg"><label for="pp-ab-monto">' + (es ? "Monto del abono" : "Payment amount") + '</label>' +
           '<input id="pp-ab-monto" type="number" inputmode="decimal" min="0.01" step="any">' +
           '<p id="pp-ab-partial-hint" role="status" style="font-size:13px;margin:6px 0 0;">' + (es ? "Puedes abonar una parte, por ejemplo $10 de $35." : "You can pay part of the amount owed, e.g. $10 of $35.") + '</p>' +
           '<button type="button" id="pp-ab-change" class="pp-anular" style="display:none;">' + (es ? "Cambiar monto antes de cobrar" : "Change amount before payment") + '</button></div>' +
-        '<div class="pp-fg" id="pp-ab-metodo-wrap"><label>' + (es ? "Medio de pago" : "Payment method") + '</label>' +
-          '<div id="pp-ab-metodos">' +
+        '<div class="pp-fg" id="pp-ab-metodo-wrap"><label id="pp-ab-metodo-lbl">' + (es ? "Medio de pago" : "Payment method") + '</label>' +
+          '<div id="pp-ab-metodos" role="group" aria-labelledby="pp-ab-metodo-lbl">' +
             '<button type="button" class="pp-mp-chip pp-mp-on" data-mp="efectivo">' + (es ? "Efectivo" : "Cash") + '</button>' +
             '<button type="button" class="pp-mp-chip" data-mp="transferencia">' + (es ? "Transferencia" : "Transfer") + '</button>' +
             '<button type="button" class="pp-mp-chip" data-mp="tarjeta">' + (es ? "Tarjeta" : "Card") + '</button>' +
@@ -939,9 +947,9 @@ function canonicalPaymentJSON(dato){
     q("pp-ab-partial-hint").textContent = sugerenciaAbono;
     var montoEditadoPorOperador = false;
     function mostrarMedio(medio, bloqueado) {
-      metodoPagoElegido = medio;
+      metodoPagoElegido = medio || "efectivo";
       Array.prototype.forEach.call(m.querySelectorAll("#pp-ab-metodos button"), function (x) {
-        var on = x.getAttribute("data-mp") === medio;
+        var on = x.getAttribute("data-mp") === metodoPagoElegido;
         x.disabled = bloqueado;
         x.setAttribute("aria-pressed", String(on));
         x.classList.toggle("pp-mp-on", on);
@@ -950,14 +958,15 @@ function canonicalPaymentJSON(dato){
     }
     mostrarMedio(metodoPagoElegido, false);
     Array.prototype.forEach.call(m.querySelectorAll("#pp-ab-metodos button"), function (b) {
-      b.addEventListener("click", function () { mostrarMedio(b.getAttribute("data-mp"), false); });
+      b.addEventListener("click", function () { if (b.disabled) return; mostrarMedio(b.getAttribute("data-mp"), false); });
     });
     function descartarReparto() {
       var acciones = q("pp-ab-exceso-acciones");
       if (!acciones || !acciones.firstChild) return;
       acciones.style.display = "none";
       acciones.textContent = "";
-      q("pp-ab-msg").textContent = "";
+      var msgEl = q("pp-ab-msg");
+      if (msgEl && msgEl.dataset.exceso === "1") { msgEl.textContent = ""; delete msgEl.dataset.exceso; }
     }
     q("pp-ab-monto").addEventListener("input", function (ev) {
       descartarReparto();
@@ -1048,7 +1057,8 @@ function canonicalPaymentJSON(dato){
       q("pp-ab-ok").disabled = true;
       return false;
     });
-    function cerrar() { try { m.remove(); } catch (_) {} document.removeEventListener("keydown", onKey, true); }
+    var enCursoAbono = false;
+    function cerrar() { if (enCursoAbono) return; try { m.remove(); } catch (_) {} document.removeEventListener("keydown", onKey, true); }
     function onKey(ev) { if (ev.key === "Escape" || ev.key === "Esc") { ev.stopPropagation(); cerrar(); } }
     document.addEventListener("keydown", onKey, true);
     m.addEventListener("click", function (ev) { if (ev.target === m) cerrar(); });
@@ -1181,7 +1191,7 @@ function canonicalPaymentJSON(dato){
       var porClave = typeof pendientePorClave !== "undefined" ? pendientePorClave : null;
       if (!porClave) {
         porClave = new Map();
-        var nodos = q("pp-ab-consumos").querySelectorAll(".pp-consumo");
+        var nodos = q("pp-ab-consumos").querySelectorAll(".pp-chip");
         for (var j = 0; j < nodos.length; j++) {
           var nk = nodos[j].getAttribute("data-k");
           if (nk) porClave.set(nk, Math.round(Number(nodos[j].getAttribute("data-p")) * 100) || 0);
@@ -1198,9 +1208,12 @@ function canonicalPaymentJSON(dato){
 
     /* Contexto ANTES de escribir el monto: cuanto debe y, si hay plan, cuanto
        falta para ponerse al dia. Sugerir ese numero ahorra la cuenta mental. */
-    fetch(API + "/clientes/" + clienteId + "/cartera")
+    function cargarContextoCartera() {
+      q("pp-ab-ctx").textContent = es ? "Cargando..." : "Loading...";
+      q("pp-ab-atajos").textContent = "";
+      return fetch(API + "/clientes/" + clienteId + "/cartera", { cache: "no-store" })
       .then(function (r) {
-        if (!r.ok) throw new Error("Balance unavailable");
+        if (!r.ok) throw new Error("Balance unavailable (" + r.status + ")");
         return r.json();
       })
       .then(function (info) {
@@ -1265,17 +1278,21 @@ function canonicalPaymentJSON(dato){
             q("pp-ab-atajos").appendChild(boton);
           });
         });
-      }).catch(function () {
+      }).catch(function (err) {
+        try { console.warn("[modalAbonar:cartera]", err); } catch (_) {}
         var ctxBox = q("pp-ab-ctx");
+        if (!ctxBox) return;
         ctxBox.textContent = (es ? "No se pudo leer el saldo. " : "Could not load balance. ");
         var rBtn = document.createElement("button");
         rBtn.type = "button";
         rBtn.className = "pp-anular";
         rBtn.style.marginTop = "6px";
         rBtn.textContent = es ? "Reintentar lectura" : "Retry read";
-        rBtn.addEventListener("click", function () { cerrar(); modalAbonar(clienteId, nombre); });
+        rBtn.addEventListener("click", function () { cargarContextoCartera(); });
         ctxBox.appendChild(rBtn);
       });
+    }
+    cargarContextoCartera();
 
     q("pp-ab-ok").addEventListener("click", function (ev) {
       var btn = ev.currentTarget;
@@ -1316,6 +1333,7 @@ function canonicalPaymentJSON(dato){
             saldoRest = Math.max(0, -info.saldo);
         } catch (_) { /* Show the confirmed amount alone when balance is unavailable. */ }
         finally { clearTimeout(timeout); }
+        enCursoAbono = false;
         cerrar();
         try { _pagoMismaSesion(ctx); } catch (_) { return; }
         mostrarReciboAbono({ monto: monto, saldoRestante: saldoRest, telefono: clienteTelefono, nombre: nombre });
@@ -1323,20 +1341,27 @@ function canonicalPaymentJSON(dato){
         refrescarHoy();
       }
       if (pendienteAsignacion) {
+        enCursoAbono = true;
         reanudarAsignacion(clienteId, pendienteAsignacion, observacionAsignacion).then(finalizar).catch(function (e) {
           if (e && e.codigo === "F123_REFERENCIA_PAGO_NO_GUARDADA") bloqueoAlmacenamiento = true;
           errorAsignacion(e);
-        }).finally(function () { btn.disabled = bloqueoAlmacenamiento; });
+        }).finally(function () {
+          enCursoAbono = false;
+          btn.disabled = bloqueoAlmacenamiento;
+          btn.textContent = bloqueoAlmacenamiento
+            ? (es ? "Bloqueado (revisar espacio)" : "Blocked (check storage)")
+            : (es ? "Reanudar operación" : "Resume operation");
+        });
         return;
       }
       var centavos = Math.round(monto * 100);
       if (!Number.isSafeInteger(centavos) || centavos <= 0 || Math.abs(centavos / 100 - monto) > 0.000001) {
-        btn.disabled = false; msg.style.color = "#B0183E";
+        btn.disabled = false; btn.textContent = textoBtnOriginal; msg.style.color = "#B0183E";
         msg.textContent = es ? "Escribe un abono válido, con máximo dos decimales." : "Enter a valid payment amount, with at most two decimals.";
         return;
       }
       var partes = partesElegidas(monto);
-      if (recuperacionOriginal && partes.length) { btn.disabled = false; return; }
+      if (recuperacionOriginal && partes.length) { btn.disabled = false; btn.textContent = textoBtnOriginal; return; }
       var asignadoCentavos = partes.reduce(function (s, p) { return s + Math.round(p.monto * 100); }, 0);
       // Consent covers one amount and one ordered set of purchases.
       var reparto = JSON.stringify([centavos, partes]);
@@ -1344,30 +1369,38 @@ function canonicalPaymentJSON(dato){
         btn.disabled = false;
         btn.textContent = textoBtnOriginal;
         msg.style.color = "#B0183E";
+        msg.dataset.exceso = "1";
         var sobraCents = centavos - asignadoCentavos;
         msg.textContent = es
           ? "El abono supera los consumos elegidos (" + fmt(asignadoCentavos / 100) + "). Elige qué hacer:"
           : "Payment exceeds selected purchases (" + fmt(asignadoCentavos / 100) + "). Choose how to proceed:";
         var exBox = q("pp-ab-exceso-acciones");
-        if (exBox && sobraCents > 0 && asignadoCentavos > 0) {
+        if (exBox && sobraCents > 0) {
           exBox.textContent = "";
           exBox.style.display = "flex";
-          var bAjustar = document.createElement("button");
-          bAjustar.type = "button";
-          bAjustar.className = "pp-anular";
-          bAjustar.textContent = es ? ("Ajustar abono a " + fmt(asignadoCentavos / 100)) : ("Adjust payment to " + fmt(asignadoCentavos / 100));
-          bAjustar.addEventListener("click", function () {
-            if (!exBox.contains(bAjustar)) return;
-            descartarReparto();
-            q("pp-ab-monto").value = (asignadoCentavos / 100).toFixed(2);
-            actualizarResumenAbono(centavosElegidos());
-          });
+          if (asignadoCentavos > 0) {
+            var bAjustar = document.createElement("button");
+            bAjustar.type = "button";
+            bAjustar.className = "pp-anular";
+            bAjustar.textContent = es ? ("Ajustar abono a " + fmt(asignadoCentavos / 100)) : ("Adjust payment to " + fmt(asignadoCentavos / 100));
+            bAjustar.addEventListener("click", function () {
+              if (!exBox.contains(bAjustar)) return;
+              descartarReparto();
+              q("pp-ab-monto").value = (asignadoCentavos / 100).toFixed(2);
+              montoEditadoPorOperador = true;
+              actualizarResumenAbono(centavosElegidos());
+              q("pp-ab-ok").focus();
+            });
+            exBox.appendChild(bAjustar);
+          }
           var bDejar = document.createElement("button");
           bDejar.type = "button";
           bDejar.className = "pp-anular";
-          bDejar.textContent = es
-            ? ("Aplicar " + fmt(asignadoCentavos / 100) + " y dejar " + fmt(sobraCents / 100) + " sin asignar")
-            : ("Apply " + fmt(asignadoCentavos / 100) + " and leave " + fmt(sobraCents / 100) + " unassigned");
+          bDejar.textContent = asignadoCentavos > 0
+            ? (es ? ("Aplicar " + fmt(asignadoCentavos / 100) + " y dejar " + fmt(sobraCents / 100) + " sin asignar")
+                  : ("Apply " + fmt(asignadoCentavos / 100) + " and leave " + fmt(sobraCents / 100) + " unassigned"))
+            : (es ? ("Dejar " + fmt(sobraCents / 100) + " sin asignar")
+                  : ("Leave " + fmt(sobraCents / 100) + " unassigned"));
           bDejar.addEventListener("click", function () {
             if (!exBox.contains(bDejar)) return;
             descartarReparto();
@@ -1375,7 +1408,6 @@ function canonicalPaymentJSON(dato){
             try { q("pp-ab-ok").click(); }
             finally { repartoConfirmado = null; }
           });
-          exBox.appendChild(bAjustar);
           exBox.appendChild(bDejar);
         }
         return;
@@ -1383,10 +1415,11 @@ function canonicalPaymentJSON(dato){
       // A pending payment reference cannot be changed by editing the amount.
       // Validate before persisting an allocation against its immutable opId.
       if (anterior && Math.round(Number(anterior.monto) * 100) !== centavos) {
-        btn.disabled = false; msg.style.color = "#B0183E";
+        btn.disabled = false; btn.textContent = textoBtnOriginal; msg.style.color = "#B0183E";
         msg.textContent = es ? "Hay un abono anterior por confirmar. Usa su importe original antes de registrar otro." : "An earlier payment needs confirmation. Use its original amount before recording another.";
         return;
       }
+      enCursoAbono = true;
       var notaUsuario = (q("pp-ab-nota") && q("pp-ab-nota").value || "").trim();
       mostrarMedio(metodoPagoElegido, true);
       var motivo = anterior ? anterior.motivo : (notaUsuario || "Abono");
@@ -1424,7 +1457,12 @@ function canonicalPaymentJSON(dato){
           msg.style.color = "#B0183E";
           msg.textContent = (e && e.message) || (es ? "No se pudo confirmar el abono." : "Could not confirm the payment.");
         }
-      }).finally(function () { btn.disabled = bloqueoAlmacenamiento; if (!pendienteAsignacion && !bloqueoAlmacenamiento) btn.textContent = textoBtnOriginal; });
+      }).finally(function () {
+        enCursoAbono = false;
+        btn.disabled = bloqueoAlmacenamiento;
+        if (bloqueoAlmacenamiento) btn.textContent = es ? "Bloqueado (revisar espacio)" : "Blocked (check storage)";
+        else if (!pendienteAsignacion) btn.textContent = textoBtnOriginal;
+      });
     });
 
     q("pp-ab-monto").focus();
@@ -1451,7 +1489,8 @@ function canonicalPaymentJSON(dato){
         '<p class="pp-msg" id="pp-an-msg"></p>' +
       '</div>';
     document.body.appendChild(m);
-    function cerrar() { try { m.remove(); } catch (_) {} document.removeEventListener("keydown", onKey, true); }
+    var enCursoAbono = false;
+    function cerrar() { if (enCursoAbono) return; try { m.remove(); } catch (_) {} document.removeEventListener("keydown", onKey, true); }
     function onKey(ev) { if (ev.key === "Escape" || ev.key === "Esc") { ev.stopPropagation(); cerrar(); } }
     document.addEventListener("keydown", onKey, true);
     m.addEventListener("click", function (ev) { if (ev.target === m) cerrar(); });
