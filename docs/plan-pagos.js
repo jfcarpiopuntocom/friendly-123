@@ -212,6 +212,7 @@
     var n = Math.floor(Number(datos && datos.numCuotas));
     if (!(total > 0)) return Promise.reject(new Error("plan-pagos: el monto total debe ser mayor a cero"));
     if (!(n > 0)) return Promise.reject(new Error("plan-pagos: debe haber al menos una cuota"));
+    if (n > 120 && !(datos && datos.referenciaFiado)) return Promise.reject(new Error("plan-pagos: maximo 120 cuotas"));
     var frecuencia = (datos && datos.frecuencia) || "mensual";
     if (!FRECUENCIAS[frecuencia]) return Promise.reject(new Error("plan-pagos: frecuencia no valida"));
 
@@ -242,7 +243,7 @@
       var cargos = lista.filter(function (h) { return h.tipo === "cartera_cargo" && _d(h).opId === referencia; });
       if (cargos.length !== 1) conflicto("cargo ausente o duplicado");
       var cargo = _d(cargos[0]);
-      if (String(cargo.clienteId) !== payload.clienteId || Number(cargo.monto) !== payload.montoTotal ||
+      if (String(cargo.clienteId) !== payload.clienteId || Math.round(Number(cargo.monto) * 100) !== Math.round(payload.montoTotal * 100) ||
           (cargo.motivo || "") !== payload.motivo || !fechaDe(cargos[0])) conflicto("cargo incompatible");
       // Recovery may happen after the first payment. Keep creation order independent.
       payload.inicioAbonos = fechaDe(cargos[0]);
@@ -424,7 +425,7 @@
                   return false;
                 }
                 return rg[0] >= plan.inicioAbonos;
-              }).reduce(function (a, h) { return a + (Number(_d(h).monto) || 0); }, 0);
+              }).reduce(function (a, h) { return a + Math.round((Number(_d(h).monto) || 0) * 100); }, 0) / 100;
             });
         return lecturaAbonos.then(function (abonado) {
         if (fechaAmbigua || reversoSinCartera) {
@@ -461,7 +462,11 @@
         if (diferencia >= 0) {
           estado = diferencia > 0 ? "adelantado" : "al_dia";
         } else if (plan.avisarDesdeDias > 0) {
-          var venc = sumarPeriodos(plan.primerVencimiento, plan.frecuencia, Math.max(0, vencidas - 1), plan.diaAncla);
+          var primeraImpaga = Math.max(0, vencidas - 1);
+          for (var j = 1; j <= vencidas; j++) {
+            if (programado(j) > abonado + 1e-6) { primeraImpaga = j - 1; break; }
+          }
+          var venc = sumarPeriodos(plan.primerVencimiento, plan.frecuencia, primeraImpaga, plan.diaAncla);
           var diasCorridos = Math.floor((hoy - venc) / 86400000);
           estado = diasCorridos >= plan.avisarDesdeDias ? "atrasado" : "al_dia";
         } else {

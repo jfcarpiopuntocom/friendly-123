@@ -1603,10 +1603,11 @@ const consultarEstadoCuentaFiado = (() => {
 
 // Read-only projection from the existing role-filtered Cartera response.
 function statement(view) {
-  if (view.puedeExportar !== true) return { status: 'restricted' };
-  if (view.historialEnConflicto || view.consumosEnRevision) return { status: 'ownership-conflict' };
+  if (view.puedeExportar !== true) return { status: 'restricted', reasonCode: 'F123_STMT_RESTRICTED' };
+  if (view.historialEnConflicto || view.consumosEnRevision) return { status: 'ownership-conflict', reasonCode: 'F123_STMT_OWNERSHIP_CONFLICT' };
   if (view.saldoProvisional || view.conflictosAplicacion ||
-      view.integridad?.ok !== true || !Array.isArray(view.historial)) return { status: 'pending' };
+      view.integridad?.ok !== true || !Array.isArray(view.historial))
+    return { status: 'pending', reasonCode: view.saldoProvisional ? 'F123_STMT_PROVISIONAL' : view.conflictosAplicacion ? 'F123_STMT_ALLOC_CONFLICT' : 'F123_STMT_INTEGRITY_PENDING' };
 
   function cents(value) {
     if (!Number.isFinite(value)) return null;
@@ -1619,7 +1620,7 @@ function statement(view) {
   const byId = new Map();
   const reversed = new Set();
   for (const movement of view.historial) {
-    if (!movement?.id || byId.has(movement.id)) return { status: 'pending' };
+    if (!movement?.id || byId.has(movement.id)) return { status: 'pending', reasonCode: 'F123_STMT_DUPLICATE_ID' };
     byId.set(movement.id, movement);
   }
   for (const reversal of view.historial) {
@@ -1629,7 +1630,7 @@ function statement(view) {
     if (payment?.tipo !== 'abono' || payment.revertido !== true || reversed.has(payment.id) ||
         !(amount > 0) || amount !== cents(payment.monto) ||
         amount !== cents(payment.sinAsignar) || amount !== cents(reversal.sinAsignar))
-      return { status: 'pending' };
+      return { status: 'pending', reasonCode: 'F123_STMT_REVERSAL_MISMATCH' };
     reversed.add(payment.id);
   }
 
@@ -1641,13 +1642,13 @@ function statement(view) {
       rows.push({ id, tipo, fecha, motivo, original: cents(movement.monto), amount: 0, applied: 0, remainder: 0 });
       continue;
     }
-    if (movement.revertido) return { status: 'pending' };
+    if (movement.revertido) return { status: 'pending', reasonCode: 'F123_STMT_ORPHAN_REVERSED' };
     const charge = tipo === 'cargo';
-    if (!charge && tipo !== 'abono') return { status: 'pending' };
+    if (!charge && tipo !== 'abono') return { status: 'pending', reasonCode: 'F123_STMT_UNKNOWN_TYPE' };
     const amount = cents(movement.monto);
     const remainder = cents(charge ? movement.pendiente : movement.sinAsignar);
     if (amount === null || remainder === null || remainder < 0 || remainder > amount)
-      return { status: 'pending' };
+      return { status: 'pending', reasonCode: 'F123_STMT_AMOUNT_INVALID' };
 
     totals[charge ? 'charges' : 'payments'] += amount;
     totals[charge ? 'chargesOpen' : 'unapplied'] += remainder;
@@ -1657,7 +1658,7 @@ function statement(view) {
   const balance = cents(view.saldo);
   if (!Object.values(totals).every(Number.isSafeInteger) ||
       balance === null || balance !== totals.payments - totals.charges ||
-      balance !== totals.unapplied - totals.chargesOpen) return { status: 'pending' };
+      balance !== totals.unapplied - totals.chargesOpen) return { status: 'pending', reasonCode: 'F123_STMT_BALANCE_MISMATCH' };
   return { status: 'ready', rows, ...totals, due: Math.max(0, -balance), credit: Math.max(0, balance) };
 }
 
@@ -1698,11 +1699,12 @@ function renderStatement(view, { customer, locale = 'es-EC', currency = 'USD' } 
     const description = row.original
       ? (row.tipo === 'abono' ? t.reversed : t.reversal) + ' (' + formatMoney(row.original) + ')'
       : row.tipo === 'cargo' ? t.charge : t.payment;
-    return '<tr><td>' + (row.fecha > 0 && Number.isFinite(when.getTime()) ? html(date.format(when)) : '—') +
+    return '<tr' + (row.original ? ' class="rev"' : '') + '><td>' + (row.fecha > 0 && Number.isFinite(when.getTime()) ? html(date.format(when)) : '—') +
       '</td><th scope="row">' + description + (row.motivo ? ' · ' + html(row.motivo) : '') +
       '</th><td>' + formatMoney(row.amount) + '</td><td>' + formatMoney(row.applied) +
       '</td><td>' + formatMoney(row.remainder) + '</td></tr>';
   }).join('');
+  const printBtn = es ? 'Imprimir / Guardar PDF' : 'Print / Save PDF';
   return { status: 'ready', html: '<!doctype html><html lang="' + html(locale) +
     '"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
     '<title>' + t.title + '</title><style>' +
@@ -1710,30 +1712,33 @@ function renderStatement(view, { customer, locale = 'es-EC', currency = 'USD' } 
     'dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:.75rem}dd{margin:.25rem 0;font-weight:700}' +
     '.scroll{overflow:auto}table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:.45rem;border-bottom:1px solid #bcc4cc}' +
     'td:nth-child(n+3){white-space:nowrap;font-variant-numeric:tabular-nums;text-align:right}' +
-    '@media print{body{margin:0;padding:0;max-width:none}.scroll{overflow:visible}thead{display:table-header-group}tr{break-inside:avoid}}' +
-    '</style><main><h1>' + t.title + '</h1><p>' + html(customer) + '</p><p>' + t.cut + '</p><dl>' + totals +
+    'tr.rev{color:#536575}tr.rev th{font-weight:500}' +
+    '.no-print{margin:0 0 1rem}.no-print button{min-height:44px;padding:.6rem 1.1rem;border:0;border-radius:8px;background:#19354B;color:#fff;font:700 .95rem system-ui,sans-serif;cursor:pointer}' +
+    '@media print{body{margin:0;padding:0;max-width:none}.no-print{display:none}.scroll{overflow:visible}thead{display:table-header-group}tr{break-inside:avoid}}' +
+    '</style><main><div class="no-print"><button type="button" onclick="window.print()">' + printBtn + '</button></div><h1>' + t.title + '</h1><p>' + html(customer) + '</p><p>' + t.cut + '</p><dl>' + totals +
     '</dl><div class="scroll"><table><thead><tr>' + [t.date,t.movement,t.amount,t.applied,t.remainder]
       .map(label => '<th scope="col">' + label + '</th>').join('') + '</tr></thead><tbody>' +
     (rows || '<tr><td colspan="5">' + t.empty + '</td></tr>') + '</tbody></table></div></main></html>' };
 }
 async function fetchStatement({ customerId, customer, locale, currentScope, fetch }) {
   const scope = currentScope();
-  if (!scope?.key || !['dueno', 'admin'].includes(scope.role)) return { status: 'restricted' };
+  if (!scope?.key || !['dueno', 'admin'].includes(scope.role)) return { status: 'restricted', reasonCode: 'F123_STMT_ROLE' };
   const stillAuthorized = () => {
     const current = currentScope();
     return current?.key === scope.key && current.role === scope.role;
   };
   const id = String(customerId);
   try {
-    const response = await fetch('/api/clientes/carteras?' + new URLSearchParams({ id }));
-    if (!stillAuthorized()) return { status: 'restricted' };
-    if (!response.ok) return { status: response.status === 403 ? 'restricted' : 'pending' };
+    const response = await fetch('/api/clientes/carteras?' + new URLSearchParams({ id }), { cache: 'no-store' });
+    if (!stillAuthorized()) return { status: 'restricted', reasonCode: 'F123_STMT_SCOPE_CHANGED' };
+    if (!response.ok) return { status: response.status === 403 ? 'restricted' : 'pending', reasonCode: 'F123_STMT_HTTP_' + response.status };
     const { resultados } = await response.json();
-    if (!stillAuthorized()) return { status: 'restricted' };
+    if (!stillAuthorized()) return { status: 'restricted', reasonCode: 'F123_STMT_SCOPE_CHANGED' };
     const info = resultados?.find(row => row.id === id)?.info;
-    return info ? renderStatement(info, { customer, locale }) : { status: 'pending' };
-  } catch {
-    return { status: stillAuthorized() ? 'pending' : 'restricted' };
+    return info ? renderStatement(info, { customer, locale }) : { status: 'pending', reasonCode: 'F123_STMT_MISSING_ROW' };
+  } catch (err) {
+    try { console.warn('[consultarEstadoCuentaFiado]', err); } catch (_) {}
+    return { status: stillAuthorized() ? 'pending' : 'restricted', reasonCode: 'F123_STMT_FETCH_ERR' };
   }
 }
 
@@ -1793,7 +1798,7 @@ async function pintarSaldoCartera(clienteId, datoPrometido) {
     let restringido = "", expiradoTodo = false;
     if (info.saldo > 0 && Array.isArray(info.historial)) {
       const hoy = new Date().toLocaleDateString("en-CA");
-      const abonos = info.historial.filter((h) => h.tipo === "abono");
+      const abonos = info.historial.filter((h) => h.tipo === "abono" && !h.revertido);
       const partes = abonos.map((h) => {
         const mi = /\[for:([^\]]+)\]/.exec(h.motivo || "");
         const me = /\[exp:(\d{4}-\d{2}-\d{2})\]/.exec(h.motivo || "");
@@ -1843,17 +1848,22 @@ async function pintarSaldoCartera(clienteId, datoPrometido) {
     // sin alterar ni recalcular ningún hecho monetario guardado.
     const movimientos = Array.isArray(info.historial) ? info.historial : [];
     const cargos = movimientos.filter((m) => m.tipo === "cargo").reduce((n, m) => n + Math.round((Number(m.monto) || 0) * 100), 0) / 100;
-    const abonos = movimientos.filter((m) => m.tipo === "abono").reduce((n, m) => n + Math.round((Number(m.monto) || 0) * 100), 0) / 100;
+    const abonos = movimientos.filter((m) => m.tipo === "abono" && !m.revertido).reduce((n, m) => n + Math.round((Number(m.monto) || 0) * 100), 0) / 100;
     const desglose = debe
       ? `${es ? "Cargos" : "Charges"} ${fmtMoney(cargos)} − ${es ? "pagos/créditos" : "payments/credits"} ${fmtMoney(abonos)} = ${es ? "deuda" : "amount owed"} ${fmtMoney(-info.saldo)}`
       : `${es ? "Pagos/créditos" : "Payments/credits"} ${fmtMoney(abonos)} − ${es ? "cargos" : "charges"} ${fmtMoney(cargos)} = ${info.saldo === 0 ? (es ? 'saldo' : 'balance') : (es ? "crédito" : "credit")} ${fmtMoney(info.saldo)}`;
     const detalle = movimientos.length ? `<details style="margin-top:6px;font-size:13px;color:#19354B;">
       <summary style="cursor:pointer;font-weight:700;">${es ? "Ver cargos y pagos que forman este saldo" : "See charges and payments behind this balance"}</summary>
       <div style="margin:5px 0;font-weight:700;">${desglose}</div>
-      ${movimientos.map((m) => `<div style="display:flex;justify-content:space-between;gap:8px;border-top:1px solid #D7E0E8;padding:5px 0;">
-        <span style="overflow-wrap:anywhere;">${escHtml(m.motivo || (m.tipo === "cargo" ? (es ? "Cargo" : "Charge") : (es ? "Pago/crédito" : "Payment/credit")))}${typeof _estadoConsumoCartera === "function" ? _estadoConsumoCartera(m, es) : ""}${_accionesVinculoCartera(m, clienteId)}${m.fecha ? `<br><span style="font-size:12px;color:#19354B;">${escHtml(new Date(m.fecha).toLocaleString(es ? 'es' : 'en'))}${m.quien ? ' · ' + escHtml(m.quien) : ''}</span>` : ''}</span>
-        <strong style="white-space:nowrap;">${m.tipo === "cargo" ? "−" : "+"}${fmtMoney(m.monto)}</strong>
-      </div>`).join("")}</details>` : "";
+      ${movimientos.map((m) => {
+        const esRev = m.tipo === "reverso_abono" || m.revertido === true;
+        const etiquetaDef = m.tipo === "cargo" ? (es ? "Cargo" : "Charge") : m.tipo === "reverso_abono" ? (es ? "Reverso de abono" : "Payment reversal") : m.revertido ? (es ? "Abono revertido" : "Reversed payment") : (es ? "Pago/crédito" : "Payment/credit");
+        const importeTxt = esRev ? `${fmtMoney(0)} (${fmtMoney(m.monto)})` : `${m.tipo === "cargo" ? "−" : "+"}${fmtMoney(m.monto)}`;
+        return `<div style="display:flex;justify-content:space-between;gap:8px;border-top:1px solid #D7E0E8;padding:5px 0;${esRev ? 'color:#536575;' : ''}">
+        <span style="overflow-wrap:anywhere;">${escHtml(m.motivo || etiquetaDef)}${esRev && m.motivo ? ' · ' + escHtml(etiquetaDef) : ''}${typeof _estadoConsumoCartera === "function" ? _estadoConsumoCartera(m, es) : ""}${_accionesVinculoCartera(m, clienteId)}${m.fecha ? `<br><span style="font-size:12px;color:#19354B;">${escHtml(new Date(m.fecha).toLocaleString(es ? 'es' : 'en'))}${m.quien ? ' · ' + escHtml(m.quien) : ''}</span>` : ''}</span>
+        <strong style="white-space:nowrap;${esRev ? 'text-decoration:line-through;' : ''}">${importeTxt}</strong>
+      </div>`;
+      }).join("")}</details>` : "";
     const avisoAsignacion = Number(info.conflictosAplicacion) > 0
       ? ` <span role="alert" style="display:block;color:#B0183E;font-size:12px;font-weight:700;">${es ? "Hay asignaciones de pagos que requieren revisión entre aparatos; los pagos originales se conservan." : "Some purchase allocations need cross-device review; original payments are preserved."}</span>`
       : "";
@@ -1862,9 +1872,12 @@ async function pintarSaldoCartera(clienteId, datoPrometido) {
       const button = document.createElement("button");
       button.type = "button";
       button.className = "oc-edit-btn";
-      button.textContent = es ? "Estado de cuenta" : "Account statement";
+      const labelStmt = es ? "Estado de cuenta" : "Account statement";
+      button.textContent = labelStmt;
       const status = document.createElement("span");
       status.setAttribute("role", "status");
+      status.setAttribute("aria-live", "polite");
+      status.style.cssText = "display:inline-block;margin-left:8px;font-size:12px;font-weight:700;color:#B0183E;";
       button.onclick = async () => {
         if (!vigente()) return;
         status.textContent = "";
@@ -1874,21 +1887,32 @@ async function pintarSaldoCartera(clienteId, datoPrometido) {
           return;
         }
         popup.opener = null;
+        try {
+          popup.document.open();
+          popup.document.write('<!doctype html><meta charset="utf-8"><p style="font:1rem system-ui,sans-serif;padding:1.5rem;color:#19354B">' +
+            (es ? 'Preparando estado de cuenta…' : 'Preparing account statement…') + '</p>');
+          popup.document.close();
+        } catch (_) {}
         let printed = false;
         button.disabled = true;
+        button.textContent = es ? "Generando…" : "Preparing…";
         try {
           const result = await consultarEstadoCuentaFiado({
             customerId: clienteId,
             customer: el.dataset.clienteNombre || clienteId,
             locale: es ? "es-EC" : "en-US",
             currentScope: () => vigente() ? { key: scope(), role: window.OCAuth?.rolActual?.() } : null,
-            fetch: url => window.fetch(url),
+            fetch: (url, opts) => window.fetch(url, opts),
           });
           if (!vigente() || popup.closed) return;
           if (result.status !== "ready") {
+            if (result.reasonCode) try { console.warn("[estadoCuenta]", result.reasonCode); } catch (_) {}
             status.textContent = result.status === "ownership-conflict"
               ? (es ? "Un consumo figura a nombre de otro cliente. Comprueba el cliente de la venta en Vendido antes de emitir el estado de cuenta."
                     : "A purchase is linked to another customer. Check the customer on the sale in Sold before issuing the statement.")
+              : result.status === "restricted"
+              ? (es ? "Solo dueño o administrador puede emitir estados de cuenta."
+                    : "Only owner or admin can issue account statements.")
               : (es ? "No se pudo confirmar el saldo. Vuelve a intentar."
                     : "The balance could not be verified. Try again.");
             return;
@@ -1902,6 +1926,7 @@ async function pintarSaldoCartera(clienteId, datoPrometido) {
           return;
         } finally {
           button.disabled = false;
+          button.textContent = labelStmt;
           if (!printed && !popup.closed) popup.close();
         }
       };

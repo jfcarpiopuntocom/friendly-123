@@ -11,6 +11,11 @@ function equalJSON(a,b){
 // Caller supplies SHA-256 namespace for the active business; never a raw PIN.
 const DB_NAME='f123_payment_intents_v1';
 const STORE='intents';
+function idbError(message,code){
+  const err=new Error(message);
+  if(code)err.code=code;
+  return err;
+}
 function ensureText(value,label,max=160) {
   if(typeof value!=='string'||!value.length||value.length>max||
      value.trim()!==value||/[\u0000-\u001f\u007f]/.test(value))
@@ -49,7 +54,7 @@ export function createPaymentIntentStore({indexedDB,namespace}={}){
       try{req=indexedDB.open(DB_NAME,1);}catch(error){finish(error);return;}
       // Opening a connection has not started the payment transaction.
       // A lost terminal event must not strand the receipt intent indefinitely.
-      timer=setTimeout(()=>finish(new Error('Payment intent IndexedDB open timeout')),8000);
+      timer=setTimeout(()=>finish(idbError('Payment intent IndexedDB open timeout','F123_IDB_OPEN_TIMEOUT')),8000);
       req.onupgradeneeded=()=>{
         if(settled){try{req.transaction.abort();}catch(_){}return;}
         try{
@@ -58,27 +63,37 @@ export function createPaymentIntentStore({indexedDB,namespace}={}){
         }catch(error){try{req.transaction.abort();}catch(_){}finish(error);}
       };
       req.onsuccess=()=>finish(null,req.result);
-      req.onerror=()=>finish(req.error||new Error('Payment intent persistence unavailable'));
-      req.onblocked=()=>finish(new Error('Payment intent IndexedDB blocked'));
+      req.onerror=()=>finish(req.error||idbError('Payment intent persistence unavailable','F123_IDB_UNAVAILABLE'));
+      req.onblocked=()=>finish(idbError('Payment intent IndexedDB blocked','F123_IDB_BLOCKED'));
     });
   }
   async function transact(mode,run){
     const db=await open();
     try{
       return await new Promise((resolve,reject)=>{
-        let tx,output=null,failure=null;
-        try{tx=db.transaction(STORE,mode);}catch(error){reject(error);return;}
-        tx.oncomplete=()=>resolve(clone(output));
-        tx.onabort=()=>reject(failure||tx.error||new Error('Payment intent transaction aborted'));
+        let tx,output=null,failure=null,settled=false,txTimer;
+        const done=(err,val)=>{
+          if(settled)return;
+          settled=true;clearTimeout(txTimer);
+          if(err)reject(err);else resolve(val);
+        };
+        try{tx=db.transaction(STORE,mode);}catch(error){done(error);return;}
+        txTimer=setTimeout(()=>{
+          failure=idbError('Payment intent transaction timeout','F123_IDB_TX_TIMEOUT');
+          try{tx.abort();}catch(_){}
+          done(failure);
+        },15000);
+        tx.oncomplete=()=>done(null,clone(output));
+        tx.onabort=()=>done(failure||tx.error||idbError('Payment intent transaction aborted','F123_IDB_TX_ABORTED'));
         tx.onerror=()=>{}; // abort is canonical failure signal; never return false success
         try{
           const store=tx.objectStore(STORE);
           run(store,result=>{output=result},err=>{
             failure=err;
-            try{tx.abort();}catch(error){reject(error);}
+            try{tx.abort();}catch(error){done(error);}
           });
         }catch(error){
-          failure=error;try{tx.abort();}catch(_){reject(error);}
+          failure=error;try{tx.abort();}catch(_){done(error);}
         }
       });
     }finally{db.close();}
@@ -131,7 +146,7 @@ export function createPaymentIntentStore({indexedDB,namespace}={}){
           if(existing){
             if(existing.value.opId!==value.opId||
                 !equalJSON(existing.value,value)){
-              fail(new Error('Payment intent conflict: original opId must be resumed'));return;
+              fail(idbError('Payment intent conflict: original opId must be resumed','F123_IDB_CONFLICT'));return;
             }
             result({created:false,value:existing.value});return;
           }
@@ -139,22 +154,22 @@ export function createPaymentIntentStore({indexedDB,namespace}={}){
           gen.onsuccess=()=>{
             try{
               if(params.expectedGeneration!==undefined&&generationOf(gen.result)!==params.expectedGeneration){
-                fail(new Error('Payment intent conflict: earlier intent was already confirmed; review original receipt'));return;
+                fail(idbError('Payment intent conflict: earlier intent was already confirmed; review original receipt','F123_IDB_STALE_GEN'));return;
               }
               const insert=()=>{
                 const insertCredit=()=>{
                   const put=store.add({key:k,value});
                   put.onsuccess=()=>result({created:true,value});
-                  put.onerror=()=>fail(put.error||new Error('Payment intent write failed'));
+                  put.onerror=()=>fail(put.error||idbError('Payment intent write failed','F123_IDB_WRITE_FAILED'));
                 };
                 // Legacy versions may retire the credit without understanding
                 // its plan. Keep an independent copy in this same transaction.
                 if(params.kind==='credit'){
                   const shadowKey=key({kind:'credit-plan',clientId:params.clientId});
                   const shadow=store.get(shadowKey);
-                  shadow.onerror=()=>fail(shadow.error||new Error('Payment plan recovery read failed'));
+                  shadow.onerror=()=>fail(shadow.error||idbError('Payment plan recovery read failed','F123_IDB_PLAN_READ_FAILED'));
                   shadow.onsuccess=()=>{
-                    if(shadow.result){fail(new Error('Payment plan needs reconciliation'));return;}
+                    if(shadow.result){fail(idbError('Payment plan needs reconciliation','F123_IDB_PLAN_RECONCILE'));return;}
                     if(value.planAcordado){
                       const saved=store.add({key:shadowKey,value});
                       saved.onerror=()=>fail(saved.error||new Error('Payment plan recovery write failed'));
