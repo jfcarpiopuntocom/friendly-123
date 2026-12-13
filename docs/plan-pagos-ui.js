@@ -1173,12 +1173,30 @@ function canonicalPaymentJSON(dato){
           '" style="min-height:44px;padding:6px 10px;border:2px solid #19354B;border-radius:18px;background:#fff;color:#19354B;font-size:14px;">' +
           esc(c.motivo || (es ? "Consumo" : "Purchase")) + " · " + fmt(c.monto) + falta + (fecha ? " · " + esc(fecha) : "") + "</button>";
       }).join("");
+      function pintarOrdenChips() {
+        Array.prototype.forEach.call(box.querySelectorAll(".pp-chip"), function (chip) {
+          var idx = elegidos.indexOf(chip.getAttribute("data-k"));
+          var ord = chip.querySelector(".pp-ord");
+          if (idx >= 0) {
+            if (!ord) {
+              ord = document.createElement("span");
+              ord.className = "pp-ord";
+              ord.style.cssText = "display:inline-block;margin-right:6px;padding:0 6px;border-radius:10px;background:rgba(255,255,255,.22);font-weight:800;";
+              chip.insertBefore(ord, chip.firstChild);
+            }
+            ord.textContent = "#" + (idx + 1);
+          } else if (ord) {
+            ord.remove();
+          }
+        });
+      }
       Array.prototype.forEach.call(box.querySelectorAll(".pp-chip"), function (b) {
         b.addEventListener("click", function () {
           descartarReparto();
           var k = b.getAttribute("data-k"), i = elegidos.indexOf(k);
           if (i === -1) { elegidos.push(k); b.classList.add("pp-chip-on"); }
           else { elegidos.splice(i, 1); b.classList.remove("pp-chip-on"); }
+          pintarOrdenChips();
           var total = centavosElegidos();
           // A chosen purchase sets a SUGGESTION, never replaces the amount the cashier typed.
           if (elegidos.length && !montoEditadoPorOperador) q("pp-ab-monto").value = (total / 100).toFixed(2);
@@ -1475,18 +1493,19 @@ function canonicalPaymentJSON(dato){
      fresh and the history shows both. */
   function modalAnular(clienteId) {
     if (document.getElementById("pp-modal-anular")) return;
+    var es = !!(global.OCI18n && global.OCI18n.locale && String(global.OCI18n.locale()).startsWith("es"));
     var m = document.createElement("div");
     m.className = "pp-modal";
     m.id = "pp-modal-anular";
     m.innerHTML =
-      '<div class="pp-caja">' +
-        '<h3>Change the installment agreement</h3>' +
-        '<p class="pp-resumen">The debt is NOT forgiven: the balance stays the same. What gets cancelled is the agreed schedule. You can set up new installments later from Record credit.</p>' +
-        '<div class="pp-fg"><label for="pp-an-motivo">Why it is changing (optional)</label>' +
+      '<div class="pp-caja" role="dialog" aria-labelledby="pp-an-titulo">' +
+        '<h3 id="pp-an-titulo">' + (es ? "Cambiar acuerdo de cuotas" : "Change the installment agreement") + '</h3>' +
+        '<p class="pp-resumen">' + (es ? "La deuda NO se perdona: el saldo queda exactamente igual. Solo se anula el calendario acordado y podrás pactar uno nuevo después desde Anotar fiado." : "The debt is NOT forgiven: the balance stays the same. What gets cancelled is the agreed schedule. You can set up new installments later from Record credit.") + '</p>' +
+        '<div class="pp-fg"><label for="pp-an-motivo">' + (es ? "Motivo del cambio (opcional)" : "Why it is changing (optional)") + '</label>' +
           '<input id="pp-an-motivo" type="text" autocomplete="off"></div>' +
-        '<button type="button" class="pp-btn" id="pp-an-ok">Cancel the agreement</button>' +
-        '<button type="button" class="pp-btn gris" id="pp-an-cancel">Leave it as is</button>' +
-        '<p class="pp-msg" id="pp-an-msg"></p>' +
+        '<button type="button" class="pp-btn" id="pp-an-ok">' + (es ? "Anular acuerdo" : "Cancel the agreement") + '</button>' +
+        '<button type="button" class="pp-btn gris" id="pp-an-cancel">' + (es ? "Dejarlo como está" : "Leave it as is") + '</button>' +
+        '<p class="pp-msg" id="pp-an-msg" role="status"></p>' +
       '</div>';
     document.body.appendChild(m);
     var enCursoAbono = false;
@@ -1614,11 +1633,15 @@ function canonicalPaymentJSON(dato){
       if (!atrasados.length) { limpiarResumenHoy(); return; }
       var total = atrasados.reduce(function (a, x) { return a + Math.abs(x.estado.diferencia); }, 0);
       var n = atrasados.length;
+      var es = !!(global.OCI18n && global.OCI18n.locale && String(global.OCI18n.locale()).startsWith("es"));
       caja.innerHTML =
-        '<p class="t">' + n + (n === 1 ? " payment has not arrived" : " payments have not arrived") + '</p>' +
-        '<p class="s">' + fmt(total) + ' in total, from ' + (n === 1 ? "one customer" : n + " customers") +
-          ' on a payment plan.</p>' +
-        '<button type="button" id="pp-ver">See who they are</button>';
+        '<p class="t">' + (es
+          ? (n === 1 ? "1 cuota aún no ha llegado" : n + " cuotas aún no han llegado")
+          : (n + (n === 1 ? " payment has not arrived" : " payments have not arrived"))) + '</p>' +
+        '<p class="s">' + (es
+          ? (fmt(total) + " en total, de " + (n === 1 ? "un cliente" : n + " clientes") + " con plan de pagos.")
+          : (fmt(total) + " in total, from " + (n === 1 ? "one customer" : n + " customers") + " on a payment plan.")) + '</p>' +
+        '<button type="button" id="pp-ver">' + (es ? "Ver quiénes son" : "See who they are") + '</button>';
       caja.classList.add("hay");
       caja.querySelector("#pp-ver").addEventListener("click", function () {
         if (!sesionVigente()) return;
@@ -1678,10 +1701,11 @@ function canonicalPaymentJSON(dato){
     if (cli && !document.getElementById("pp-filtro") && esDueno()) {
       var f = document.createElement("div");
       f.id = "pp-filtro";
+      var esFilt = !!(global.OCI18n && global.OCI18n.locale && String(global.OCI18n.locale()).startsWith("es"));
       f.innerHTML =
-        '<button type="button" data-f="todos" class="on">All</button>' +
-        '<button type="button" data-f="conplan">On a plan</button>' +
-        '<button type="button" data-f="atrasados">Behind</button>';
+        '<button type="button" data-f="todos" class="on">' + (esFilt ? "Todos" : "All") + '</button>' +
+        '<button type="button" data-f="conplan">' + (esFilt ? "Con plan" : "On a plan") + '</button>' +
+        '<button type="button" data-f="atrasados">' + (esFilt ? "Atrasados" : "Behind") + '</button>';
       var ancla = cli.querySelector("details");
       if (ancla && ancla.nextSibling) cli.insertBefore(f, ancla.nextSibling);
       else cli.appendChild(f);

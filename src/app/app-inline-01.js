@@ -1870,14 +1870,14 @@ async function pintarSaldoCartera(clienteId, datoPrometido) {
       let diasRest = null;
       if (proxExp && !expirado) { const pe = proxExp.split("-").map(Number); diasRest = Math.round((new Date(pe[0], pe[1] - 1, pe[2]) - new Date(hoy.split("-").map(Number)[0], hoy.split("-").map(Number)[1] - 1, hoy.split("-").map(Number)[2])) / 86400000); }
       if (items.length) {
-        restringido = ` <span style="font-size:12px;color:var(--ink-soft);font-weight:400;">— only for: ${escHtml(items.join(", "))}</span>`;
+        restringido = ` <span style="font-size:12px;color:var(--ink-soft);font-weight:400;">— ${es ? "solo para" : "only for"}: ${escHtml(items.join(", "))}</span>`;
         if (proxExp) {
           if (expirado) {
-            restringido += ` <span style="font-size:12px;font-weight:700;color:#B8123C;">EXPIRED (${escHtml(fmtFechaLoc(proxExp))})</span>`;
+            restringido += ` <span style="font-size:12px;font-weight:700;color:#B8123C;">${es ? "VENCIDO" : "EXPIRED"} (${escHtml(fmtFechaLoc(proxExp))})</span>`;
           } else if (diasRest != null && diasRest <= 3) {
-            restringido += ` <span style="font-size:12px;font-weight:700;color:#F97316;">expires soon (${escHtml(fmtFechaLoc(proxExp))})</span>`;
+            restringido += ` <span style="font-size:12px;font-weight:700;color:#F97316;">${es ? "vence pronto" : "expires soon"} (${escHtml(fmtFechaLoc(proxExp))})</span>`;
           } else {
-            restringido += ` <span style="font-size:12px;color:var(--ink-soft);font-weight:400;">— expires ${escHtml(fmtFechaLoc(proxExp))}</span>`;
+            restringido += ` <span style="font-size:12px;color:var(--ink-soft);font-weight:400;">— ${es ? "vence" : "expires"} ${escHtml(fmtFechaLoc(proxExp))}</span>`;
           }
           // #12: lapicito NARANJA de precaución para dueño/admin — cambia la expiración.
           const _rolC = (window.OCAuth && window.OCAuth.rolActual) ? window.OCAuth.rolActual() : "";
@@ -1889,7 +1889,7 @@ async function pintarSaldoCartera(clienteId, datoPrometido) {
     }
     const alertaOn = window.AMG && window.AMG.Cartera ? window.AMG.Cartera.alertaActiva(clienteId) : true;
     const badge = (debe && alertaOn)
-      ? `<span style="margin-left:6px;font-size:13px;font-weight:700;background:#E8365D;color:#fff !important;-webkit-text-fill-color:#fff !important;padding:2px 8px;border-radius:20px;">pending</span>`
+      ? `<span style="margin-left:6px;font-size:13px;font-weight:700;background:#E8365D;color:#fff !important;-webkit-text-fill-color:#fff !important;padding:2px 8px;border-radius:20px;">${es ? "pendiente" : "pending"}</span>`
       : "";
     // JFC 2026-09-02: cuando el cliente DEBE, se ofrece "Record a payment" (el modal
     // de plan-pagos, que abona a la deuda). Así ese flujo sigue vivo aunque el botón

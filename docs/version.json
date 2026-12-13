@@ -1,10 +1,10 @@
 {
-  "version": "v0.9.82",
+  "version": "v0.9.83",
   "fecha": "2026-12-12",
-  "changelog": "v0.9.82: Ola B — F123SafeStorage con protección de cuota, snapshot automático antes de restaurar copias, pausa de timers en segundo plano y watchdog de espera de fotos.",
+  "changelog": "v0.9.83: Ola C — orden #1/#2 en chips de abono, traducción ES/EN en cuotas/filtros/badges de deuda y modales ocAlert en Perchas.",
   "requerida": false,
-  "shell": "f123-shell-v982",
+  "shell": "f123-shell-v983",
   "apagar": [],
-  "releaseName": "v0.9.82",
-  "cacheGeneration": "golden520"
+  "releaseName": "v0.9.83",
+  "cacheGeneration": "golden521"
 }

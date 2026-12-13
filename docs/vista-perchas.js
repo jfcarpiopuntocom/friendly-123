@@ -1209,7 +1209,8 @@
     redimensionar(file, async (dataUrl) => {
       const ok = window.OCFotos ? await window.OCFotos.guardarFoto(id, dataUrl) : false;
       if (!ok) {
-        alert('No se pudo guardar la foto (espacio lleno). Borra alguna foto vieja.');
+        const msgFull = 'No se pudo guardar la foto (espacio lleno). Borra alguna foto vieja.';
+        if (window.ocAlert) window.ocAlert(msgFull); else alert(msgFull);
         return;
       }
       if (mismoCuaderno()) fotoCache[id] = dataUrl; // display remains local during network failures
@@ -1246,9 +1247,10 @@
           if (window.OCSalud && window.OCSalud.fallo)
             window.OCSalud.fallo('perchas', pointerConflict ? 'foto-pointer-conflicto' : 'foto-pointer-pendiente');
         } catch (_) {}
-        alert(pointerConflict
+        const msgPtr = pointerConflict
           ? 'La foto de esta percha cambió en otro dispositivo. Tu foto quedó guardada en este aparato sin sobrescribir la más reciente.'
-          : 'La foto sigue guardada en este dispositivo, pero su enlace con la percha no se confirmó. Abre Perchas de nuevo para reintentar.');
+          : 'La foto sigue guardada en este dispositivo, pero su enlace con la percha no se confirmó. Abre Perchas de nuevo para reintentar.';
+        if (window.ocAlert) window.ocAlert(msgPtr); else alert(msgPtr);
         // Do not replay the stale PUT. The existing recoverShelfPhoto routine
         // inspects current shelf/Yjs/history on the next online refresh.
         try {
@@ -1309,7 +1311,10 @@
           throw new Error(rr && rr.status === 409 ? 'restore conflict' : 'restore rejected');
         }
         cargar();
-      } catch (_) { alert('Could not restore this photo yet. Nothing was deleted.'); }
+      } catch (_) {
+        const msgRes = 'Could not restore this photo yet. Nothing was deleted.';
+        if (window.ocAlert) window.ocAlert(msgRes); else alert(msgRes);
+      }
       return;
     }
     // Cerrar carpeta (botón o fondo)
