@@ -1,10 +1,10 @@
 {
-  "version": "v0.9.83",
-  "fecha": "2026-12-12",
-  "changelog": "v0.9.83: Ola C — orden #1/#2 en chips de abono, traducción ES/EN en cuotas/filtros/badges de deuda y modales ocAlert en Perchas.",
+  "version": "v0.9.84",
+  "fecha": "2026-12-13",
+  "changelog": "v0.9.84: Ola D — escape auditado 409 de planes, banner de operaciones pendientes tras corte, guardia de sesión y centavos en carrito, ocAlert/ocConfirm + checkpoints pre-restauración en Avanzado y watchdog de ObjectURL en Perchas.",
   "requerida": false,
-  "shell": "f123-shell-v983",
+  "shell": "f123-shell-v984",
   "apagar": [],
-  "releaseName": "v0.9.83",
-  "cacheGeneration": "golden521"
+  "releaseName": "v0.9.84",
+  "cacheGeneration": "golden522"
 }

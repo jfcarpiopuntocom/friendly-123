@@ -286,16 +286,26 @@ async function sellarVenta() {
 }
 async function _sellarVentaInterno() {
   if (!_carritoVenta.length) return;
+  const epochInicio = window.OC_AUTH_SESSION_EPOCH || 0;
   const sel = document.getElementById("ventaCliente");
   const nombreCliente = sel && sel.selectedOptions[0] ? sel.selectedOptions[0].textContent : "Counter sale";
-  const subtotal = _carritoVenta.reduce((a, l) => a + l.precio * l.cantidad, 0);
+  const subtotal = _carritoVenta.reduce((a, l) => a + Math.round(Number(l.precio || 0) * 100) * Number(l.cantidad || 0), 0) / 100;
   const resumen = _carritoVenta.map(l => `${l.cantidad}× ${l.nombre}`).join(", ");
   if (!(await ocConfirm(`Check out this basket — ${resumen}. Total ${fmtMoney(subtotal)} for ${nombreCliente}?`))) return;
+  if ((window.OC_AUTH_SESSION_EPOCH || 0) !== epochInicio) return;
   const msg = document.getElementById("carritoMsg");
   const btn = document.getElementById("btnSellarVenta");
   btn.disabled = true;
   const hechas = [];
   for (const l of _carritoVenta) {
+    if ((window.OC_AUTH_SESSION_EPOCH || 0) !== epochInicio) {
+      const faltan = _carritoVenta.filter(x => !hechas.includes(x));
+      _carritoVenta = faltan;
+      pintarCarrito();
+      btn.disabled = false;
+      if (msg) { msg.style.color = "#C0392B"; msg.textContent = "Session changed mid-checkout. Everything before that was saved; pending items were kept in the basket."; }
+      return;
+    }
     try {
       const ventaDatos = { cantidad: l.cantidad, clienteId: (sel && sel.value) || undefined, info: infoEventoActivo() };
       const intento = _ocVentaOpPendiente("carrito", l.productoId, ventaDatos);

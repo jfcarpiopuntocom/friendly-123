@@ -426,9 +426,48 @@
           enCurso = false; btn.disabled = false;
           try { console.error("[modalFiar:recuperarPlan]", err); } catch (_) {}
           msg.style.color = "#B0183E";
-          msg.textContent = (err && err.status === 409)
+          var es409 = !!(err && err.status === 409);
+          msg.textContent = es409
             ? (es ? "Ya existe un plan activo distinto para este cliente. Revisa el historial antes de reintentar." : "A different active plan already exists for this customer. Review history before retrying.")
             : (es ? "No se pudo recuperar el plan. Revisa si ya existe un plan para este cliente antes de reintentar." : "Could not restore the plan. Check for an existing plan before retrying.");
+          var prevEsc = document.getElementById("pp-archivar-409");
+          if (prevEsc) prevEsc.remove();
+          if (es409 && ctxRecuperacion && ctxRecuperacion.store && typeof ctxRecuperacion.store.archiveConflictingPlan === "function") {
+            var btnEsc = document.createElement("button");
+            btnEsc.type = "button";
+            btnEsc.id = "pp-archivar-409";
+            btnEsc.style.cssText = "margin-top:8px;width:100%;min-height:40px;padding:8px 12px;border-radius:10px;border:1.5px solid #B0183E;background:#FFF7F8;color:#8A1432;font-weight:700;cursor:pointer;";
+            btnEsc.textContent = es ? "Archivar aviso y desbloquear cliente" : "Archive notice & unlock customer";
+            btnEsc.addEventListener("click", function () {
+              if (btnEsc.disabled) return;
+              var q = es
+                ? "¿Confirmas que el cliente ya tiene un plan activo válido y deseas archivar este aviso pendiente para desbloquearlo?"
+                : "Confirm this customer already has a valid active plan and archive this pending notice to unlock them?";
+              var confirmar = typeof global.ocConfirm === "function" ? global.ocConfirm(q) : Promise.resolve(confirm(q));
+              Promise.resolve(confirmar).then(function (ok) {
+                if (!ok) return;
+                btnEsc.disabled = true; enCurso = true;
+                return Promise.resolve().then(async function () {
+                  _pagoMismaSesion(ctxRecuperacion); _pagoAutorizarCobro();
+                  await ctxRecuperacion.store.archiveConflictingPlan({
+                    clientId: claveFiar.clientId,
+                    expectedOpId: pendiente.opId,
+                    reason: "active-plan-409"
+                  });
+                  try { if (global.F123Diag && global.F123Diag.log) global.F123Diag.log("PLAN_409_ARCHIVED", { kind: "credit-plan" }); } catch (_) {}
+                }).then(function () {
+                  enCurso = false; cerrar();
+                  if (global.pintarSaldoCartera) global.pintarSaldoCartera(clienteId);
+                  refrescarHoy();
+                }).catch(function (e2) {
+                  enCurso = false; btnEsc.disabled = false;
+                  try { console.error("[modalFiar:archivar409]", e2); } catch (_) {}
+                  msg.textContent = es ? "No se pudo archivar el aviso. Revisa tu conexión o recarga." : "Could not archive the notice. Check your session or reload.";
+                });
+              });
+            });
+            if (msg.parentNode) msg.parentNode.insertBefore(btnEsc, msg.nextSibling);
+          }
         });
         return;
       }
@@ -1690,6 +1729,52 @@ function canonicalPaymentJSON(dato){
     });
   }
 
+  function limpiarBannerIntentos() {
+    var b = document.getElementById("f123-pending-intents-banner");
+    if (b) b.remove();
+  }
+
+  async function verificarIntentosPendientes() {
+    if (!esDueno()) { limpiarBannerIntentos(); return []; }
+    var gen = generacionSesionPlanes;
+    try {
+      var ctx = await _pagoContextoNegocio();
+      if (!ctx || !ctx.store || typeof ctx.store.listPending !== "function") return [];
+      var lista = await ctx.store.listPending();
+      if (gen !== generacionSesionPlanes || !esDueno()) { limpiarBannerIntentos(); return []; }
+      if (!Array.isArray(lista) || !lista.length) { limpiarBannerIntentos(); return []; }
+      try {
+        if (global.F123Diag && global.F123Diag.log) {
+          global.F123Diag.log("PENDING_INTENTS_FOUND", { n: lista.length, kinds: lista.map(function (x) { return x.kind; }).slice(0, 8) });
+        }
+      } catch (_) {}
+      var hoy = document.getElementById("vista-hoy");
+      if (!hoy) return lista;
+      limpiarBannerIntentos();
+      var es = !!(global.OCI18n && global.OCI18n.locale && String(global.OCI18n.locale()).startsWith("es"));
+      var banner = document.createElement("div");
+      banner.id = "f123-pending-intents-banner";
+      banner.setAttribute("role", "status");
+      banner.setAttribute("aria-live", "polite");
+      banner.style.cssText = "margin:0 0 12px;padding:12px 14px;border-radius:12px;background:#FFF8E6;border:1.5px solid #D97706;color:#7C2D12;display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13.5px;line-height:1.4;";
+      var txt = document.createElement("span");
+      txt.textContent = es
+        ? ("Hay " + lista.length + (lista.length === 1 ? " operación de cartera sin confirmar" : " operaciones de cartera sin confirmar") + " tras un corte. Abre la ficha del cliente para reanudar o revisar.")
+        : ("There " + (lista.length === 1 ? "is 1 unconfirmed wallet operation" : "are " + lista.length + " unconfirmed wallet operations") + " after an interruption. Open the customer card to resume or review.");
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.style.cssText = "padding:6px 10px;border-radius:8px;border:1px solid #D97706;background:#FFFFFF;color:#7C2D12;font-weight:700;cursor:pointer;flex-shrink:0;";
+      btn.textContent = es ? "Entendido" : "Dismiss";
+      btn.addEventListener("click", function () { banner.remove(); });
+      banner.appendChild(txt);
+      banner.appendChild(btn);
+      hoy.insertBefore(banner, hoy.firstChild);
+      return lista;
+    } catch (_) {
+      return [];
+    }
+  }
+
   function montar() {
     var hoy = document.getElementById("vista-hoy");
     if (hoy && !document.getElementById("pp-hoy")) {
@@ -1722,11 +1807,13 @@ function canonicalPaymentJSON(dato){
       });
     }
     refrescarHoy();
+    try { verificarIntentosPendientes(); } catch (_) {}
   }
 
   global.addEventListener("oc-login", function () {
     generacionSesionPlanes += 1;
     limpiarResumenHoy();
+    limpiarBannerIntentos();
     setTimeout(montar, 600);
   });
   global.addEventListener("oc-sync-merge", function () { try { refrescarHoy(); } catch (_) {} });
@@ -1744,8 +1831,9 @@ function canonicalPaymentJSON(dato){
     if (estado) estado.hidden = true;
     generacionSesionPlanes += 1;
     limpiarResumenHoy();
+    limpiarBannerIntentos();
   });
 
   global.AMG = global.AMG || {};
-  global.AMG.PlanPagosUI = { VERSION: "1.0.0", refrescarHoy: refrescarHoy, aplicarFiltro: aplicarFiltro, montar: montar, normalizarTelefonoWA: normalizarTelefonoWA, enlaceWhatsAppRecibo: enlaceWhatsAppRecibo };
+  global.AMG.PlanPagosUI = { VERSION: "1.0.0", refrescarHoy: refrescarHoy, aplicarFiltro: aplicarFiltro, montar: montar, normalizarTelefonoWA: normalizarTelefonoWA, enlaceWhatsAppRecibo: enlaceWhatsAppRecibo, verificarIntentosPendientes: verificarIntentosPendientes };
 })(typeof window !== "undefined" ? window : this);

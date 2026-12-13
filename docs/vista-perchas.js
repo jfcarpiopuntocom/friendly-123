@@ -228,12 +228,28 @@
   function redimensionar(file, cb) {
     const img = new Image();
     const objUrl = URL.createObjectURL(file);
-    img.onerror = () => {
+    let liberado = false;
+    let timerDecod = null;
+    const liberarUrl = () => {
+      if (liberado) return;
+      liberado = true;
+      if (timerDecod) { try { clearTimeout(timerDecod); } catch (_) {} timerDecod = null; }
       try { URL.revokeObjectURL(objUrl); } catch (_) {}
+    };
+    if (typeof setTimeout === 'function') {
+      timerDecod = setTimeout(() => {
+        liberarUrl();
+        img.onload = img.onerror = null;
+        img.src = '';
+        try { if (window.F123Diag && window.F123Diag.log) window.F123Diag.log('PERCHA_IMG_DECODE_TIMEOUT', {}); } catch (_) {}
+      }, 15000);
+    }
+    img.onerror = () => {
+      liberarUrl();
       img.onload = img.onerror = null; img.src = '';
     };
     img.onload = () => {
-      try { URL.revokeObjectURL(objUrl); } catch (_) {}
+      liberarUrl();
       const intentos = [[1400, 0.82], [1200, 0.8], [1000, 0.75], [820, 0.7], [640, 0.62]];
       const cv = document.createElement('canvas');
       let jpegCalidadElegida = null, out = '';
