@@ -986,7 +986,8 @@ var _avxEsDefer = !!(document.currentScript && document.currentScript.defer);
         _pintarSyncMin = function () { _pintarSyncMinBase(); _pintarReloj(); };
         _pintarSyncMin();
         if (window._ocSyncMinTimer) clearInterval(window._ocSyncMinTimer);
-        window._ocSyncMinTimer = setInterval(_pintarSyncMin, 3000);
+        window._ocSyncMinTimer = setInterval(function () { if (typeof document !== "undefined" && document.hidden) return; _pintarSyncMin(); }, 3000);
+        window.addEventListener("oc-logout", function () { if (window._ocSyncMinTimer) { clearInterval(window._ocSyncMinTimer); window._ocSyncMinTimer = null; } });
         window.addEventListener("oc-memoria-llena", function () { try { _pintarSyncMin(); } catch (_) {} });
         window.addEventListener("oc-checkpoint-status", function () { try { _pintarSyncMin(); } catch (_) {} });
       } catch (_) {}
@@ -1078,7 +1079,11 @@ var _avxEsDefer = !!(document.currentScript && document.currentScript.defer);
               var paquete = JSON.parse(await file.text());
               if (!paquete || !paquete.datos) { _copiaMsg("This file does not look like a friendly-123 copy.", false); return; }
               if ((paquete.schemaVersion || 1) > 2) { _copiaMsg("This copy is from a newer version — update the app first.", false); return; }
-              if (!confirm("This REPLACES your current products, sales and inventory with the copy. Your PIN and keys stay as they are. Continue?")) return;
+              var _msgRest = "This REPLACES your current products, sales and inventory with the copy. Your PIN and keys stay as they are. Continue?";
+              var _okRest = typeof window.ocConfirm === "function" ? await window.ocConfirm(_msgRest) : confirm(_msgRest);
+              if (!_okRest) return;
+              // Automatic pre-restore safety checkpoint so accidental wrong backups can be undone.
+              try { if (typeof cajaGuardarPunto === "function") await cajaGuardarPunto(true); } catch (_) {}
               var res = await fetch(API + "/respaldo/importar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(paquete.datos) });
               var rr = await res.json();
               if (!res.ok) { _copiaMsg((rr.errorEs && (function(){try{return !!(window.OCI18n&&window.OCI18n.getLang&&window.OCI18n.getLang()==="es");}catch(_){return false;}})() ? rr.errorEs : rr.error) || "Could not import the copy.", false); return; }
@@ -3352,6 +3357,7 @@ var _avxEsDefer = !!(document.currentScript && document.currentScript.defer);
         const pct = Math.round((usage / quota) * 100);
         if (pct < 80) return;
         try { console.warn("[storage] uso al " + pct + "% (aviso solo en consola, sin banner)"); } catch (_) {}
+        try { if (window.F123Diag) window.F123Diag.log("storage", "QUOTA_HIGH", pct + "%"); } catch (_) {}
       } catch (_) {}
     })();
 
@@ -3375,7 +3381,7 @@ var _avxEsDefer = !!(document.currentScript && document.currentScript.defer);
 
     // FIX 2026-07-07: los timers ya no trabajan con la sesion cerrada
     // (trabajo fantasma y bateria en tablets que quedan encendidas).
-    setInterval(() => { if (window.OCAuth && window.OCAuth.rolActual()) cajaGuardarPunto(true); }, CAJA_INTERVALO_MS);
+    setInterval(() => { if ((typeof document === "undefined" || !document.hidden) && window.OCAuth && window.OCAuth.rolActual()) cajaGuardarPunto(true); }, CAJA_INTERVALO_MS);
     setTimeout(() => cajaGuardarPunto(true), 5000); // primer punto poco después de abrir Avanzado
 
     $("oc-caja-guardar").addEventListener("click", () => cajaGuardarPunto(false));

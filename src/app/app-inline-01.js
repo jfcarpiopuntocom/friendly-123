@@ -12,6 +12,37 @@ const API = "/api";
     } catch (_) {}
   }
   window.F123Diag = Object.freeze({ log, dump: () => buf.slice(), clear: () => { buf.length = 0; } });
+  window.F123SafeStorage = Object.freeze({
+    getJSON(key, fallback = null) {
+      try {
+        const raw = localStorage.getItem(key);
+        return raw == null ? fallback : JSON.parse(raw);
+      } catch (err) {
+        log("storage", "GET_JSON_ERR", err);
+        return fallback;
+      }
+    },
+    setJSON(key, value, opts) {
+      try {
+        const raw = JSON.stringify(value);
+        localStorage.setItem(key, raw);
+        if (opts && opts.verify && localStorage.getItem(key) !== raw) {
+          throw new Error("readback mismatch");
+        }
+        return true;
+      } catch (err) {
+        log("storage", (err && err.name === "QuotaExceededError") ? "QUOTA_EXCEEDED" : "SET_JSON_ERR", err);
+        if (err && (err.name === "QuotaExceededError" || err.code === 22 || err.code === 1014)) {
+          try { window.dispatchEvent(new CustomEvent("oc-memoria-llena", { detail: { key } })); } catch (_) {}
+        }
+        return false;
+      }
+    },
+    remove(key) {
+      try { localStorage.removeItem(key); return true; }
+      catch (err) { log("storage", "REMOVE_ERR", err); return false; }
+    },
+  });
   window.addEventListener("error", (ev) => { log("window", "UNCAUGHT_ERROR", ev && (ev.error || ev.message)); });
   window.addEventListener("unhandledrejection", (ev) => { log("promise", "UNHANDLED_REJECTION", ev && ev.reason); });
   try {

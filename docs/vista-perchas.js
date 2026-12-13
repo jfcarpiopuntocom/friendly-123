@@ -829,8 +829,8 @@
       }
       const comienzoFoto = Date.now();
       _fotoEspera = setInterval(() => {
-        if (estaCarga !== cargaEnCurso) { clearInterval(_fotoEspera); _fotoEspera = null; return; }
         const transcurrido = Date.now() - comienzoFoto;
+        if (estaCarga !== cargaEnCurso || transcurrido >= 20000) { clearInterval(_fotoEspera); _fotoEspera = null; return; }
         const esperando = window.OCYjs?.fotosCanal?.recuperando === true;
         const mostrar = esperando && transcurrido >= 3000 && transcurrido < 15000;
         grid.querySelectorAll('[data-vp-foto-visual]').forEach((el) => {
