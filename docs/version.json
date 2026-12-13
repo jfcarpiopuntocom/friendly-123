@@ -1,10 +1,10 @@
 {
-  "version": "v0.9.80",
+  "version": "v0.9.81",
   "fecha": "2026-12-12",
-  "changelog": "v0.9.80: concilia abonos revertidos en tarjeta y PDF, protege cierre en vuelo y reintento en sitio, corrige días de gracia de cuotas y agrega timeout en IndexedDB.",
+  "changelog": "v0.9.81: diagnósticos F123Diag, almacenamiento persistente, timeouts en SW/PIN/sync/IDB, carrito en centavos y enlaces externos seguros.",
   "requerida": false,
-  "shell": "f123-shell-v980",
+  "shell": "f123-shell-v981",
   "apagar": [],
-  "releaseName": "v0.9.80",
-  "cacheGeneration": "golden518"
+  "releaseName": "v0.9.81",
+  "cacheGeneration": "golden519"
 }

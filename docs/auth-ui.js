@@ -1297,20 +1297,22 @@ var _ocEp = "=YXZk5ycyV2ay92du8WawJXYjZmauMXYpNmblNWas1yMyETesRmbllmcm9yL6MHc0RH
       ? {ok:false,reason:"central-authority-unavailable"}
       : {ok:true,unconfigured:true};
     const params={licenseCode:lic,instanceId,pin:String(oldPin)};
+    const rotCtrl=typeof AbortController==="function"?new AbortController():null;
+    const rotTimer=typeof setTimeout==="function"?setTimeout(()=>{try{rotCtrl&&rotCtrl.abort();}catch(_){}},8000):null;
     try{
-      const check=await fetch(endpoint.origin+"/pin/verify",{method:"POST",cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify(params)});
+      const check=await fetch(endpoint.origin+"/pin/verify",{method:"POST",cache:"no-store",signal:rotCtrl?rotCtrl.signal:undefined,headers:{"Content-Type":"application/json"},body:JSON.stringify(params)});
       if(check.status===409||check.status===503)return legacyWhenUnprovisioned();
       // v651: same reading as login. A 404 without this reason means the central route is not deployed, not a wrong PIN.
       if(check.status===404){let d=null;try{d=await check.json()}catch(_){}return d&&d.reason==="license-instance-mismatch"?{ok:false,reason:"identity-unavailable"}:legacyWhenUnprovisioned();}
       if(!check.ok)return {ok:false,reason:"current-pin-rejected"};
       const current=await check.json();
       if(!current.ok||!Number.isSafeInteger(current.revision))return {ok:false,reason:"revision-unavailable"};
-      const response=await fetch(endpoint.origin+"/pin/rotate",{method:"POST",cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify({...params,newPin:String(newPin),expectedRevision:current.revision})});
+      const response=await fetch(endpoint.origin+"/pin/rotate",{method:"POST",cache:"no-store",signal:rotCtrl?rotCtrl.signal:undefined,headers:{"Content-Type":"application/json"},body:JSON.stringify({...params,newPin:String(newPin),expectedRevision:current.revision})});
       const result=await response.json().catch(()=>({}));
       if(!response.ok||result.ok!==true)return {ok:false,reason:response.status===409?"revision-conflict":"central-update-failed"};
       try{localStorage.setItem("f123_pin_central_seen:"+lic,JSON.stringify({revision:result.revision,at:Date.now()}))}catch(_){}
       return {ok:true,revision:result.revision};
-    }catch(_){return legacyWhenUnprovisioned()}
+    }catch(_){return legacyWhenUnprovisioned()}finally{if(rotTimer!=null&&typeof clearTimeout==="function")clearTimeout(rotTimer);}
   }
   window.F123CentralPin={verificar:verificarPinOwnerCentral,rotar:rotarPinOwnerCentral};
   // PHASE 1: one reported local Owner credential per device per day.

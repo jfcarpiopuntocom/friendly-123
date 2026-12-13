@@ -6454,9 +6454,15 @@
       const crudo = JSON.stringify(estadoActualExportable({ vivo: true }));
       if (!crudo || crudo.length < 50) return;
       const req = indexedDB.open("f123-caja-negra-datos" + (OC_STATE_SUFIJO || ""), 1);
+      let cajaSettled = false;
+      const cajaTimer = setTimeout(function () { cajaSettled = true; }, 8000);
       req.onupgradeneeded = function () { try { req.result.createObjectStore("snaps"); } catch (_) {} };
+      req.onblocked = req.onerror = function () { clearTimeout(cajaTimer); cajaSettled = true; };
       req.onsuccess = function () {
+        clearTimeout(cajaTimer);
         const db = req.result;
+        if (cajaSettled) { try { db.close(); } catch (_) {} return; }
+        cajaSettled = true;
         try {
           const tx = db.transaction("snaps", "readwrite"), st = tx.objectStore("snaps");
           st.put({ en: new Date().toISOString(), bytes: crudo.length, crudo: crudo }, Date.now());
