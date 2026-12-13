@@ -1,10 +1,10 @@
 {
-  "version": "v0.9.81",
+  "version": "v0.9.82",
   "fecha": "2026-12-12",
-  "changelog": "v0.9.81: diagnósticos F123Diag, almacenamiento persistente, timeouts en SW/PIN/sync/IDB, carrito en centavos y enlaces externos seguros.",
+  "changelog": "v0.9.82: Ola B — F123SafeStorage con protección de cuota, snapshot automático antes de restaurar copias, pausa de timers en segundo plano y watchdog de espera de fotos.",
   "requerida": false,
-  "shell": "f123-shell-v981",
+  "shell": "f123-shell-v982",
   "apagar": [],
-  "releaseName": "v0.9.81",
-  "cacheGeneration": "golden519"
+  "releaseName": "v0.9.82",
+  "cacheGeneration": "golden520"
 }

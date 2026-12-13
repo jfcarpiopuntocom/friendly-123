@@ -5289,7 +5289,7 @@
     }
     if (!API._tSembraPeriodica) API._tSembraPeriodica = setInterval(function () {
       try {
-        if (API.estado !== "activo") return;
+        if (API.estado !== "activo" || (typeof document !== "undefined" && document.hidden)) return;
         // Recover an explicit Owner PIN edit after reconnect/restart, without
         // changing inventory or seeding credentials from an unverified room.
         // The secure helper checks previous owner hash, license, active session
