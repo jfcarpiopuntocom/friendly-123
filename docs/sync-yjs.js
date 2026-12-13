@@ -225,7 +225,7 @@
       var res = await Promise.race([
         fetch("./sync-rollout.json", rCtrl ? {cache:"no-store",credentials:"same-origin",signal:rCtrl.signal} : {cache:"no-store",credentials:"same-origin"}),
         new Promise(function(resolve){rTimer = setTimeout(function(){try{rCtrl && rCtrl.abort();}catch(_){}resolve(null);},900);})
-      ]).finally(function(){clearTimeout(rTimer);});
+      ]).finally(function(){if(typeof clearTimeout==="function")clearTimeout(rTimer);});
       if (!res || !res.ok) return off;
       var cfg = await res.json();
       if (!cfg || cfg.schema !== 1 || !["owner-canary","consenting-client","all"].includes(cfg.stage)) return off;

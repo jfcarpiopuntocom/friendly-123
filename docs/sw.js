@@ -622,7 +622,7 @@ self.addEventListener("fetch", (evento) => {
           const fresca = await Promise.race([
             fetch(evento.request, ctrl ? { cache: "no-cache", signal: ctrl.signal } : { cache: "no-cache" }),
             new Promise((_, rej) => { tFetch = setTimeout(() => { try { ctrl && ctrl.abort(); } catch (_) {} rej(new Error("SW_FETCH_TIMEOUT")); }, 6000); })
-          ]).finally(() => clearTimeout(tFetch));
+          ]).finally(() => { if (typeof clearTimeout === "function") clearTimeout(tFetch); });
           if (!fresca || !fresca.ok) return respuestaOffline();
           const hash = await crypto.subtle.digest("SHA-256", await fresca.clone().arrayBuffer());
           const actual = "sha256-" + Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2,"0")).join("");
@@ -681,7 +681,7 @@ self.addEventListener("fetch", (evento) => {
             return Promise.race([
               fetch(evento.request, ctrl ? { cache: "no-cache", signal: ctrl.signal } : { cache: "no-cache" }),
               new Promise((_, rej) => { tShell = setTimeout(() => { try { ctrl && ctrl.abort(); } catch (_) {} rej(new Error("SW_SHELL_TIMEOUT")); }, 6000); })
-            ]).finally(() => clearTimeout(tShell)).then(guardar);
+            ]).finally(() => { if (typeof clearTimeout === "function") clearTimeout(tShell); }).then(guardar);
           })
           .then(limpiarRedireccion)
           .catch(() => respuestaOffline()));

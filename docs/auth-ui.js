@@ -1298,7 +1298,7 @@ var _ocEp = "=YXZk5ycyV2ay92du8WawJXYjZmauMXYpNmblNWas1yMyETesRmbllmcm9yL6MHc0RH
       : {ok:true,unconfigured:true};
     const params={licenseCode:lic,instanceId,pin:String(oldPin)};
     const rotCtrl=typeof AbortController==="function"?new AbortController():null;
-    const rotTimer=setTimeout(()=>{try{rotCtrl&&rotCtrl.abort();}catch(_){}},8000);
+    const rotTimer=typeof setTimeout==="function"?setTimeout(()=>{try{rotCtrl&&rotCtrl.abort();}catch(_){}},8000):null;
     try{
       const check=await fetch(endpoint.origin+"/pin/verify",{method:"POST",cache:"no-store",signal:rotCtrl?rotCtrl.signal:undefined,headers:{"Content-Type":"application/json"},body:JSON.stringify(params)});
       if(check.status===409||check.status===503)return legacyWhenUnprovisioned();
@@ -1312,7 +1312,7 @@ var _ocEp = "=YXZk5ycyV2ay92du8WawJXYjZmauMXYpNmblNWas1yMyETesRmbllmcm9yL6MHc0RH
       if(!response.ok||result.ok!==true)return {ok:false,reason:response.status===409?"revision-conflict":"central-update-failed"};
       try{localStorage.setItem("f123_pin_central_seen:"+lic,JSON.stringify({revision:result.revision,at:Date.now()}))}catch(_){}
       return {ok:true,revision:result.revision};
-    }catch(_){return legacyWhenUnprovisioned()}finally{clearTimeout(rotTimer);}
+    }catch(_){return legacyWhenUnprovisioned()}finally{if(rotTimer!=null&&typeof clearTimeout==="function")clearTimeout(rotTimer);}
   }
   window.F123CentralPin={verificar:verificarPinOwnerCentral,rotar:rotarPinOwnerCentral};
   // PHASE 1: one reported local Owner credential per device per day.
