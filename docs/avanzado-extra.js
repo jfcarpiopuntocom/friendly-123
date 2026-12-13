@@ -16,6 +16,14 @@ var _avxEsDefer = !!(document.currentScript && document.currentScript.defer);
   const escHtml = window.escHtml || ((s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])));
 
   function $(id) { return document.getElementById(id); }
+  function _avAlert(m) {
+    if (typeof window.ocAlert === "function") return window.ocAlert(m);
+    try { alert(m); } catch (_) {}
+  }
+  function _avConfirm(m) {
+    if (typeof window.ocConfirm === "function") return window.ocConfirm(m);
+    try { return Promise.resolve(confirm(m)); } catch (_) { return Promise.resolve(false); }
+  }
   const API = "/api";
   let desbloqueadaSesion = false;
 
@@ -141,7 +149,11 @@ var _avxEsDefer = !!(document.currentScript && document.currentScript.defer);
       try { return new Set(JSON.parse(localStorage.getItem("f123_sync_ids_aplicados") || "[]")); } catch { return new Set(); }
     }
     function guardarIdsAplicados(set) {
-      localStorage.setItem("f123_sync_ids_aplicados", JSON.stringify(Array.from(set).slice(-3000)));
+      const val = JSON.stringify(Array.from(set).slice(-3000));
+      try { localStorage.setItem("f123_sync_ids_aplicados", val); }
+      catch (e) {
+        try { if (window.F123Diag && window.F123Diag.log) window.F123Diag.log("SYNC_IDS_QUOTA", { n: set ? set.size : 0, err: String(e && e.name || e) }); } catch (_) {}
+      }
     }
 
     // Reproduce las operaciones de OTROS dispositivos contra el backend
@@ -1911,15 +1923,15 @@ var _avxEsDefer = !!(document.currentScript && document.currentScript.defer);
         btn.addEventListener("click", async () => {
           const id = btn.dataset.toggleId;
           const activo = btn.dataset.activo === "true";
-          if (activo && !confirm(window.t("team.confirmDeactivate"))) return;
+          if (activo && !(await _avConfirm(window.t("team.confirmDeactivate")))) return;
           try {
             const r = await fetch("/api/usuarios/" + id, {
               method: "PATCH", headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ activo: !activo }),
             });
-            if (!r.ok) { const e = await r.json(); alert(errorEquipo(e, "team.saveFailed")); return; }
+            if (!r.ok) { const e = await r.json(); _avAlert(errorEquipo(e, "team.saveFailed")); return; }
             await renderEmpleados();
-          } catch (_) { alert(window.t("team.networkError")); }
+          } catch (_) { _avAlert(window.t("team.networkError")); }
         });
       });
 
@@ -1929,13 +1941,13 @@ var _avxEsDefer = !!(document.currentScript && document.currentScript.defer);
         btn.addEventListener("click", async () => {
           const id = btn.dataset.removeId;
           const miembro = equipo.find((x) => String(x.id) === String(id));
-          if (!miembro || !confirm(window.tf("team.confirmRemove", { name: miembro.nombre }))) return;
+          if (!miembro || !(await _avConfirm(window.tf("team.confirmRemove", { name: miembro.nombre })))) return;
           btn.disabled = true;
           try {
             const r = await fetch("/api/usuarios/" + encodeURIComponent(id), { method: "DELETE" });
-            if (!r.ok) { const e = await r.json().catch(() => ({})); alert(errorEquipo(e, "team.removeFailed")); btn.disabled = false; return; }
+            if (!r.ok) { const e = await r.json().catch(() => ({})); _avAlert(errorEquipo(e, "team.removeFailed")); btn.disabled = false; return; }
             await renderEmpleados();
-          } catch (_) { alert(window.t("team.removeFailed")); btn.disabled = false; }
+          } catch (_) { _avAlert(window.t("team.removeFailed")); btn.disabled = false; }
         });
       });
 
@@ -1950,9 +1962,9 @@ var _avxEsDefer = !!(document.currentScript && document.currentScript.defer);
               method: "PATCH", headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ rol: rolNuevo }),
             });
-            if (!r.ok) { const e = await r.json(); alert(errorEquipo(e, "team.roleFailed")); return; }
+            if (!r.ok) { const e = await r.json(); _avAlert(errorEquipo(e, "team.roleFailed")); return; }
             await renderEmpleados();
-          } catch (_) { alert(window.t("team.networkError")); }
+          } catch (_) { _avAlert(window.t("team.networkError")); }
         });
       });
 
@@ -2851,20 +2863,20 @@ var _avxEsDefer = !!(document.currentScript && document.currentScript.defer);
           const rol = btn.dataset.pinEdit;
           const fn = rol === "owner" ? "fijarOwnerPin" : (rol === "emp" ? "fijarEmpleadoPin" : "fijarAcctPin");
           const etiqueta = window.t(rol === "owner" ? "team.owner" : (rol === "emp" ? "team.staff" : "team.accounting"));
-          if (window.OCAuth.esDemo && window.OCAuth.esDemo()) { alert(window.t("team.demoPinLocked")); return; }
+          if (window.OCAuth.esDemo && window.OCAuth.esDemo()) { _avAlert(window.t("team.demoPinLocked")); return; }
           const nuevo = prompt(window.tf("team.newRolePin", { role: etiqueta }));
           if (nuevo == null) return;
           const v = String(nuevo).trim();
-          if (!/^[0-9]{3}$/.test(v)) { alert(window.t("team.pinThreeDigits")); return; }
-          if (["456", "789"].indexOf(v) !== -1) { alert(window.t("team.pinReserved")); return; }
-          if (rol !== "owner" && ["260", "357"].indexOf(v) !== -1) { alert(window.t("team.pinReserved")); return; }
+          if (!/^[0-9]{3}$/.test(v)) { _avAlert(window.t("team.pinThreeDigits")); return; }
+          if (["456", "789"].indexOf(v) !== -1) { _avAlert(window.t("team.pinReserved")); return; }
+          if (rol !== "owner" && ["260", "357"].indexOf(v) !== -1) { _avAlert(window.t("team.pinReserved")); return; }
           /* Confirmación doble para el PIN de dueño: evita un typo sin imponer
              correo como requisito. JFC decidió que el correo es un dato y que
              la recuperación de un aparato perdido pasa por WhatsApp/panel. */
           if (rol === "owner") {
             const confirmacion = prompt(window.t("team.confirmOwnerPin"));
             if (confirmacion == null) return;
-            if (String(confirmacion).trim() !== v) { alert(window.t("team.pinMismatch")); return; }
+            if (String(confirmacion).trim() !== v) { _avAlert(window.t("team.pinMismatch")); return; }
           }
           // Los PIN integrados y los personales comparten el mismo candado.
           // Consultar los actuales, no solo la lista fija de códigos de fábrica.
@@ -2882,9 +2894,9 @@ var _avxEsDefer = !!(document.currentScript && document.currentScript.defer);
               for (const otroRol of rolesAjenos) if (await window.OCSecure.coincidePin(v, otroRol)) { colisionHash = true; break; }
             }
             if (colisionHash || otrosIntegrados.includes(v) || miembros.some((u) => u.pin === v)) {
-              alert(window.t("team.pinCollision")); return;
+              _avAlert(window.t("team.pinCollision")); return;
             }
-          } catch (_) { alert(window.t("team.pinCheckFailed")); return; }
+          } catch (_) { _avAlert(window.t("team.pinCheckFailed")); return; }
           // Central revision wins before mutating a local Owner verifier.
           // If the Worker rejects the edit, never publish a conflicting room PIN.
           if(rol==="owner"&&window.F123CentralPin){
@@ -3172,7 +3184,8 @@ var _avxEsDefer = !!(document.currentScript && document.currentScript.defer);
         }
         if (!paquete.datos) { msg("oc-respaldo-msg", "This file does not look like a friendly-123 backup.", "var(--rojo)"); return; }
         if ((paquete.schemaVersion || 1) > 2) { msg("oc-respaldo-msg", "This backup is from a newer version of friendly-123 — update the app before importing it.", "var(--rojo)"); return; }
-        if (!confirm("This REPLACES all current data (products, sales, keys) with the backup data. Continue?")) return;
+        if (!(await _avConfirm("This REPLACES all current data (products, sales, keys) with the backup data. Continue?"))) return;
+        try { if (typeof cajaGuardarPunto === "function") await cajaGuardarPunto(true); } catch (_) {}
         const res = await fetch(`${API}/respaldo/importar`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(paquete.datos) });
         const r = await res.json();
         if (!res.ok) { msg("oc-respaldo-msg", (r.errorEs && (function(){try{return !!(window.OCI18n&&window.OCI18n.getLang&&window.OCI18n.getLang()==="es");}catch(_){return false;}})() ? r.errorEs : r.error), "var(--rojo)"); return; }
@@ -3309,8 +3322,9 @@ var _avxEsDefer = !!(document.currentScript && document.currentScript.defer);
       if (!cajaDatosCompletos(paquete.datos) || !cajaMismoOrigen(paquete.datos, origen) || cajaClave(cajaOrigen()) !== cajaClave(origen)) {
         msg("oc-respaldo-msg", "This checkpoint does not identify this notebook. It was preserved; nothing was restored.", "var(--rojo)"); return;
       }
-      if (!confirm(`This REPLACES current data with the checkpoint from ${new Date(punto.fecha).toLocaleString()}. Continue?`)) return;
+      if (!(await _avConfirm(`This REPLACES current data with the checkpoint from ${new Date(punto.fecha).toLocaleString()}. Continue?`))) return;
       if (cajaClave(cajaOrigen()) !== cajaClave(origen)) return;
+      try { if (typeof cajaGuardarPunto === "function") await cajaGuardarPunto(true); } catch (_) {}
       const res = await fetch(`${API}/respaldo/importar`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(paquete.datos) });
       if (!res.ok) { const r = await res.json(); msg("oc-respaldo-msg", (r.errorEs && (function(){try{return !!(window.OCI18n&&window.OCI18n.getLang&&window.OCI18n.getLang()==="es");}catch(_){return false;}})() ? r.errorEs : r.error) || "Could not restore.", "var(--rojo)"); return; }
       window.dispatchEvent(new CustomEvent("oc-datos-importados"));
@@ -3771,11 +3785,11 @@ var _avxEsDefer = !!(document.currentScript && document.currentScript.defer);
      Y syncCode (los deja coherentes), mueve la sala y la muestra/copia para pegarla
      en el otro aparato. NO vacía los datos locales. Es el núcleo de "rotar" sin el
      modal, con un aviso de una línea porque mueve la sala. */
-  function ocDarLicenciaBuena() {
+  async function ocDarLicenciaBuena() {
     try {
-      if (!confirm("This gives THIS device a brand-new full license and moves it to a fresh notebook (your local data stays). Any OTHER device must enter the new code to rejoin. Continue?")) return;
+      if (!(await _avConfirm("This gives THIS device a brand-new full license and moves it to a fresh notebook (your local data stays). Any OTHER device must enter the new code to rejoin. Continue?"))) return;
       var nuevo = (window.OCAuth && window.OCAuth.generarCodigo) ? window.OCAuth.generarCodigo() : null;
-      if (!nuevo) { alert("License generator not available."); return; }
+      if (!nuevo) { _avAlert("License generator not available."); return; }
       var owned = {};
       try { owned = JSON.parse(localStorage.getItem("f123_owned") || "null") || {}; } catch (_) {}
       owned.licenseCode = nuevo;
@@ -3794,9 +3808,9 @@ var _avxEsDefer = !!(document.currentScript && document.currentScript.defer);
         msg.style.color = "#00805A";
         msg.innerHTML = "Done — this device now has a full license (copied to clipboard). Enter it on your other device to join:<br><code style=\"font-family:monospace;font-size:17px;letter-spacing:.08em;\">" + String(mostrado).replace(/[&<>]/g, "") + "</code>";
       } else {
-        alert("Your new full license (copied):\n\n" + mostrado);
+        _avAlert("Your new full license (copied):\n\n" + mostrado);
       }
-    } catch (e) { alert((e && e.message) || "Could not generate a license."); }
+    } catch (e) { _avAlert((e && e.message) || "Could not generate a license."); }
   }
 
   /* EXPUESTAS PARA EL DASHBOARD (JFC 2026-08-28). El tablero pide estas

@@ -273,6 +273,66 @@ export function createPaymentIntentStore({indexedDB,namespace}={}){
         };
       });
     },
+    async listPending(){
+      const prefix='['+JSON.stringify(namespace)+',';
+      const validKinds=new Set(['payment','allocation','credit','credit-plan']);
+      return transact('readonly',(store,result,fail)=>{
+        const out=[];
+        const req=store.openCursor();
+        req.onerror=()=>fail(req.error||idbError('Payment intent scan failed','F123_IDB_SCAN_FAILED'));
+        req.onsuccess=()=>{
+          const cursor=req.result;
+          if(!cursor){result(out);return;}
+          try{
+            const k=cursor.key;
+            if(typeof k==='string'&&k.startsWith(prefix)&&k.endsWith(']')){
+              const parsed=JSON.parse(k);
+              if(Array.isArray(parsed)&&parsed.length===3&&parsed[0]===namespace&&
+                 typeof parsed[1]==='string'&&validKinds.has(parsed[2])&&
+                 cursor.value&&cursor.value.value){
+                out.push({clientId:parsed[1],kind:parsed[2],value:cursor.value.value});
+              }
+            }
+          }catch(_){}
+          cursor.continue();
+        };
+      });
+    },
+    async archiveConflictingPlan({clientId,expectedOpId,reason}={}){
+      const k=key({clientId,kind:'credit-plan'});
+      ensureText(expectedOpId,'expected opId');
+      const why=typeof reason==='string'&&reason.trim()?reason.trim().slice(0,80):'plan-conflict';
+      return transact('readwrite',(store,result,fail)=>{
+        const req=store.get(k);
+        req.onerror=()=>fail(req.error||idbError('Payment plan read failed','F123_IDB_PLAN_READ_FAILED'));
+        req.onsuccess=()=>{
+          if(!req.result){result(false);return;}
+          if(req.result.value.opId!==expectedOpId){
+            fail(idbError('Payment plan conflict: original opId differs','F123_IDB_CONFLICT'));return;
+          }
+          const gen=store.get(generationKey(k));
+          gen.onerror=()=>fail(gen.error||idbError('Payment generation read failed','F123_IDB_GEN_READ_FAILED'));
+          gen.onsuccess=()=>{
+            try{
+              const generation=generationOf(gen.result)+1;
+              if(!Number.isSafeInteger(generation))throw new Error('Payment generation overflow');
+              const archive=store.add({key:k+':conflict:'+generation,value:req.result.value,
+                reason:why,generation,archivedAt:new Date().toISOString()});
+              archive.onerror=()=>fail(archive.error||idbError('Payment plan archive failed','F123_IDB_ARCHIVE_FAILED'));
+              archive.onsuccess=()=>{
+                const mark=store.put({key:generationKey(k),generation});
+                mark.onerror=()=>fail(mark.error||idbError('Payment generation write failed','F123_IDB_GEN_WRITE_FAILED'));
+                mark.onsuccess=()=>{
+                  const del=store.delete(k);
+                  del.onerror=()=>fail(del.error||idbError('Payment plan delete failed','F123_IDB_DELETE_FAILED'));
+                  del.onsuccess=()=>result(true);
+                };
+              };
+            }catch(error){fail(error);}
+          };
+        };
+      });
+    },
     async removeIfOp(params){
       const k=key(params);
       ensureText(params.expectedOpId,'expected opId');
