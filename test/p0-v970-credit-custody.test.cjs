@@ -237,6 +237,9 @@ for (const [name,engine] of [['Chromium',chromium],['WebKit',webkit]]) {
   await p.reload();
   await show();
   await p.waitForFunction(()=>!document.querySelector('#pp-ab-ok').disabled);
+  assert.ok(await p.evaluate(()=>document.querySelector('#pp-modal-abono').contains(document.activeElement)), 'recovery keeps focus');
+  await p.keyboard.press('Shift+Tab');
+  assert.ok(await p.evaluate(()=>document.querySelector('#pp-modal-abono').contains(document.activeElement)));
   assert.equal(await p.locator('[data-mp=transferencia]').getAttribute('aria-pressed'),'true');
   assert.equal(await p.locator('[data-mp=efectivo]').isDisabled(),true);
   await p.locator('#pp-ab-ok').click();
@@ -244,6 +247,7 @@ for (const [name,engine] of [['Chromium',chromium],['WebKit',webkit]]) {
   assert.deepEqual(sent,[sent[0],sent[0]]);
   assert.equal(sent[0].monto,40);
   assert.match(await p.locator('#pp-recibo-toast').textContent(),/Saldo restante: \$60\.00/);
+  assert.match(await p.locator('#pp-aviso-recibo').textContent(),/Saldo restante: \$60\.00/);
   const link=new URL(await p.locator('#pp-recibo-toast a').getAttribute('href'));
   assert.match(link.searchParams.get('text'),/Saldo restante: \$60\.00/);
  }));
