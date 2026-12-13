@@ -120,7 +120,7 @@
       var es = global.OCI18n && global.OCI18n.locale && String(global.OCI18n.locale()).startsWith("es");
       var caja = document.createElement("div");
       caja.id = "pp-recibo-toast";
-      caja.setAttribute("role", "status");
+      caja.setAttribute("role", "group");
       caja.style.cssText = "position:fixed;bottom:20px;left:50%;transform:translateX(-50%);z-index:9999;background:#0F1923;color:#FFFFFF;padding:14px 16px;border-radius:14px;box-shadow:0 8px 24px rgba(0,0,0,.28);max-width:420px;width:calc(100% - 32px);font-size:14px;";
       var texto = (es ? "Abono de " + fmt(opts.monto) + " registrado" : "Payment of " + fmt(opts.monto) + " recorded") +
         (opts.saldoRestante != null ? (es ? " · Saldo restante: " + fmt(opts.saldoRestante) : " · Remaining: " + fmt(opts.saldoRestante)) : "");
@@ -148,6 +148,7 @@
       fila.appendChild(cerrarBtn);
       caja.appendChild(fila);
       document.body.appendChild(caja);
+      anunciarRecibo(texto);
       setTimeout(function () { try { if (caja.parentNode) caja.remove(); } catch (_) {} }, 8000);
     } catch (_) {}
   }
@@ -252,6 +253,65 @@
   // ---------------------------------------------------------------------------
   // B2 · acordar el plan en el mismo momento en que se fia
   // ---------------------------------------------------------------------------
+  // Mount the live region before a payment. Inserting an already-populated
+  // status when the dialog closes can leave screen readers silent.
+  function prepararAviso() {
+    var aviso = document.getElementById("pp-aviso-recibo");
+    if (!aviso) {
+      aviso = document.createElement("div");
+      aviso.id = "pp-aviso-recibo";
+      aviso.setAttribute("role", "status");
+      aviso.setAttribute("aria-atomic", "true");
+      aviso.style.cssText = "position:fixed;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);";
+      document.body.appendChild(aviso);
+    }
+    aviso.textContent = "";
+    return aviso;
+  }
+
+  function anunciarRecibo(texto) {
+    var aviso = prepararAviso();
+    var mensaje = document.createTextNode(texto);
+    aviso.appendChild(mensaje);
+    setTimeout(function () { mensaje.remove(); }, 8000);
+  }
+
+  // Keep keyboard navigation inside the active form. Recompute the ends on
+  // each Tab because recovery, payment shortcuts and plan fields are dynamic.
+  function focoFormulario(m) {
+    var origen = document.activeElement;
+    prepararAviso();
+    var caja = m.querySelector(".pp-caja");
+    caja.setAttribute("aria-modal", "true");
+    caja.tabIndex = -1;
+    // A control can be disabled while recovering a receipt or saving a charge.
+    // Keep focus on a neutral target, never on a submit button.
+    function conservarFoco() {
+      if (m.isConnected && document.activeElement === document.body) caja.focus({preventScroll:true});
+    }
+    m.addEventListener("focusout", function (ev) {
+      if (!ev.relatedTarget) Promise.resolve().then(conservarFoco);
+    });
+    m.addEventListener("keydown", function (ev) {
+      if (ev.key !== "Tab" || ev.defaultPrevented || ev.altKey || ev.ctrlKey || ev.metaKey) return;
+      var controles = Array.prototype.filter.call(
+        m.querySelectorAll("button,input,select,textarea,a[href],[tabindex]"),
+        function (el) { return el.tabIndex >= 0 && !el.disabled && el.getClientRects().length; }
+      );
+      var primero = controles[0], ultimo = controles[controles.length - 1];
+      if (primero && (document.activeElement === caja || document.activeElement === (ev.shiftKey ? primero : ultimo))) {
+        ev.preventDefault();
+        (ev.shiftKey ? ultimo : primero).focus();
+      }
+    });
+    return function () {
+      if (!m.isConnected) return;
+      var devolver = m.contains(document.activeElement) || document.activeElement === document.body;
+      m.remove();
+      if (devolver && origen && origen.isConnected) origen.focus();
+    };
+  }
+
   /* Reemplaza el prompt() del fiado por un modal de verdad. El plan se acuerda
      cuando se fia, en la vida real: ponerlo en otra pantalla garantiza que
      nadie lo use. */
@@ -286,6 +346,7 @@
         '<button type="button" class="pp-btn gris" id="pp-cancel">' + (es ? "Cancelar" : "Cancel") + '</button>' +
         '<p class="pp-msg" id="pp-msg" role="status"></p>' +
       '</div>';
+    var retirarFormulario = focoFormulario(m);
     document.body.appendChild(m);
 
     var $ = function (id) { return m.querySelector("#" + id); };
@@ -340,7 +401,7 @@
     var hoy = new Date();
     $("pp-desde").value = new Date(hoy.getTime() - hoy.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 
-    function cerrar() { if (enCurso) return; try { m.remove(); } catch (_) {} document.removeEventListener("keydown", onKey, true); }
+    function cerrar() { if (enCurso) return; document.removeEventListener("keydown", onKey, true); retirarFormulario(); }
     function onKey(ev) {
       if (ev.key === "Escape" || ev.key === "Esc") { ev.stopPropagation(); cerrar(); }
       if (ev.key !== "Enter" || ev.isComposing ||
@@ -419,6 +480,7 @@
             throw new Error("Payment plan recovery reference changed");
         }).then(function () {
           enCurso = false; cerrar();
+          anunciarRecibo(es ? "Plan de pagos recuperado." : "Payment plan restored.");
           if (global.pintarSaldoCartera) global.pintarSaldoCartera(clienteId);
           refrescarHoy();
         }).catch(function () {
@@ -547,6 +609,7 @@
       }).then(function () {
         enCurso = false;
         cerrar();
+        anunciarRecibo(es ? "Fiado de " + fmt(monto) + " registrado." : "Debt of " + fmt(monto) + " recorded.");
         if (global.pintarSaldoCartera) global.pintarSaldoCartera(clienteId);
         refrescarHoy();
       }).catch(function (e) {
@@ -916,8 +979,8 @@ function canonicalPaymentJSON(dato){
           '<input id="pp-ab-monto" type="number" inputmode="decimal" min="0.01" step="any">' +
           '<p id="pp-ab-partial-hint" role="status" style="font-size:13px;margin:6px 0 0;">' + (es ? "Puedes abonar una parte, por ejemplo $10 de $35." : "You can pay part of the amount owed, e.g. $10 of $35.") + '</p>' +
           '<button type="button" id="pp-ab-change" class="pp-anular" style="display:none;">' + (es ? "Cambiar monto antes de cobrar" : "Change amount before payment") + '</button></div>' +
-        '<div class="pp-fg" id="pp-ab-metodo-wrap"><label>' + (es ? "Medio de pago" : "Payment method") + '</label>' +
-          '<div id="pp-ab-metodos">' +
+        '<div class="pp-fg" id="pp-ab-metodo-wrap"><label id="pp-ab-metodo-label">' + (es ? "Medio de pago" : "Payment method") + '</label>' +
+          '<div id="pp-ab-metodos" role="group" aria-labelledby="pp-ab-metodo-label">' +
             '<button type="button" class="pp-mp-chip pp-mp-on" data-mp="efectivo">' + (es ? "Efectivo" : "Cash") + '</button>' +
             '<button type="button" class="pp-mp-chip" data-mp="transferencia">' + (es ? "Transferencia" : "Transfer") + '</button>' +
             '<button type="button" class="pp-mp-chip" data-mp="tarjeta">' + (es ? "Tarjeta" : "Card") + '</button>' +
@@ -933,6 +996,7 @@ function canonicalPaymentJSON(dato){
         '<button type="button" class="pp-btn gris" id="pp-ab-cancel">' + (es ? "Cancelar" : "Cancel") + '</button>' +
         '<p class="pp-msg" id="pp-ab-msg" role="status"></p>' +
       '</div>';
+    var retirarFormulario = focoFormulario(m);
     document.body.appendChild(m);
     var q = function (id) { return m.querySelector("#" + id); };
     var sugerenciaAbono = es ? "Puedes abonar una parte, por ejemplo $10 de $35." : "You can pay part of the balance, e.g. $10 of $35.";
@@ -1048,7 +1112,7 @@ function canonicalPaymentJSON(dato){
       q("pp-ab-ok").disabled = true;
       return false;
     });
-    function cerrar() { try { m.remove(); } catch (_) {} document.removeEventListener("keydown", onKey, true); }
+    function cerrar() { document.removeEventListener("keydown", onKey, true); retirarFormulario(); }
     function onKey(ev) { if (ev.key === "Escape" || ev.key === "Esc") { ev.stopPropagation(); cerrar(); } }
     document.addEventListener("keydown", onKey, true);
     m.addEventListener("click", function (ev) { if (ev.target === m) cerrar(); });
@@ -1281,8 +1345,11 @@ function canonicalPaymentJSON(dato){
       var btn = ev.currentTarget;
       if (btn.disabled) return;
       var textoBtnOriginal = btn.textContent;
-      btn.disabled = true;
-      btn.textContent = es ? "Guardando..." : "Saving...";
+      function iniciarGuardado() {
+        btn.disabled = true;
+        btn.textContent = es ? "Guardando..." : "Saving...";
+        msg.textContent = "";
+      }
       var bloqueoAlmacenamiento = false;
       var msg = q("pp-ab-msg"), monto = Number(q("pp-ab-monto").value);
       var errorAsignacion = function (e) {
@@ -1323,26 +1390,25 @@ function canonicalPaymentJSON(dato){
         refrescarHoy();
       }
       if (pendienteAsignacion) {
+        iniciarGuardado();
         reanudarAsignacion(clienteId, pendienteAsignacion, observacionAsignacion).then(finalizar).catch(function (e) {
           if (e && e.codigo === "F123_REFERENCIA_PAGO_NO_GUARDADA") bloqueoAlmacenamiento = true;
           errorAsignacion(e);
-        }).finally(function () { btn.disabled = bloqueoAlmacenamiento; });
+        }).finally(function () { btn.disabled = bloqueoAlmacenamiento; btn.textContent = textoBtnOriginal; });
         return;
       }
       var centavos = Math.round(monto * 100);
       if (!Number.isSafeInteger(centavos) || centavos <= 0 || Math.abs(centavos / 100 - monto) > 0.000001) {
-        btn.disabled = false; msg.style.color = "#B0183E";
+        msg.style.color = "#B0183E";
         msg.textContent = es ? "Escribe un abono válido, con máximo dos decimales." : "Enter a valid payment amount, with at most two decimals.";
         return;
       }
       var partes = partesElegidas(monto);
-      if (recuperacionOriginal && partes.length) { btn.disabled = false; return; }
+      if (recuperacionOriginal && partes.length) return;
       var asignadoCentavos = partes.reduce(function (s, p) { return s + Math.round(p.monto * 100); }, 0);
       // Consent covers one amount and one ordered set of purchases.
       var reparto = JSON.stringify([centavos, partes]);
       if (elegidos.length && asignadoCentavos !== centavos && repartoConfirmado !== reparto) {
-        btn.disabled = false;
-        btn.textContent = textoBtnOriginal;
         msg.style.color = "#B0183E";
         var sobraCents = centavos - asignadoCentavos;
         msg.textContent = es
@@ -1383,10 +1449,11 @@ function canonicalPaymentJSON(dato){
       // A pending payment reference cannot be changed by editing the amount.
       // Validate before persisting an allocation against its immutable opId.
       if (anterior && Math.round(Number(anterior.monto) * 100) !== centavos) {
-        btn.disabled = false; msg.style.color = "#B0183E";
+        msg.style.color = "#B0183E";
         msg.textContent = es ? "Hay un abono anterior por confirmar. Usa su importe original antes de registrar otro." : "An earlier payment needs confirmation. Use its original amount before recording another.";
         return;
       }
+      iniciarGuardado();
       var notaUsuario = (q("pp-ab-nota") && q("pp-ab-nota").value || "").trim();
       mostrarMedio(metodoPagoElegido, true);
       var motivo = anterior ? anterior.motivo : (notaUsuario || "Abono");
@@ -1424,10 +1491,11 @@ function canonicalPaymentJSON(dato){
           msg.style.color = "#B0183E";
           msg.textContent = (e && e.message) || (es ? "No se pudo confirmar el abono." : "Could not confirm the payment.");
         }
-      }).finally(function () { btn.disabled = bloqueoAlmacenamiento; if (!pendienteAsignacion && !bloqueoAlmacenamiento) btn.textContent = textoBtnOriginal; });
+      }).finally(function () { btn.disabled = bloqueoAlmacenamiento; if (!pendienteAsignacion) btn.textContent = textoBtnOriginal; });
     });
 
     q("pp-ab-monto").focus();
+    if (q("pp-ab-monto").disabled) m.querySelector(".pp-caja").focus();
   }
   global.abonarCliente = modalAbonar;
 

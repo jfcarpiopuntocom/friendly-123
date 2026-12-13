@@ -1,10 +1,10 @@
 {
-  "version": "v0.9.79",
-  "fecha": "2026-12-12",
-  "changelog": "v0.9.79: protege los abonos simultáneos en dos pestañas y detecta reintentos con otro medio de pago.",
+  "version": "v0.9.80",
+  "fecha": "2026-12-13",
+  "changelog": "v0.9.80: mantiene el foco del teclado dentro de fiados y abonos y lo devuelve al cerrar el formulario.",
   "requerida": false,
-  "shell": "f123-shell-v979",
+  "shell": "f123-shell-v980",
   "apagar": [],
-  "releaseName": "v0.9.79",
-  "cacheGeneration": "golden517"
+  "releaseName": "v0.9.80",
+  "cacheGeneration": "golden518"
 }
