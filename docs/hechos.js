@@ -458,12 +458,32 @@
   }
 
   function guardar(hecho) {
+    return guardarConRevision(hecho);
+  }
+
+  function guardarConRevision(hecho, cantidadLeida) {
     return abrirDB().then(function (db) {
       return new Promise(function (resolve, reject) {
         var tx = db.transaction(STORE, "readwrite");
         var fallo = null;
-        var req = tx.objectStore(STORE).add(hecho); // nunca sobrescribir un hecho existente
-        req.onerror = function () { fallo = req.error; };
+        var store = tx.objectStore(STORE);
+        function agregar() {
+          var req = store.add(hecho); // nunca sobrescribir un hecho existente
+          req.onerror = function () { fallo = req.error; };
+        }
+        if (cantidadLeida === undefined) agregar();
+        else {
+          // First-use tabs may have different author IDs, so add() alone cannot
+          // detect a concurrent receipt. Check the append-only ledger inside
+          // this write transaction and retry the original opId lookup on change.
+          var count = store.count();
+          count.onsuccess = function () {
+            if (count.result === cantidadLeida) return agregar();
+            fallo = new Error('El registro cambió durante el abono.');
+            fallo.name = 'RevisionChanged';
+            tx.abort();
+          };
+        }
         tx.oncomplete = function () { resolve(hecho); };
         tx.onerror = function () { reject(fallo || tx.error); };
         tx.onabort = function () { reject(fallo || tx.error || new DOMException("hecho abortado", "AbortError")); };
@@ -573,7 +593,9 @@
       return calcularHash(base).then(function (h) {
         hecho.hash = h;
         meta.ultimoHash = h;
-        return guardar(hecho).then(function () {
+        var escritura = opciones && opciones.verificarRevision
+          ? guardarConRevision(hecho, lista.length) : guardar(hecho);
+        return escritura.then(function () {
           // La meta se persiste SOLO si el hecho llego a disco. Al reves se
           // perderia un eslabon de la cadena y todo lo siguiente pareceria
           // manipulado sin serlo.
