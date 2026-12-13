@@ -619,10 +619,13 @@ self.addEventListener("fetch", (evento) => {
           if (typeof esperado !== "string" || !esperado.startsWith("sha256-")) return respuestaOffline();
           const ctrl = typeof AbortController === "function" ? new AbortController() : null;
           let tFetch;
-          const fresca = await Promise.race([
-            fetch(evento.request, ctrl ? { cache: "no-cache", signal: ctrl.signal } : { cache: "no-cache" }),
-            new Promise((_, rej) => { tFetch = setTimeout(() => { try { ctrl && ctrl.abort(); } catch (_) {} rej(new Error("SW_FETCH_TIMEOUT")); }, 6000); })
-          ]).finally(() => { if (typeof clearTimeout === "function") clearTimeout(tFetch); });
+          const reqFetch = fetch(evento.request, ctrl ? { cache: "no-cache", signal: ctrl.signal } : { cache: "no-cache" });
+          const fresca = typeof setTimeout === "function"
+            ? await Promise.race([
+                reqFetch,
+                new Promise((_, rej) => { tFetch = setTimeout(() => { try { ctrl && ctrl.abort(); } catch (_) {} rej(new Error("SW_FETCH_TIMEOUT")); }, 6000); })
+              ]).finally(() => { if (typeof clearTimeout === "function") clearTimeout(tFetch); })
+            : await reqFetch;
           if (!fresca || !fresca.ok) return respuestaOffline();
           const hash = await crypto.subtle.digest("SHA-256", await fresca.clone().arrayBuffer());
           const actual = "sha256-" + Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2,"0")).join("");
@@ -678,10 +681,13 @@ self.addEventListener("fetch", (evento) => {
             if (local) return local;
             const ctrl = typeof AbortController === "function" ? new AbortController() : null;
             let tShell;
-            return Promise.race([
-              fetch(evento.request, ctrl ? { cache: "no-cache", signal: ctrl.signal } : { cache: "no-cache" }),
-              new Promise((_, rej) => { tShell = setTimeout(() => { try { ctrl && ctrl.abort(); } catch (_) {} rej(new Error("SW_SHELL_TIMEOUT")); }, 6000); })
-            ]).finally(() => { if (typeof clearTimeout === "function") clearTimeout(tShell); }).then(guardar);
+            const reqShell = fetch(evento.request, ctrl ? { cache: "no-cache", signal: ctrl.signal } : { cache: "no-cache" });
+            return (typeof setTimeout === "function"
+              ? Promise.race([
+                  reqShell,
+                  new Promise((_, rej) => { tShell = setTimeout(() => { try { ctrl && ctrl.abort(); } catch (_) {} rej(new Error("SW_SHELL_TIMEOUT")); }, 6000); })
+                ]).finally(() => { if (typeof clearTimeout === "function") clearTimeout(tShell); })
+              : reqShell).then(guardar);
           })
           .then(limpiarRedireccion)
           .catch(() => respuestaOffline()));
