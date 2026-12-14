@@ -190,6 +190,12 @@
     });
     if (view.invalidRange) return { allDates: true, invalidRange: true, people: [], unverified: [] };
     var byPerson = new Map(), byRack = new Map();
+    function recordEarned(amount, cents) {
+      amount.count = (amount.count || 0) + 1;
+      var sum = add(amount.earned, cents);
+      if (sum === null) amount.unknown = (amount.unknown || 0) + 1;
+      else amount.earned = sum;
+    }
     view.rows.forEach(function (row) {
       var s = row.associate;
       if (!s) return;
@@ -198,7 +204,7 @@
         p = { id: s.id, name: s.name, total: { earned: 0, paid: null, due: null, held: null }, deals: [], needsReview: false };
         byPerson.set(s.id, p);
       }
-      p.total.earned = add(p.total.earned, s.commissionCents);
+      recordEarned(p.total, s.commissionCents);
       var dk = JSON.stringify([s.id, s.rackId]);
       var d = byRack.get(dk);
       if (!d) {
@@ -206,7 +212,7 @@
         byRack.set(dk, d);
         p.deals.push(d);
       }
-      d.amount.earned = add(d.amount.earned, s.commissionCents);
+      recordEarned(d.amount, s.commissionCents);
     });
     return {
       allDates: true,
@@ -239,8 +245,9 @@
         esc(tx('Comisiones devengadas seg\u00fan los filtros activos. Para registrar pagos, elige un mes en Per\u00edodo.','Earned commissions matching active filters. Select a month in Period to record payments.')) + '</p>';
     }
     html += state.grouped.reviewHtml || '';
-    function earnedMoney(value) {
-      return state.grouped.allDates && value === null ? tx('Por verificar','Needs review') : money(value);
+    function earnedMoney(amount) {
+      if (!state.grouped.allDates) return money(amount.earned);
+      return root.OCCommissionHistory.amountText(amount.earned, amount.unknown, amount.count, es(), money);
     }
     groups.forEach(function(p) {
       html += '<article class="tag-card" data-cm-person-id="' + esc(p.id) +
@@ -251,7 +258,7 @@
         [[tx('Devengado','Earned'),'earned'],[tx('Pagado','Paid'),'paid'],
          [tx('Retenido','On hold'),'held'],[tx('Pendiente','Still due'),'due']].map(function(x) {
            return '<div><div class="rotulo">'+esc(x[0])+'</div><div class="cifra">'+
-             esc(x[1] === 'earned' ? earnedMoney(p.total.earned) : money(p.total[x[1]]))+'</div></div>';
+             esc(x[1] === 'earned' ? earnedMoney(p.total) : money(p.total[x[1]]))+'</div></div>';
          }).join('') + '</div>' +
         '<details><summary style="min-height:44px;cursor:pointer;font-size:14px;font-weight:700;">' +
         esc(tx('Ver tratos y perchas','Show deals and racks')) + ' (' + p.deals.length + ')</summary>';
@@ -260,7 +267,7 @@
           '<strong>' + esc(d.rackName) + '</strong>' +
           (d.percentage === null ? '' : ' <span style="font-size:13px;">(' + esc(d.percentage) + '%)</span>') +
           '<div style="font-size:14px;">' +
-          esc(tx('Devengado','Earned')) + ': ' + esc(earnedMoney(d.amount.earned)) + ' \u00b7 ' +
+          esc(tx('Devengado','Earned')) + ': ' + esc(earnedMoney(d.amount)) + ' \u00b7 ' +
           esc(tx('Pagado','Paid')) + ': ' + esc(money(d.amount.paid)) + ' \u00b7 ' +
           esc(tx('Pendiente','Still due')) + ': ' + esc(money(d.amount.due)) + '</div>' +
           (d.payable ? '<button type="button" class="ir" data-cm-person-pay="' + esc(p.id) +

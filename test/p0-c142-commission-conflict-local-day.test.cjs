@@ -25,7 +25,7 @@ test('C142: different prices under the same id are ambiguous; never pick arbitra
   assert.equal(x.totals.unknownGross,1);
   assert.equal(x.totals.unknownCommission,1);
   assert.match(report.render({sales,lang:'es'}),/role="alert"/);
-  assert.match(report.render({sales,lang:'es'}),/Por verificar/);
+  assert.match(report.render({sales,lang:'es'}),/— · 1 sin confirmar/);
  }
  assert.equal(JSON.stringify([a,b]),before,'the original economic record is immutable');
 });

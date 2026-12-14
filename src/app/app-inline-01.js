@@ -7919,7 +7919,8 @@ function resumenComisionesGlobalHtml(sales){
   const projected=window.OCCommissionHistory.project({sales:sales,group:group,lang:es?"es":"en"});
   const view={...projected,groups:window.OCCommissionHistory.visibleCommissionGroups(projected,sales)};
   const totals=view.totals;
-  const money=(v,unknown)=>unknown||v===null||!Number.isFinite(v)?(es?"Por verificar":"Needs review"):fmtMoney(v);
+  const note=detail=>'<small style="display:block;font:500 13px/1.4 system-ui;color:var(--ink-soft);">'+detail+'</small>';
+  const money=(v,unknown,count)=>window.OCCommissionHistory.amountText(v,unknown,count,es,fmtMoney,note);
   const tile=(name,value)=>'<div class="tag-card ventana-estado" style="padding:10px 12px;margin:0;text-align:left;box-shadow:none;">'
     +'<div class="rotulo">'+name+'</div>'
     +'<div class="cifra">'+value+'</div></div>';
@@ -7998,6 +7999,9 @@ function resumenComisionesGlobalHtml(sales){
     return sliceGroups.map(function(g){
       const associated=group==="comisionista";
       const isRaw=group==="total";
+      // Conflicting receipt copies are excluded from groups, but still affect the overall subtotal.
+      const amounts=isRaw?totals:g;
+      const receiptCount=amounts.count+(amounts.conflicts||0);
       const m=rich10?metaByGroup.get(g.id):null;
       const searchAttr=m?' data-search="'+escHtml([g.label,m.sku,...m.perchas,...m.asociados,...m.clientes].join(" "))+'"':"";
       const skuHtml=(m&&m.sku&&group==="producto")?' <span style="font-weight:400;font-size:13px;color:var(--ink-soft);">'+escHtml(m.sku)+'</span>':"";
@@ -8012,7 +8016,7 @@ function resumenComisionesGlobalHtml(sales){
         ?'<div style="font-size:13px;color:var(--ink-soft);margin-top:4px;">Rack: '+escHtml([...m.perchas].join(", ")||"-")+(m.asociados.size?' · Associate: <strong>'+escHtml([...m.asociados].join(", "))+'</strong>':"")+'</div>'
         :group==="percha"&&m.asociados.size?'<div style="font-size:13px;color:var(--ink-soft);margin-top:4px;">Associate: <strong>'+escHtml([...m.asociados].join(", "))+'</strong></div>'
         :group==="comisionista"&&m.perchas.size?'<div style="font-size:13px;color:var(--ink-soft);margin-top:4px;">Rack: '+escHtml([...m.perchas].join(", "))+'</div>':""):"";
-      const houseKeepsHtml=(rich10&&!associated&&!g.unknownGross&&!g.unknownCommission&&Number.isFinite(g.gross)&&Number.isFinite(g.commission)&&g.gross>0)
+      const houseKeepsHtml=(rich10&&!associated&&!amounts.unknownGross&&!amounts.unknownCommission&&Number.isFinite(g.gross)&&Number.isFinite(g.commission)&&g.gross>0)
         ?'<div><div class="rotulo">'+(es?"La casa retiene":"House keeps")+'</div><div class="cifra">'+fmtMoney(Math.max(0,+(g.gross-g.commission).toFixed(2)))+'</div></div>':"";
       const heldHtml=(m&&m.casaEnAsociadoCents>0)
         ?'<div><div class="rotulo" style="color:#006B3C;">'+(typeof t==="function"?t("flecha.casaEnAsociado"):(es?"Parte de la casa en manos del asociado":"House share held by associate"))+'</div><div class="cifra" style="color:#006B3C;">'+fmtMoney(m.casaEnAsociadoCents/100)+'</div></div>':"";
@@ -8038,16 +8042,16 @@ function resumenComisionesGlobalHtml(sales){
         :'<strong style="display:block;font-size:16px;color:var(--ink);">'+escHtml(g.label)+skuHtml+'</strong>';
       const rawRows=isRaw?(byGroup.get(g.id)||[]):[];
       const rawBatch=isRaw?rawRows.slice(0,80):[];
-      const rawHtml=isRaw?rawBatch.map(function(rv){return _ocFilaVentaRawHtml(rv,es,function(val){return money(val,false);});}).join(""):"";
+      const rawHtml=isRaw?rawBatch.map(function(rv){return _ocFilaVentaRawHtml(rv,es,fmtMoney);}).join(""):"";
       const rawMoreHidden=!isRaw||rawBatch.length>=rawRows.length;
       return '<details data-comm-history-group data-comm-group="'+escHtml(g.id)+'"'+searchAttr+(isRaw?" open":"")+' ontoggle="if(this.open)mostrarDetalleComisiones(this,false)" class="tag-card" style="text-align:left;padding:12px 16px;margin:0 0 10px;">'
         +'<summary style="cursor:pointer;min-height:44px;">'
         +headHtml+subHtml
         +'<div class="stats" style="margin-top:8px;">'
         +(associated?'':'<div><div class="rotulo">'+(es?"Ventas brutas":"Gross sales")
-          +'</div><div class="cifra">'+money(g.gross,g.unknownGross)+(m&&m.units?' <small>'+m.units+'u</small>':"")+'</div></div>')
+          +'</div><div class="cifra">'+money(amounts.gross,amounts.unknownGross,receiptCount)+(m&&m.units?' <small>'+m.units+'u</small>':"")+'</div></div>')
         +'<div><div class="rotulo">'+(es?"Comisiones":"Commissions")+'</div><div class="cifra">'
-          +money(g.commission,g.unknownCommission)+'</div></div>'+houseKeepsHtml+heldHtml+pendHtml+'</div>'
+          +money(amounts.commission,amounts.unknownCommission,receiptCount)+'</div></div>'+houseKeepsHtml+heldHtml+pendHtml+'</div>'
         +flechaHtml+sheetBtn+rackPayBtn
         +'<span style="display:inline-block;margin-top:6px;font-size:13px;color:var(--ink-soft);">'+g.count+' '+(es?"ventas":"sales")+'</span>'
         +'</summary><div data-comm-details data-loaded="'+(isRaw?rawBatch.length:0)+'" style="padding-top:8px;">'+rawHtml+'</div>'
@@ -8097,8 +8101,8 @@ function resumenComisionesGlobalHtml(sales){
     +(es?("Mostrar más ("+moreRemaining+" restantes)"):("Show more ("+moreRemaining+" remaining)"))+'</button></div>'):"";
   return '<section data-commissions-summary="all" data-commissions-current-view="'+group+'">'
     +_filtrosCard+warnings+'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:0 0 16px;">'
-    +tile(es?"Total de comisiones":"Total commissions",money(totals.commission,totals.unknownCommission))
-    +tile(es?"Ventas brutas":"Gross sales",money(totals.gross,totals.unknownGross))
+    +tile(es?"Total de comisiones":"Total commissions",money(totals.commission,totals.unknownCommission,totals.count+totals.conflicts))
+    +tile(es?"Ventas brutas":"Gross sales",money(totals.gross,totals.unknownGross,totals.count+totals.conflicts))
     +houseTotalTile
     +tile(es?"Ventas":"Sales",String(totals.count))+'</div>'
     +'<h3 class="seccion" style="font-size:16px;margin:0 0 10px;">'+titles[group]+'</h3>'
@@ -8108,10 +8112,13 @@ function resumenComisionesGlobalHtml(sales){
     +'</section>';
 }
 function _ocFilaVentaRawHtml(v,es,money){
+  const reason=v.splitMismatch?(es?"Reparto inconsistente":"Split mismatch"):(es?"Sin importe registrado":"No amount recorded");
+  const commission=Number.isFinite(v.commission)?money(v.commission):
+    '<span role="img" aria-label="'+reason+'" title="'+reason+'">'+(v.splitMismatch?(es?"No cuadra":"Mismatch"):"—")+'</span>';
   const s=window._ocComHistorySaleById&&window._ocComHistorySaleById.get(String(v.id||""));
   if(!s)return '<div style="padding:6px 0;border-top:1px solid var(--hairline,#E8ECF2);font-size:13px;display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;">'
     +'<span>'+escHtml(v.day||v.id||"")+'</span>'
-    +'<span>'+money(v.commission)+'</span></div>';
+    +'<span>'+commission+'</span></div>';
   const cant=Number(s.cantidad)||1;
   const prod=s.productoNombre?cant+"× "+s.productoNombre+(s.sku?" ("+s.sku+")":""):"";
   const meta=[s.ubicacionNombre?(es?"Percha: ":"Rack: ")+s.ubicacionNombre:"",
@@ -8125,9 +8132,9 @@ function _ocFilaVentaRawHtml(v,es,money){
     +(prod?' · <span>'+escHtml(prod)+'</span>':"")
     +(meta?'<div style="font-size:13px;color:var(--ink-soft);">'+escHtml(meta)+'</div>':"")
     +'</div>'
-    +'<div style="text-align:right;white-space:nowrap;">'
+    +'<div style="text-align:right;white-space:normal;">'
     +(v.gross!=null?'<span style="color:var(--ink-soft);margin-right:8px;">'+(es?"Bruto: ":"Gross: ")+money(v.gross)+'</span>':"")
-    +'<strong>'+(es?"Comisión: ":"Commission: ")+money(v.commission)+'</strong></div></div>';
+    +'<strong>'+(es?"Comisión: ":"Commission: ")+commission+'</strong></div></div>';
 }
 function filtrarComisionesGlobal(valor){
   window._ocBuscaComisionProducto=String(valor||"");
@@ -8256,9 +8263,8 @@ function mostrarDetalleComisiones(panel,more){
   const next=rows.slice(loaded,loaded+80);
   if(next.length){
     const es=document.documentElement.lang==="es";
-    const money=(v)=>v===null||!Number.isFinite(v)?(es?"Por verificar":"Needs review"):fmtMoney(v);
     target.insertAdjacentHTML("beforeend",next.map(function(v){
-      return _ocFilaVentaRawHtml(v,es,money);
+      return _ocFilaVentaRawHtml(v,es,fmtMoney);
     }).join(""));
     target.dataset.loaded=String(loaded+next.length);
   }

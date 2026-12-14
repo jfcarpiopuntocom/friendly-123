@@ -1,10 +1,10 @@
 {
-  "version": "v0.9.84",
-  "fecha": "2026-12-13",
-  "changelog": "v0.9.84: Ola D — escape auditado 409 de planes, banner de operaciones pendientes tras corte, guardia de sesión y centavos en carrito, ocAlert/ocConfirm + checkpoints pre-restauración en Avanzado y watchdog de ObjectURL en Perchas.",
+  "version": "v0.9.85",
+  "fecha": "2026-12-14",
+  "changelog": "Comisiones muestra el subtotal confirmado y cuántos importes faltan. Distingue los ceros registrados de las ventas sin importe y los repartos inconsistentes.",
   "requerida": false,
-  "shell": "f123-shell-v984",
+  "shell": "f123-shell-v985",
   "apagar": [],
-  "releaseName": "v0.9.84",
-  "cacheGeneration": "golden522"
+  "releaseName": "v0.9.85",
+  "cacheGeneration": "golden523"
 }

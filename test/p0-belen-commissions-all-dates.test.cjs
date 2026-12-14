@@ -44,7 +44,7 @@ test('C136: incomplete money stays explicitly unverified instead of a fabricated
  const missing=[{id:'m',fecha:'2026-11-21T10:00:00Z',productoNombre:'Crédito',cantidad:1,precioUnit:20}];
  const x=report.project({sales:missing,lang:'es'});
  assert.equal(x.totals.unknownCommission,1);
- assert.match(report.render({sales:missing,lang:'es'}),/Por verificar/);
+ assert.match(report.render({sales:missing,lang:'es'}),/— · 1 sin confirmar/);
 });
 test('C136: both published pages load same verified projection and default to all dates',()=>{
  const app=src('src/app/app-inline-01.js'),dash=src('src/dashboard/dashboard-main.js');

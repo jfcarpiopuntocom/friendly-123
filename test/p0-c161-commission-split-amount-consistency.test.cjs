@@ -20,7 +20,7 @@ test('C161 RED: mismatch of explicit split vs receipt commission is flagged, nev
   assert.equal(x.totals.unknownCommission,1,'whole-sale commission sum is not verified');
   assert.ok(x.groups.every(g=>g.unknownCommission>0),'no misleading exact per-payee amount');
   assert.match(report.render({sales:[bad],group,lang:'es'}),/role="alert"/);
-  assert.match(report.render({sales:[bad],group,lang:'es'}),/Por verificar/);
+  assert.match(report.render({sales:[bad],group,lang:'es'}),/— · 1 sin confirmar/);
  }
 });
 test('C161: missing or unsafe payee amount is also fail-closed, not quietly coerced to zero',()=>{

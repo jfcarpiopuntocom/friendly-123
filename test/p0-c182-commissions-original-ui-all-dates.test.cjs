@@ -50,7 +50,7 @@ test('C182 grouped views preserve all dates, same old cards for customer/associa
 });
 test('C182 no false zero for unknown amounts',()=>{
  const html=present([{id:'uncertain',fechaLocal:'2026-11-01',productoId:'u',productoNombre:'Gift',cantidad:1,precioUnit:15}], 'producto','es');
- assert.match(html,/Por verificar/);
+ assert.match(html,/—<small[^>]*>1 sin confirmar/);
  assert.doesNotMatch(html,/<div class="cifra">\$0\.00<\/div>/);
 });
 test('C182 5 view switches, never mandatory month or date filter',()=>{

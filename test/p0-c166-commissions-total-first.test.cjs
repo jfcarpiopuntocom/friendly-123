@@ -40,7 +40,7 @@ test('C169 P0: authentic commission total is the FIRST and largest KPI, date fil
    assert.match(grouped,/\$35[,.]00/);
  }
  const uncertain=report.render({sales:[{id:'unknown',fechaLocal:'2026-11-13',cantidad:1,precioUnit:20}],lang:'es'});
- assert.match(uncertain,/Por verificar/,'never fabricate zero when commission is unknown');
+ assert.match(uncertain,/— · 1 sin confirmar/,'never fabricate zero when commission is unknown');
 });
 
 test('C166: grouping remains optional by month, product, client and associate',()=>{
