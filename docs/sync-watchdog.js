@@ -305,8 +305,12 @@
       if (_snapTimer) return;
       // snapshot inicial (si hay datos) y luego periódico
       guardarSnapshot();
-      _snapTimer = setInterval(function () { guardarSnapshot(); }, SNAP_INTERVALO_MS);
+      _snapTimer = setInterval(function () {
+        if (typeof document !== "undefined" && document.hidden) return;
+        guardarSnapshot();
+      }, SNAP_INTERVALO_MS);
       _checkTimer = setInterval(function () {
+        if (typeof document !== "undefined" && document.hidden) return;
         var res = verificarConsistencia();
         if (res.accion === "resincronizar") ejecutarReSync();
       }, CHECK_INTERVALO_MS);
@@ -315,6 +319,14 @@
         window.addEventListener("oc-catalogo-cambiado", function () { guardarSnapshot(); });
         window.addEventListener("oc-equipo-cambiado", function () { guardarSnapshot(); });
         window.addEventListener("oc-checkpoint-restaurado", function () { guardarSnapshot(); });
+        if (typeof document !== "undefined" && document.addEventListener) {
+          document.addEventListener("visibilitychange", function () {
+            if (!document.hidden) {
+              var res = verificarConsistencia();
+              if (res.accion === "resincronizar") ejecutarReSync();
+            }
+          });
+        }
       } catch (_) {}
     } catch (_) {}
   }

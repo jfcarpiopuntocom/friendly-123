@@ -1887,7 +1887,10 @@
     window.addEventListener("visibilitychange", drenarPendientesYjs);
     window.addEventListener("oc-op-20-recibo", drenarPendientesYjs);
     window.addEventListener("oc-ops-20-terminales", drenarPendientesYjs);
-    setInterval(drenarPendientesYjs, 2000);
+    setInterval(function () {
+      if (typeof document !== "undefined" && document.hidden) return;
+      drenarPendientesYjs();
+    }, 2000);
   } catch (_) {}
 
   // --- Puente con mock-backend.js: emitirOpStock(tipo, payload) llama aqui ---
