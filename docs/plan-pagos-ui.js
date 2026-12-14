@@ -1613,7 +1613,7 @@ function canonicalPaymentJSON(dato){
         '<button type="button" class="pp-btn gris" id="pp-an-cancel">' + (es ? "Dejarlo como está" : "Leave it as is") + '</button>' +
         '<p class="pp-msg" id="pp-an-msg" role="status"></p>' +
       '</div>';
-    var retirarFormulario = focoFormulario(m);
+    var retirarFormulario = typeof focoFormulario === "function" ? focoFormulario(m) : function () { try { m.remove(); } catch (_) {} };
     document.body.appendChild(m);
     var enCursoAbono = false;
     function cerrar() { if (enCursoAbono) return; document.removeEventListener("keydown", onKey, true); retirarFormulario(); }
