@@ -268,18 +268,35 @@
     return resultado;
   }
 
+  function _bsAlert(en, es) {
+    var isEs = false;
+    try { isEs = !!(window.OCI18n && window.OCI18n.locale && String(window.OCI18n.locale()).startsWith("es")); } catch (_) {}
+    var msg = isEs ? es : en;
+    if (typeof window.ocAlert === "function") return window.ocAlert(msg);
+    try { alert(msg); } catch (_) {}
+  }
+
   async function correrRespaldo(silencioso) {
     const prefs = getPrefs();
     if (!prefs.canalEmail && !prefs.canalWhatsapp) {
-      alert("Choose at least one channel (email and/or WhatsApp) in Advanced before backing up.");
+      _bsAlert(
+        "Choose at least one channel (email and/or WhatsApp) in Advanced before backing up.",
+        "Elige al menos un canal (correo y/o WhatsApp) en Avanzado antes de respaldar."
+      );
       return;
     }
     if (prefs.canalEmail && !prefs.email) {
-      alert("Enter your preferred email in Advanced before backing up.");
+      _bsAlert(
+        "Enter your preferred email in Advanced before backing up.",
+        "Escribe tu correo preferido en Avanzado antes de respaldar."
+      );
       return;
     }
     if (prefs.canalWhatsapp && !waEsValido(prefs.whatsapp)) {
-      alert("Your WhatsApp number in Advanced looks incomplete (include country code). Fix it before backing up.");
+      _bsAlert(
+        "Your WhatsApp number in Advanced looks incomplete (include country code). Fix it before backing up.",
+        "Tu número de WhatsApp en Avanzado parece incompleto (incluye el código de país). Corrígelo antes de respaldar."
+      );
       return;
     }
     // No navigator.onLine check — mock-backend intercepts fetch locally, no internet needed.
@@ -287,7 +304,10 @@
     try {
       info = await construirArchivoRespaldo();
     } catch (e) {
-      alert("Could not generate backup: " + e.message);
+      _bsAlert(
+        "Could not generate backup: " + e.message,
+        "No se pudo generar el respaldo: " + e.message
+      );
       return;
     }
 

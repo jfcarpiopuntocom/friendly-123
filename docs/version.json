@@ -1,10 +1,10 @@
 {
-  "version": "v0.9.85",
+  "version": "v0.9.86",
   "fecha": "2026-12-13",
-  "changelog": "v0.9.85: Accesibilidad y teclado en fiados y abonos (conservar foco en modales, restaurar al trigger, anunciar recibos en región live ARIA y reservar Guardando para ejecución real).",
+  "changelog": "v0.9.86: Ola E — modal accesible ocPrompt con enmascarado para claves de backup y PINs, ocAlert ES/EN en backup-scheduler y pausa de timers de sync/watchdog en segundo plano.",
   "requerida": false,
-  "shell": "f123-shell-v985",
+  "shell": "f123-shell-v986",
   "apagar": [],
-  "releaseName": "v0.9.85",
-  "cacheGeneration": "golden523"
+  "releaseName": "v0.9.86",
+  "cacheGeneration": "golden524"
 }
