@@ -40,8 +40,13 @@ test('Owner screen and explicit edit use the confirmed credential despite stale 
   // A legacy peer may already carry the requested PIN in pinsRol while the
   // separate explicit credential still holds its previous value.
   await page.evaluate(()=>OCYjs.meta.set('pinsRol',{owner:'846',emp:'583',acct:'914'}));
-  const replies=['846','846',null];page.on('dialog',d=>{const answer=replies.shift();return answer==null?d.dismiss():d.accept(answer);});
   await page.locator('[data-pin-edit="owner"]').click();
+  for(const answer of ['846','846',null]){
+   const inp=page.locator('#oc-av-prompt-inp');
+   await inp.waitFor({state:'visible'});
+   if(answer==null){await page.keyboard.press('Escape');}
+   else{await inp.fill(answer);await page.keyboard.press('Enter');}
+  }
   await page.waitForFunction(()=>document.getElementById('oc-codes-msg')?.textContent.trim());
   const after=await page.evaluate(async id=>({
    confirmed:OCYjs.meta.get('ownerPinConfirmado'),role:await OCSecure.identificarPin('846'),
