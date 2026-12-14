@@ -392,13 +392,14 @@ var _avxEsDefer = !!(document.currentScript && document.currentScript.defer);
       texto = (texto || "").trim();
       if (texto.indexOf("OCSYNC1:") !== 0) return { ok: false, motivo: "This text is not a valid sync package." };
       if (texto.length > MANUAL_MAX_BYTES) return { ok: false, motivo: "This package is too large to be valid." };
+      const _safeParse = (s) => (window.F123SafeJson && typeof window.F123SafeJson.parse === "function") ? window.F123SafeJson.parse(s) : JSON.parse(s);
       let paquete;
-      try { paquete = JSON.parse(decodeURIComponent(escape(atob(texto.slice(8))))); } catch (_) { return { ok: false, motivo: "The package is corrupted or incomplete." }; }
+      try { paquete = _safeParse(decodeURIComponent(escape(atob(texto.slice(8))))); } catch (_) { return { ok: false, motivo: "The package is corrupted or incomplete." }; }
       if (!paquete || paquete.v !== 1 || typeof paquete.blob !== "string" || typeof paquete.device !== "string") return { ok: false, motivo: "The package does not have the expected format." };
       if (paquete.device === deviceId()) return { ok: false, motivo: "This package is from this same device." };
       const texto2 = await window.OCSecure.descifrarSync(paquete.blob);
       if (!texto2) return { ok: false, motivo: "Could not decrypt (is this from the same business, with the same owner PIN activated here?)." };
-      let ops = []; try { ops = JSON.parse(texto2); } catch (_) {}
+      let ops = []; try { ops = _safeParse(texto2); } catch (_) {}
       if (!Array.isArray(ops)) return { ok: false, motivo: "The package content is not a valid list of operations." };
       if (!ops.length) return { ok: true, recibido: 0 };
       await reproducir(ops);
@@ -3248,7 +3249,8 @@ var _avxEsDefer = !!(document.currentScript && document.currentScript.defer);
     $("oc-importar-file").addEventListener("change", async (e) => {
       const file = e.target.files[0]; if (!file) return;
       try {
-        let paquete = JSON.parse(await file.text());
+        const _safeParse = (s) => (window.F123SafeJson && typeof window.F123SafeJson.parse === "function") ? window.F123SafeJson.parse(s) : JSON.parse(s);
+        let paquete = _safeParse(await file.text());
         if (paquete.amigableRespaldoCifrado) {
           const clave = await _avPrompt(
             _avEs()
@@ -3261,7 +3263,7 @@ var _avxEsDefer = !!(document.currentScript && document.currentScript.defer);
           if (!texto) { msg("oc-respaldo-msg", "Wrong key or damaged file.", "var(--rojo)"); e.target.value = ""; return; }
           const checksumOk = paquete.checksum ? (await window.OCSecure.hashTexto(texto)) === paquete.checksum : true;
           if (!checksumOk) { msg("oc-respaldo-msg", "Content does not match its checksum — file may be corrupted.", "var(--rojo)"); e.target.value = ""; return; }
-          paquete = JSON.parse(texto);
+          paquete = _safeParse(texto);
         } else if (paquete.checksum) {
           const { checksum, ...resto } = paquete;
           const ok = (await window.OCSecure.hashTexto(JSON.stringify(resto))) === checksum;

@@ -1,10 +1,10 @@
 {
-  "version": "v0.9.87",
+  "version": "v0.9.88",
   "fecha": "2026-12-14",
-  "changelog": "v0.9.87 · Comisiones muestra el subtotal confirmado y cuántos importes faltan. Distingue los ceros registrados de las ventas sin importe y los repartos inconsistentes.",
+  "changelog": "v0.9.88 · Ola F: bloqueo persistente de PIN y subclave contable, saneamiento anti-prototype-pollution en JSON externo, verificación SHA-256 en cargador remoto, candado anti doble-toque en cobros, reparto Hamilton al centavo y cierre suave de meses cerrados.",
   "requerida": false,
-  "shell": "f123-shell-v987",
+  "shell": "f123-shell-v988",
   "apagar": [],
-  "releaseName": "v0.9.87",
-  "cacheGeneration": "golden525"
+  "releaseName": "v0.9.88",
+  "cacheGeneration": "golden526"
 }

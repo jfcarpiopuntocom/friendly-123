@@ -82,21 +82,76 @@
    *   ejecutarEscaneo()
    *   abrirAltaProducto()
    */
+  // #41 Global Idempotent Money-Button Lock (Ola F): prevents accidental double-tap
+  // on async money/stock actions without altering normal single-tap behavior.
+  var _locksEnVuelo = Object.create(null);
+  var _lockStats = { dedup: 0, runs: 0 };
+  var MONEY_LOCK_TTL_MS = 15000;
+  function _lockActivo(key) {
+    var ts = _locksEnVuelo[key];
+    if (!ts) return false;
+    if (Date.now() - ts > MONEY_LOCK_TTL_MS) { delete _locksEnVuelo[key]; return false; }
+    return true;
+  }
+  function _moneyLockRun(key, fn, btn) {
+    var k = String(key || "default");
+    if (_lockActivo(k)) {
+      _lockStats.dedup += 1;
+      try {
+        if (global.F123Diag && typeof global.F123Diag.record === "function") {
+          global.F123Diag.record("MONEY_LOCK_DEDUP", { key: k });
+        }
+      } catch (_) {}
+      return undefined;
+    }
+    _locksEnVuelo[k] = Date.now();
+    _lockStats.runs += 1;
+    var prevDisabled = null;
+    if (btn && typeof btn === "object") {
+      try {
+        prevDisabled = !!btn.disabled;
+        btn.disabled = true;
+        if (btn.setAttribute) btn.setAttribute("aria-busy", "true");
+      } catch (_) {}
+    }
+    function liberar() {
+      delete _locksEnVuelo[k];
+      if (btn && typeof btn === "object") {
+        try {
+          btn.disabled = !!prevDisabled;
+          if (btn.removeAttribute) btn.removeAttribute("aria-busy");
+        } catch (_) {}
+      }
+    }
+    var res;
+    try { res = fn(); } catch (err) { liberar(); throw err; }
+    if (res && typeof res.then === "function") {
+      return res.then(function (v) { liberar(); return v; }, function (e) { liberar(); throw e; });
+    }
+    liberar();
+    return res;
+  }
+  global.F123MoneyLock = {
+    run: _moneyLockRun,
+    isLocked: _lockActivo,
+    stats: function () { return { dedup: _lockStats.dedup, runs: _lockStats.runs }; }
+  };
+
   var WRAP_MAP = [
-    { fnName: "venderUno", eventPrefix: "venta_rapida", mapArgs: function (a) { return { productoId: a[0] }; } },
-    { fnName: "confirmarVentaConInfo", eventPrefix: "venta", mapArgs: function (a) { return { productoId: a[0], esTicket: !!a[1] }; } },
+    { fnName: "venderUno", eventPrefix: "venta_rapida", moneyLock: true, mapArgs: function (a) { return { productoId: a[0] }; } },
+    { fnName: "confirmarVentaConInfo", eventPrefix: "venta", moneyLock: true, mapArgs: function (a) { return { productoId: a[0], esTicket: !!a[1] }; } },
     { fnName: "ajustar", eventPrefix: "stock_ajuste", mapArgs: function (a) { return { productoId: a[0], delta: a[1] }; } },
     { fnName: "crearProductoNuevo", eventPrefix: "producto_alta", mapArgs: function (a) { return { codigoEscaneado: a[0] || null }; } },
     { fnName: "guardarEdicionProducto", eventPrefix: "producto_edicion", mapArgs: function (a) { return { productoId: a[0] }; } },
-    { fnName: "eliminarProductoUI", eventPrefix: "producto_eliminacion", mapArgs: function (a) { return { productoId: a[0] }; } },
-    { fnName: "solicitarTransferencia", eventPrefix: "transferencia", mapArgs: function (a) { return { origenId: a[0], destinoId: a[1], cantidad: a[2] }; } },
+    { fnName: "eliminarProductoUI", eventPrefix: "producto_eliminacion", moneyLock: true, mapArgs: function (a) { return { productoId: a[0] }; } },
+    { fnName: "solicitarTransferencia", eventPrefix: "transferencia", moneyLock: true, mapArgs: function (a) { return { origenId: a[0], destinoId: a[1], cantidad: a[2] }; } },
     { fnName: "abrirEtiqueta", eventPrefix: "etiqueta_apertura", mapArgs: function (a) { return { productoId: a[0] }; } },
     { fnName: "imprimirSoloBarcode", eventPrefix: "impresion_barcode", mapArgs: function (a) { return { producto: a[1] && (a[1].sku || a[1].nombre) || null }; } },
     { fnName: "guardarBarcodeComoImagen", eventPrefix: "exportacion_barcode", mapArgs: function (a) { return { producto: a[1] && (a[1].sku || a[1].nombre) || null }; } },
     { fnName: "evaluarCliente", eventPrefix: "cliente_evaluacion", mapArgs: function (a) { return { clienteId: a[0], campo: a[1], valor: a[2] }; } },
     { fnName: "despedirCliente", eventPrefix: "cliente_despido", mapArgs: function (a) { return { clienteId: a[0], nombre: a[1] }; } },
     { fnName: "reactivarCliente", eventPrefix: "cliente_reactivacion", mapArgs: function (a) { return { clienteId: a[0], nombre: a[1] }; } },
-    { fnName: "marcarComisionPagada", eventPrefix: "comision_pago", mapArgs: function (a) { return { ubicacionId: a[0], promotorNombre: a[1], monto: a[2] }; } },
+    { fnName: "marcarComisionPagada", eventPrefix: "comision_pago", moneyLock: true, mapArgs: function (a) { return { ubicacionId: a[0], promotorNombre: a[1], monto: a[2] }; } },
     { fnName: "ejecutarEscaneo", eventPrefix: "escaneo", mapArgs: function () { return {}; } },
     { fnName: "abrirAltaProducto", eventPrefix: "producto_alta_apertura", mapArgs: function () { return {}; } }
   ];
@@ -134,51 +189,51 @@
     if (original.__amgWrapped__) return;
 
     var wrapped = function () {
+      var self = this;
       var args = Array.prototype.slice.call(arguments);
       var payload;
       try { payload = spec.mapArgs(args); } catch (_) { payload = null; }
-      var t0 = (global.performance && global.performance.now) ? global.performance.now() : Date.now();
-
-      Bus.emit(spec.eventPrefix + ":iniciado", payload);
-
-      var result;
-      try {
-        result = original.apply(this, args);
-      } catch (syncErr) {
-        // La función original es en su mayoría async (devuelve Promise),
-        // pero por si alguna lanza síncrono, lo cubrimos igual.
-        var dur0 = ((global.performance && global.performance.now) ? global.performance.now() : Date.now()) - t0;
-        Bus.emit(spec.eventPrefix + ":error", { payload: payload, durationMs: dur0, error: String(syncErr && syncErr.message || syncErr) });
-        throw syncErr; // comportamiento original intacto: el error sigue propagándose igual que antes
-      }
-
-      if (result && typeof result.then === "function") {
-        return result.then(
-          function (value) {
-            var dur = ((global.performance && global.performance.now) ? global.performance.now() : Date.now()) - t0;
-            // resultado: el estado en que QUEDO el producto tras la accion.
-            // Sin esto, un hecho de venta dice "se vendio algo del producto X"
-            // pero no cuanto, y reconciliacion.js no puede reconstruir el
-            // inventario — solo contar acciones. Con el stock resultante, dos
-            // hechos consecutivos del mismo producto permiten deducir el
-            // movimiento real aunque la cantidad no viniera en los argumentos.
-            // Se extrae por lista blanca y dentro de try/catch: un resultado con
-            // forma inesperada NO puede romper una venta.
-            Bus.emit(spec.eventPrefix + ":completado", { payload: payload, durationMs: Math.round(dur), resultado: resumirResultado(value) });
-            return value;
-          },
-          function (err) {
-            var dur = ((global.performance && global.performance.now) ? global.performance.now() : Date.now()) - t0;
-            Bus.emit(spec.eventPrefix + ":error", { payload: payload, durationMs: Math.round(dur), error: String(err && err.message || err) });
-            throw err; // re-lanzar intacto: quien llame a venderUno(id) sigue viendo el mismo comportamiento de siempre
+      var lockKey = spec.moneyLock ? (spec.fnName + ":" + String(args[0] == null ? "" : args[0])) : null;
+      if (lockKey && _lockActivo(lockKey)) {
+        _lockStats.dedup += 1;
+        Bus.emit(spec.eventPrefix + ":dedup", payload);
+        try {
+          if (global.F123Diag && typeof global.F123Diag.record === "function") {
+            global.F123Diag.record("MONEY_LOCK_DEDUP", { key: lockKey });
           }
-        );
+        } catch (_) {}
+        return undefined;
       }
-
-      // Función síncrona sin promesa (ej. imprimirSoloBarcode).
-      var durSync = ((global.performance && global.performance.now) ? global.performance.now() : Date.now()) - t0;
-      Bus.emit(spec.eventPrefix + ":completado", { payload: payload, durationMs: Math.round(durSync) });
-      return result;
+      var runInner = function () {
+        var t0 = (global.performance && global.performance.now) ? global.performance.now() : Date.now();
+        Bus.emit(spec.eventPrefix + ":iniciado", payload);
+        var result;
+        try {
+          result = original.apply(self, args);
+        } catch (syncErr) {
+          var dur0 = ((global.performance && global.performance.now) ? global.performance.now() : Date.now()) - t0;
+          Bus.emit(spec.eventPrefix + ":error", { payload: payload, durationMs: dur0, error: String(syncErr && syncErr.message || syncErr) });
+          throw syncErr;
+        }
+        if (result && typeof result.then === "function") {
+          return result.then(
+            function (value) {
+              var dur = ((global.performance && global.performance.now) ? global.performance.now() : Date.now()) - t0;
+              Bus.emit(spec.eventPrefix + ":completado", { payload: payload, durationMs: Math.round(dur), resultado: resumirResultado(value) });
+              return value;
+            },
+            function (err) {
+              var dur = ((global.performance && global.performance.now) ? global.performance.now() : Date.now()) - t0;
+              Bus.emit(spec.eventPrefix + ":error", { payload: payload, durationMs: Math.round(dur), error: String(err && err.message || err) });
+              throw err;
+            }
+          );
+        }
+        var durSync = ((global.performance && global.performance.now) ? global.performance.now() : Date.now()) - t0;
+        Bus.emit(spec.eventPrefix + ":completado", { payload: payload, durationMs: Math.round(durSync) });
+        return result;
+      };
+      return lockKey ? _moneyLockRun(lockKey, runInner, null) : runInner();
     };
     wrapped.__amgWrapped__ = true;
     wrapped.__amgOriginal__ = original;

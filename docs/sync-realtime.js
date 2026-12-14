@@ -305,11 +305,16 @@
     paquete.set(iv, 0); paquete.set(new Uint8Array(cif), iv.length);
     return paquete.buffer;
   }
+  function _safeJsonParse(s) {
+    return (typeof window !== "undefined" && window.F123SafeJson && typeof window.F123SafeJson.parse === "function")
+      ? window.F123SafeJson.parse(s)
+      : JSON.parse(s);
+  }
   async function descifrar(clave, buffer) {
     const bytes = new Uint8Array(buffer);
     const iv = bytes.slice(0, 12), cif = bytes.slice(12);
     const claro = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, clave, cif);
-    return JSON.parse(new TextDecoder().decode(claro));
+    return _safeJsonParse(new TextDecoder().decode(claro));
   }
 
   /* AUTO-CARGA DEL INVENTARIO EN UN DISPOSITIVO NUEVO (JFC 2026-08-25).
@@ -601,7 +606,7 @@
       // que espera en FIFO a que descifren y apliquen los frames previos del mismo pull.
       if (typeof ev.data === "string") {
         try {
-          const msg = JSON.parse(ev.data);
+          const msg = _safeJsonParse(ev.data);
           if (msg && msg.k === "persist-result") {
             if (ws.peerOnly && ev.peerAccepted !== true) return;
             if (msg.kind === "op" && msg.ok === true &&
@@ -639,7 +644,7 @@
           codigoCuadernoActivo() !== codigoNorm) return;
       if (typeof ev.data === "string") {
         try {
-          const msg = JSON.parse(ev.data);
+          const msg = _safeJsonParse(ev.data);
           if (msg && msg.k === "pull-page" && msg.v === 2) recibirPaginaPull(msg);
         } catch (_) {}
         return;

@@ -42,6 +42,36 @@
 (function () {
   "use strict";
 
+  // #30 Prototype Pollution Stripper (Ola F): installed before any early return so
+  // untrusted JSON parsing is always hardened even if localStorage is blocked.
+  if (!window.F123SafeJson) {
+    var _esClavePeligrosa = function (k) {
+      return k === "__proto__" || k === "constructor" || k === "prototype";
+    };
+    var _stripProto = function (val, depth) {
+      if (!val || typeof val !== "object" || (depth || 0) > 40) return val;
+      if (Array.isArray(val)) {
+        for (var i = 0; i < val.length; i++) _stripProto(val[i], (depth || 0) + 1);
+        return val;
+      }
+      var keys = Object.keys(val);
+      for (var j = 0; j < keys.length; j++) {
+        var k = keys[j];
+        if (_esClavePeligrosa(k)) { try { delete val[k]; } catch (_) {} continue; }
+        _stripProto(val[k], (depth || 0) + 1);
+      }
+      return val;
+    };
+    window.F123SafeJson = {
+      parse: function (text) {
+        return JSON.parse(text, function (k, v) {
+          return _esClavePeligrosa(k) ? undefined : v;
+        });
+      },
+      strip: function (obj) { return _stripProto(obj, 0); }
+    };
+  }
+
   /* GUARD DE REENTRADA (JFC 2026-08-18). Este modulo REEMPLAZA
      window.localStorage por un shim que antepone el prefijo de la app. Si por
      un descuido el <script> quedara dos veces en la pagina, la segunda pasada

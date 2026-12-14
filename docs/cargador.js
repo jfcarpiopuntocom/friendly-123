@@ -46,7 +46,35 @@
 
   var CLAVE = "f123_origen_codigo";
   var TIMEOUT_MS = 8000;
-  var estado = { origen: "", modo: "local", cargados: [], caidas: 0, desfase: null, listo: false, error: "" };
+  var estado = { origen: "", modo: "local", cargados: [], caidas: 0, sriFallos: 0, desfase: null, listo: false, error: "" };
+  var _manifestProm = null;
+
+  function leerManifestLocal() {
+    if (_manifestProm) return _manifestProm;
+    if (!global.fetch) return Promise.resolve(null);
+    _manifestProm = global.fetch("./version-manifest.json", { cache: "no-store" })
+      .then(function (r) { return r && r.ok ? r.json() : null; })
+      .catch(function () { return null; });
+    return _manifestProm;
+  }
+
+  function sha256HexLf(texto) {
+    try {
+      var subtle = global.crypto && global.crypto.subtle;
+      if (!subtle || typeof subtle.digest !== "function" || typeof TextEncoder === "undefined") return Promise.resolve(null);
+      var bytes = new TextEncoder().encode(String(texto || "").replace(/\r\n/g, "\n"));
+      return subtle.digest("SHA-256", bytes).then(function (buf) {
+        var arr = new Uint8Array(buf), out = "";
+        for (var i = 0; i < arr.length; i++) out += (arr[i] < 16 ? "0" : "") + arr[i].toString(16);
+        return "sha256-" + out;
+      }).catch(function () { return null; });
+    } catch (_) { return Promise.resolve(null); }
+  }
+
+  function claveManifest(archivo) {
+    var s = String(archivo || "").trim();
+    return s.indexOf("./") === 0 ? s : "./" + s.replace(/^\/+/, "");
+  }
 
   function documento() { return global.document; }
 
@@ -118,8 +146,54 @@
           resolver({ archivo: archivo, desde: "ninguno" });
         });
       }
+      function cargarRemotoVerificado(src, alFallar) {
+        var subtleOk = !!(global.fetch && global.crypto && global.crypto.subtle && typeof global.crypto.subtle.digest === "function" && typeof TextEncoder !== "undefined");
+        if (!subtleOk) { insertar(src, true, alFallar); return; }
+        leerManifestLocal().then(function (man) {
+          var esperado = man && man.files ? man.files[claveManifest(archivo)] : null;
+          if (!esperado || typeof esperado !== "string" || esperado.indexOf("sha256-") !== 0) {
+            insertar(src, true, alFallar);
+            return;
+          }
+          var ctrl = typeof AbortController === "function" ? new AbortController() : null;
+          var tFetch = null;
+          try { tFetch = global.setTimeout(function () { try { if (ctrl) ctrl.abort(); } catch (_) {} }, timeoutMs); } catch (_) {}
+          global.fetch(src, { mode: "cors", cache: "no-store", signal: ctrl ? ctrl.signal : undefined })
+            .then(function (r) {
+              if (tFetch) { try { global.clearTimeout(tFetch); } catch (_) {} }
+              if (!r || !r.ok) { alFallar(); return; }
+              return r.text().then(function (codigo) {
+                return sha256HexLf(codigo).then(function (actual) {
+                  if (!actual || actual !== esperado) {
+                    estado.sriFallos += 1;
+                    try {
+                      if (global.F123Diag && typeof global.F123Diag.record === "function") {
+                        global.F123Diag.record("CARGADOR_SRI_MISMATCH", { archivo: claveManifest(archivo) });
+                      }
+                    } catch (_) {}
+                    alFallar();
+                    return;
+                  }
+                  try {
+                    var s = d.createElement("script");
+                    s.textContent = codigo;
+                    (d.head || d.documentElement || d.body).appendChild(s);
+                    estado.cargados.push({ archivo: archivo, desde: "remoto", sri: true, ms: t0 ? Date.now() - t0 : 0 });
+                    resolver({ archivo: archivo, desde: "remoto", sri: true });
+                  } catch (_) {
+                    alFallar();
+                  }
+                });
+              });
+            })
+            .catch(function () {
+              if (tFetch) { try { global.clearTimeout(tFetch); } catch (_) {} }
+              alFallar();
+            });
+        }).catch(function () { insertar(src, true, alFallar); });
+      }
       if (origen) {
-        insertar(rutaRemota(origen, archivo), true, function () {
+        cargarRemotoVerificado(rutaRemota(origen, archivo), function () {
           estado.caidas += 1;
           local();
         });
@@ -145,7 +219,7 @@
   }
 
   function estadoCopia() {
-    return { origen: estado.origen, retenido: estado.retenido || "", modo: estado.modo, cargados: estado.cargados.slice(), caidas: estado.caidas, desfase: estado.desfase, listo: estado.listo, error: estado.error };
+    return { origen: estado.origen, retenido: estado.retenido || "", modo: estado.modo, cargados: estado.cargados.slice(), caidas: estado.caidas, sriFallos: estado.sriFallos || 0, desfase: estado.desfase, listo: estado.listo, error: estado.error };
   }
 
   /* CANDADO DE SHELL (JFC 2026-09-25, plan canarios F0). Con dos canales
