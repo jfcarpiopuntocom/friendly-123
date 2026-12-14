@@ -377,7 +377,8 @@
           $("pp-frec").value = acuerdo.frecuencia;
           $("pp-desde").value = acuerdo.primerVencimiento;
           $("pp-gracia").value = acuerdo.avisarDesdeDias;
-          if (!Number.isSafeInteger(acuerdo.numCuotas) || acuerdo.numCuotas < 1 ||
+          if ((acuerdo.repartoCuotas !== undefined && acuerdo.repartoCuotas !== "resto-final-v1") ||
+              !Number.isSafeInteger(acuerdo.numCuotas) || acuerdo.numCuotas < 1 ||
               !$("pp-frec").value || !$("pp-desde").value ||
               !Number.isFinite(acuerdo.avisarDesdeDias) || acuerdo.avisarDesdeDias < 0)
             throw new Error("Invalid pending terms");
@@ -425,24 +426,44 @@
       if (previo && monto === previo.monto) return true;
       return monto > 0 && Number.isSafeInteger(Math.round(monto * 100)) && Math.round(monto * 100) / 100 === monto;
     }
+    function politicaAnterior() {
+      var intento = apertura && (apertura.value || apertura.plan);
+      return !!(intento && intento.planAcordado && intento.planAcordado.repartoCuotas === undefined);
+    }
+    function errorCuotas(total, n) {
+      if (politicaAnterior()) return "";
+      if (n > 120) return es ? "El máximo es 120 cuotas." : "Enter up to 120 payments.";
+      if (n > Math.round(total * 100)) return es ? "Cada cuota debe ser de al menos $0.01. Reduce el número de cuotas." :
+        "Each payment must be at least $0.01. Choose fewer payments.";
+      return "";
+    }
     function resumir() {
       var total = Number($("pp-monto").value), n = Number($("pp-cuotas").value);
       var salida = $("pp-resumen");
       if (!importeValido(total)) { salida.textContent = es ? "Ingresa el monto con hasta dos decimales." : "Enter the amount with up to two decimals."; return; }
       if (!Number.isSafeInteger(n) || n < 1) { salida.textContent = es ? "Ingresa un número entero de cuotas." : "Enter a whole number of payments."; return; }
+      var error = errorCuotas(total, n);
+      if (error) { salida.textContent = error; return; }
       if (n === 1) { salida.textContent = (es ? "1 cuota de " : "1 payment of ") + fmt(total); return; }
-      // Group identical installments in constant space. The ledger caps the
-      // cumulative due at the total, even if rounding exhausts it early.
-      var cents = Math.round(+total.toFixed(2) * 100), regular = Math.round(+(total / n).toFixed(2) * 100);
-      var count = regular ? Math.min(n - 1, Math.floor(cents / regular)) : n - 1;
-      var rest = cents - count * regular, groups = [];
+      var cents = Math.round(total * 100), groups = [];
       function group(size, amount) {
         if (size) groups.push(size + " × " + fmt(amount / 100));
       }
-      if (rest === regular) { count++; rest = 0; }
-      group(count, regular);
-      if (rest) group(1, rest);
-      group(n - count - (rest ? 1 : 0), 0);
+      if (politicaAnterior()) {
+        // An unconfirmed legacy receipt must resume with its original rounding.
+        cents = Math.round(+total.toFixed(2) * 100);
+        var regular = Math.round(+(total / n).toFixed(2) * 100);
+        var count = regular ? Math.min(n - 1, Math.floor(cents / regular)) : n - 1;
+        var rest = cents - count * regular;
+        if (rest === regular) { count++; rest = 0; }
+        group(count, regular);
+        if (rest) group(1, rest);
+        group(n - count - (rest ? 1 : 0), 0);
+      } else {
+        var base = Math.floor(cents / n), extras = cents % n;
+        group(n - extras, base);
+        group(extras, base + 1);
+      }
       var labels = es ? {mensual:"cuotas mensuales",quincenal:"cuotas quincenales",semanal:"cuotas semanales"}
         : {mensual:"monthly payments",quincenal:"biweekly payments",semanal:"weekly payments"};
       salida.textContent = fmt(total) + " · " + n + " " + labels[$("pp-frec").value] + "\n" + groups.join(" + ");
@@ -472,6 +493,7 @@
           if (actual.value || canonicalPaymentJSON(actual.plan) !== canonicalPaymentJSON(pendiente))
             throw new Error("Pending credit or recovery reference changed");
           await global.AMG.PlanPagos.crearPlan(clienteId, {montoTotal:pendiente.monto,
+            recuperarPlanAnterior:datosRecuperados.repartoCuotas === undefined,
             numCuotas:datosRecuperados.numCuotas, frecuencia:datosRecuperados.frecuencia,
             primerVencimiento:new Date(datosRecuperados.primerVencimiento + "T00:00:00"),
             avisarDesdeDias:datosRecuperados.avisarDesdeDias, motivo:pendiente.motivo,
@@ -556,6 +578,13 @@
           $("pp-cuotas").focus();
           return;
         }
+        var errorPlan = errorCuotas(monto, nCuotas);
+        if (errorPlan) {
+          msg.style.color = "#B0183E";
+          msg.textContent = errorPlan;
+          $("pp-cuotas").focus();
+          return;
+        }
         var gracia = Number($("pp-gracia").value), fechaElegida = $("pp-desde").value;
         var acuerdoPrevio = apertura && apertura.value && apertura.value.planAcordado;
         if ((!Number.isSafeInteger(gracia) || gracia < 0) && (!acuerdoPrevio || gracia !== acuerdoPrevio.avisarDesdeDias)) {
@@ -607,7 +636,7 @@
             ? ("customer-credit:" + global.crypto.randomUUID())
             : ("customer-credit:" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10));
           intentoActual = {opId:opFiar, firma:firmaFiar, monto:monto, motivo:motivo,
-            planAcordado:planDatos ? {numCuotas:nCuotas, frecuencia:planDatos.frecuencia,
+            planAcordado:planDatos ? {repartoCuotas:"resto-final-v1", numCuotas:nCuotas, frecuencia:planDatos.frecuencia,
               primerVencimiento:fechaElegida, avisarDesdeDias:planDatos.avisarDesdeDias} : null};
           m._intentoFiar = intentoActual;
           await ctx.store.putIfAbsent({clientId:claveFiar.clientId, kind:"credit", value:intentoActual, expectedGeneration:apertura.generation});
@@ -621,6 +650,7 @@
         if (Object.prototype.hasOwnProperty.call(intentoActual, "planAcordado")) {
           var acordado = intentoActual.planAcordado;
           planDatos = acordado ? {montoTotal:intentoActual.monto, numCuotas:acordado.numCuotas,
+            recuperarPlanAnterior:acordado.repartoCuotas === undefined,
             frecuencia:acordado.frecuencia, primerVencimiento:new Date(acordado.primerVencimiento + "T00:00:00"),
             avisarDesdeDias:acordado.avisarDesdeDias, motivo:intentoActual.motivo} : null;
         }
