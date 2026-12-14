@@ -1,10 +1,10 @@
 {
-  "version": "v0.9.85",
+  "version": "v0.9.87",
   "fecha": "2026-12-14",
-  "changelog": "Comisiones muestra el subtotal confirmado y cuántos importes faltan. Distingue los ceros registrados de las ventas sin importe y los repartos inconsistentes.",
+  "changelog": "v0.9.87 · Comisiones muestra el subtotal confirmado y cuántos importes faltan. Distingue los ceros registrados de las ventas sin importe y los repartos inconsistentes.",
   "requerida": false,
-  "shell": "f123-shell-v985",
+  "shell": "f123-shell-v987",
   "apagar": [],
-  "releaseName": "v0.9.85",
-  "cacheGeneration": "golden523"
+  "releaseName": "v0.9.87",
+  "cacheGeneration": "golden525"
 }

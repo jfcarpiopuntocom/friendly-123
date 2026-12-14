@@ -119,3 +119,63 @@ for (const [name,engine] of [['Chromium',chromium],['WebKit',webkit]]) {
   } finally {await browser.close();}
  });
 }
+
+for (const engine of [chromium, webkit]) {
+ for (const credit of [true, false]) {
+  const id = credit ? 'fiar' : 'abono';
+  test(engine.name()+' keyboard focus stays in '+id+' and returns to its trigger', async () => {
+   const browser = await engine.launch();
+   try {
+    const page = await boot(await browser.newContext());
+    await page.evaluate(credit => {
+     const trigger = document.createElement('button');
+     trigger.id = 'trigger';
+     trigger.textContent = 'Open';
+     trigger.onclick = () => (credit ? fiarCliente : abonarCliente)('c1','Cliente QA');
+     document.body.appendChild(trigger);
+    }, credit);
+    const trigger = page.locator('#trigger');
+    await trigger.focus();
+    await page.keyboard.press('Enter');
+    const modal = page.locator('#pp-modal-'+id);
+    const cancel = modal.locator(credit ? '#pp-cancel' : '#pp-ab-cancel');
+    await cancel.waitFor({timeout:3000});
+    assert.equal(await modal.locator('[role=dialog]').getAttribute('aria-modal'),'true');
+    assert.ok(await modal.evaluate(el => el.contains(document.activeElement)), 'initial focus');
+    if (credit) {
+     await page.keyboard.press('Tab');
+     assert.equal(await page.evaluate(()=>document.activeElement.id),'pp-motivo');
+     await page.keyboard.press('Tab');
+     assert.equal(await page.evaluate(()=>document.activeElement.id),'pp-conplan');
+    } else {
+     await page.waitForFunction(()=>!document.getElementById('pp-ab-ok').disabled);
+     await page.keyboard.press('Enter');
+     assert.match(await modal.locator('#pp-ab-msg').textContent(), /válido/);
+     assert.equal(await modal.locator('#pp-ab-ok').textContent(), 'Registrar abono');
+     const group = modal.getByRole('group',{name:'Medio de pago'});
+     for(const method of ['efectivo','transferencia','tarjeta']){
+      await page.keyboard.press('Tab');
+      assert.equal(await page.evaluate(()=>document.activeElement.dataset.mp),method);
+     }
+     await page.keyboard.press('Space');
+     assert.equal(await group.getByRole('button',{pressed:true}).textContent(),'Tarjeta');
+    }
+    const active = () => modal.evaluate(el => el.contains(document.activeElement));
+    assert.ok(await active(), 'initial focus');
+    await cancel.focus();
+    await page.keyboard.press('Tab');
+    assert.ok(await active(), 'Tab after last control');
+    await page.keyboard.press('Shift+Tab');
+    assert.ok(await cancel.evaluate(el => el === document.activeElement), 'reverse wrap');
+    await page.keyboard.press('Escape');
+    assert.equal(await modal.count(),0);
+    assert.ok(await trigger.evaluate(el => el === document.activeElement), 'restore trigger');
+    await page.keyboard.press('Enter');
+    await cancel.focus();
+    await page.keyboard.press('Enter');
+    assert.ok(await trigger.evaluate(el => el === document.activeElement), 'cancel restores trigger');
+    assert.equal(await page.evaluate(async () => (await AMG.Hechos.todos()).length),0);
+   } finally { await browser.close(); }
+  });
+ }
+}

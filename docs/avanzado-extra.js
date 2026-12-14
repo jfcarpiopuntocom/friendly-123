@@ -24,6 +24,81 @@ var _avxEsDefer = !!(document.currentScript && document.currentScript.defer);
     if (typeof window.ocConfirm === "function") return window.ocConfirm(m);
     try { return Promise.resolve(confirm(m)); } catch (_) { return Promise.resolve(false); }
   }
+  function _avEs() {
+    try { return !!(window.OCI18n && window.OCI18n.locale && String(window.OCI18n.locale()).startsWith("es")); } catch (_) { return false; }
+  }
+  function _avPrompt(m, opts) {
+    var o = opts || {};
+    if (o.tipo !== "password" && typeof window.ocPrompt === "function" && window.ocPrompt !== _avPrompt) return Promise.resolve(window.ocPrompt(m, o.valorInicial != null ? String(o.valorInicial) : ""));
+    if (typeof document === "undefined" || !document.body) {
+      try { return Promise.resolve(prompt(m, o.valorInicial || "")); } catch (_) { return Promise.resolve(null); }
+    }
+    return new Promise(function (resolve) {
+      var prev = document.getElementById("oc-av-prompt-modal");
+      if (prev) prev.remove();
+      var origen = document.activeElement;
+      var es = _avEs();
+      var overlay = document.createElement("div");
+      overlay.id = "oc-av-prompt-modal";
+      overlay.style.cssText = "position:fixed;inset:0;z-index:10050;background:rgba(15,25,35,.55);display:flex;align-items:center;justify-content:center;padding:16px;";
+      var box = document.createElement("div");
+      box.setAttribute("role", "dialog");
+      box.setAttribute("aria-modal", "true");
+      box.setAttribute("aria-labelledby", "oc-av-prompt-lbl");
+      box.style.cssText = "background:#FFFFFF;color:#0F1923;border-radius:16px;padding:18px;max-width:420px;width:100%;box-shadow:0 12px 32px rgba(0,0,0,.28);font-family:inherit;";
+      var lbl = document.createElement("label");
+      lbl.id = "oc-av-prompt-lbl";
+      lbl.setAttribute("for", "oc-av-prompt-inp");
+      lbl.textContent = String(m || "");
+      lbl.style.cssText = "display:block;font-weight:700;font-size:15px;margin:0 0 12px;line-height:1.4;";
+      var inp = document.createElement("input");
+      inp.id = "oc-av-prompt-inp";
+      inp.type = o.tipo === "password" ? "password" : "text";
+      inp.autocomplete = o.tipo === "password" ? "new-password" : "off";
+      if (o.inputMode) inp.setAttribute("inputmode", o.inputMode);
+      if (o.maxLength) inp.maxLength = o.maxLength;
+      inp.value = o.valorInicial != null ? String(o.valorInicial) : "";
+      inp.style.cssText = "width:100%;box-sizing:border-box;min-height:44px;padding:10px 12px;border-radius:10px;border:1.5px solid #CBD5E1;font-size:16px;margin-bottom:14px;";
+      var row = document.createElement("div");
+      row.style.cssText = "display:flex;gap:8px;justify-content:flex-end;";
+      var btnCancel = document.createElement("button");
+      btnCancel.type = "button";
+      btnCancel.textContent = es ? "Cancelar" : "Cancel";
+      btnCancel.style.cssText = "min-height:42px;padding:8px 16px;border-radius:10px;border:1px solid #CBD5E1;background:#F8FAFC;color:#0F1923;font-weight:700;cursor:pointer;";
+      var btnOk = document.createElement("button");
+      btnOk.type = "button";
+      btnOk.textContent = es ? "Aceptar" : "OK";
+      btnOk.style.cssText = "min-height:42px;padding:8px 18px;border-radius:10px;border:none;background:#0F1923;color:#FFFFFF;font-weight:700;cursor:pointer;";
+      var cerrado = false;
+      function cerrar(val) {
+        if (cerrado) return;
+        cerrado = true;
+        document.removeEventListener("keydown", onKey, true);
+        try { overlay.remove(); } catch (_) {}
+        try { if (origen && origen.isConnected && typeof origen.focus === "function") origen.focus(); } catch (_) {}
+        resolve(val);
+      }
+      function onKey(ev) {
+        if (ev.key === "Escape" || ev.key === "Esc") { ev.preventDefault(); ev.stopPropagation(); cerrar(null); }
+        else if (ev.key === "Enter" && !ev.isComposing) { ev.preventDefault(); ev.stopPropagation(); cerrar(inp.value); }
+      }
+      btnCancel.addEventListener("click", function () { cerrar(null); });
+      btnOk.addEventListener("click", function () { cerrar(inp.value); });
+      overlay.addEventListener("click", function (ev) { if (ev.target === overlay) cerrar(null); });
+      document.addEventListener("keydown", onKey, true);
+      row.appendChild(btnCancel);
+      row.appendChild(btnOk);
+      box.appendChild(lbl);
+      box.appendChild(inp);
+      box.appendChild(row);
+      overlay.appendChild(box);
+      document.body.appendChild(overlay);
+      try { inp.focus(); if (inp.value && typeof inp.select === "function") inp.select(); } catch (_) {}
+    });
+  }
+  if (typeof window !== "undefined" && typeof window.ocPrompt !== "function") {
+    window.ocPrompt = _avPrompt;
+  }
   const API = "/api";
   let desbloqueadaSesion = false;
 
@@ -2864,7 +2939,7 @@ var _avxEsDefer = !!(document.currentScript && document.currentScript.defer);
           const fn = rol === "owner" ? "fijarOwnerPin" : (rol === "emp" ? "fijarEmpleadoPin" : "fijarAcctPin");
           const etiqueta = window.t(rol === "owner" ? "team.owner" : (rol === "emp" ? "team.staff" : "team.accounting"));
           if (window.OCAuth.esDemo && window.OCAuth.esDemo()) { _avAlert(window.t("team.demoPinLocked")); return; }
-          const nuevo = prompt(window.tf("team.newRolePin", { role: etiqueta }));
+          const nuevo = await _avPrompt(window.tf("team.newRolePin", { role: etiqueta }), { tipo: "password", inputMode: "numeric", maxLength: 3 });
           if (nuevo == null) return;
           const v = String(nuevo).trim();
           if (!/^[0-9]{3}$/.test(v)) { _avAlert(window.t("team.pinThreeDigits")); return; }
@@ -2874,7 +2949,7 @@ var _avxEsDefer = !!(document.currentScript && document.currentScript.defer);
              correo como requisito. JFC decidió que el correo es un dato y que
              la recuperación de un aparato perdido pasa por WhatsApp/panel. */
           if (rol === "owner") {
-            const confirmacion = prompt(window.t("team.confirmOwnerPin"));
+            const confirmacion = await _avPrompt(window.t("team.confirmOwnerPin"), { tipo: "password", inputMode: "numeric", maxLength: 3 });
             if (confirmacion == null) return;
             if (String(confirmacion).trim() !== v) { _avAlert(window.t("team.pinMismatch")); return; }
           }
@@ -2940,10 +3015,10 @@ var _avxEsDefer = !!(document.currentScript && document.currentScript.defer);
                para "quién hizo qué" y el control de acceso de cada dueño. */
             try {
               const dir = window.OCSecure.directorioNormalizado();
-              const nombre = prompt(window.tf("team.pinPromptName", { role: etiqueta }), "");
+              const nombre = await _avPrompt(window.tf("team.pinPromptName", { role: etiqueta }), { valorInicial: "" });
               if (nombre != null) {
-                const correo = prompt(window.t("team.pinPromptEmail"), "");
-                const notas = prompt(window.t("team.pinPromptNotes"), "");
+                const correo = await _avPrompt(window.t("team.pinPromptEmail"), { valorInicial: "" });
+                const notas = await _avPrompt(window.t("team.pinPromptNotes"), { valorInicial: "" });
                 if (rol === "owner") { dir.owner.nombre = String(nombre).trim(); dir.owner.correo = String(correo || "").trim(); dir.owner.notas = String(notas || "").trim(); }
                 else if (rol === "acct") { dir.acct.nombre = String(nombre).trim(); dir.acct.correo = String(correo || "").trim(); dir.acct.notas = String(notas || "").trim(); }
                 else {
@@ -2969,10 +3044,10 @@ var _avxEsDefer = !!(document.currentScript && document.currentScript.defer);
     }
     const _apBtn = $("oc-apodo-device-btn");
     if (_apBtn) {
-      _apBtn.addEventListener("click", () => {
+      _apBtn.addEventListener("click", async () => {
         let actual = "";
         try { actual = (window.OCMicelio && window.OCMicelio.miApodo) ? (window.OCMicelio.miApodo() || "") : ""; } catch (_) {}
-        const v = prompt(window.t("device.namePrompt"), actual);
+        const v = await _avPrompt(window.t("device.namePrompt"), { valorInicial: actual });
         if (v === null) return;
         try { if (window.OCMicelio && window.OCMicelio.ponerApodo) window.OCMicelio.ponerApodo(v); } catch (_) {}
         pintarApodoDevice();
@@ -3114,7 +3189,12 @@ var _avxEsDefer = !!(document.currentScript && document.currentScript.defer);
         // completo (incluye oc_secure: hashes de PIN + correo) sale cifrado
         // con AES-256-GCM real, no solo "protegido por no compartirlo". Si la
         // deja vacía, se exporta igual que antes (compatibilidad).
-        const clave = prompt("Key to protect this backup (minimum 8 characters). Leave blank to export unencrypted:");
+        const clave = await _avPrompt(
+          _avEs()
+            ? "Clave para proteger este respaldo (mínimo 8 caracteres). Déjala vacía para exportar sin cifrar:"
+            : "Key to protect this backup (minimum 8 characters). Leave blank to export unencrypted:",
+          { tipo: "password" }
+        );
         // FIX 2026-07-07: "Cancelar" devolvia null y caia al camino sin cifrar —
         // exportaba un archivo CON oc_secure adentro sin que el dueno lo pidiera.
         // Cancelar ahora cancela de verdad.
@@ -3170,7 +3250,12 @@ var _avxEsDefer = !!(document.currentScript && document.currentScript.defer);
       try {
         let paquete = JSON.parse(await file.text());
         if (paquete.amigableRespaldoCifrado) {
-          const clave = prompt("This backup is encrypted. Enter the key it was exported with:");
+          const clave = await _avPrompt(
+            _avEs()
+              ? "Este respaldo está cifrado. Escribe la clave con la que se exportó:"
+              : "This backup is encrypted. Enter the key it was exported with:",
+            { tipo: "password" }
+          );
           if (!clave) { e.target.value = ""; return; }
           const texto = await window.OCSecure.descifrarTextoConClave(paquete, clave.trim());
           if (!texto) { msg("oc-respaldo-msg", "Wrong key or damaged file.", "var(--rojo)"); e.target.value = ""; return; }
