@@ -1,10 +1,10 @@
 {
-  "version": "v0.9.88",
+  "version": "v0.9.89",
   "fecha": "2026-12-14",
-  "changelog": "v0.9.88 · Reverso de abonos desde el historial para dueños y administradores, con motivo obligatorio, confirmación accesible y protección contra duplicados.",
+  "changelog": "v0.9.89 · Los planes nuevos requieren un centavo por cuota como mínimo y distribuyen el sobrante entre las últimas cuotas. Se conservan los acuerdos anteriores.",
   "requerida": false,
-  "shell": "f123-shell-v988",
+  "shell": "f123-shell-v989",
   "apagar": [],
-  "releaseName": "v0.9.88",
-  "cacheGeneration": "golden526"
+  "releaseName": "v0.9.89",
+  "cacheGeneration": "golden527"
 }

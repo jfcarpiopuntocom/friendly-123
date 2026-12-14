@@ -98,6 +98,7 @@ for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]]){
   assert.deepEqual(f.requests,[f.requests[0],f.requests[0]]);
   assert.equal(f.requests[1].monto,10.123);
   assert.equal(await p.evaluate(()=>window.__plans[0].p.avisarDesdeDias),1.5);
+  assert.equal(await p.evaluate(()=>window.__plans[0].p.recuperarPlanAnterior),true);
  });
  check('only the current excess split can send an assigned payment',async(ctx,f)=>{
   const p=await newPage(ctx,f),payments=[],allocations=[];
@@ -160,14 +161,20 @@ for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]]){
     el('cuotas').value=n;
     el('cuotas').dispatchEvent(new Event('input'));
     const summary=el('resumen').textContent;
+    if(n>cents){
+     if(!summary.includes('al menos $0.01'))return summary;
+     tested++;
+     continue;
+    }
     const amounts=Array.from(summary.matchAll(/(\d+) × \$(\d+\.\d{2})/g))
      .flatMap(([,count,value])=>Array(Number(count)).fill(Math.round(Number(value)*100)));
     const plan={id:'p',tipo:'plan_pago_creado',ts:1,datos:{clienteId:'s',montoTotal:total,
-     montoCuota:+(total/n).toFixed(2),numCuotas:n,primerVencimiento:new Date(2027,0,1).toISOString(),frecuencia:'mensual',diaAncla:1}};
+     montoCuota:Math.floor(cents/n)/100,repartoCuotas:"resto-final-v1",numCuotas:n,primerVencimiento:new Date(2027,0,1).toISOString(),frecuencia:'mensual',diaAncla:1}};
     let cumulative=0;
     if(amounts.length!==n)return summary;
     for(let i=0;i<n;i++){
      const status=await AMG.PlanPagos.estadoDelPlan('s',new Date(2027,i,1),{todos:[plan]});
+     if(amounts[i]!==Math.floor(cents/n)+Number(i>=n-cents%n)||amounts[i]<1)return summary;
      cumulative+=amounts[i];
      if(cumulative!==Math.round(status.esperadoAHoy*100))return summary;
     }
@@ -197,7 +204,16 @@ for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]]){
  check('retry after durable plan write does not duplicate the plan or credit',async(ctx,f)=>{const p=await newPage(ctx,f);async function real(){await p.addScriptTag({content:fs.readFileSync(path.join(root,'docs/hechos.js'),'utf8')});await p.addScriptTag({content:fs.readFileSync(path.join(root,'docs/plan-pagos.min.js'),'utf8')});await seedCharge(p,f);}await real();f.state.loseAck=true;await open(p);await fill(p,100);await p.locator('#pp-conplan').check();await send(p);f.state.legacy=true;await p.reload();await p.waitForFunction(()=>typeof fiarCliente==='function');await open(p);await send(p);f.state.legacy=false;await p.reload();await p.waitForFunction(()=>typeof fiarCliente==='function');await real();await open(p);await p.evaluate(()=>{const del=IDBObjectStore.prototype.delete;IDBObjectStore.prototype.delete=function(k){const r=del.call(this,k);if(typeof k==='string'&&k.includes('credit-plan'))this.transaction.abort();return r;};});await p.locator('#pp-ok').click();await p.waitForFunction(()=>document.getElementById('pp-msg')?.textContent.includes('No se pudo recuperar'));let facts=await p.evaluate(()=>AMG.Hechos.todos());assert.equal(facts.filter(x=>x.tipo==='plan_pago_creado').length,1);await p.reload();await p.waitForFunction(()=>typeof fiarCliente==='function');await real();await open(p);await p.locator('#pp-ok').click();await p.waitForFunction(()=>!document.getElementById('pp-modal-fiar'));facts=await p.evaluate(()=>AMG.Hechos.todos());assert.equal(facts.filter(x=>x.tipo==='plan_pago_creado').length,1);assert.equal(f.receipts.size,1);});
  check('legacy recovery restores agreed plan without a second credit',async(ctx,f)=>{const p=await newPage(ctx,f);f.state.loseAck=true;await open(p);await fill(p,100);await p.locator('#pp-conplan').check();await p.locator('#pp-cuotas').fill('4');await p.locator('#pp-desde').fill('2026-12-20');await send(p);f.state.legacy=true;await p.reload();await p.waitForFunction(()=>typeof fiarCliente==='function');await open(p);await send(p);assert.equal(f.receipts.size,1);f.state.legacy=false;await p.reload();await p.waitForFunction(()=>typeof fiarCliente==='function');await open(p);assert.equal(await p.locator('#pp-cuotas').inputValue(),'4');assert.equal(await p.locator('#pp-desde').inputValue(),'2026-12-20');await p.locator('#pp-ok').click();await p.waitForFunction(()=>!document.getElementById('pp-modal-fiar'));assert.equal(await p.evaluate(()=>window.__plans.length),1);assert.equal(f.receipts.size,1);await open(p);await fill(p,5);await send(p);assert.equal(f.receipts.size,2);});
  check('successful plan releases recovery copy for the next credit',async(ctx,f)=>{const p=await newPage(ctx,f);await open(p);await fill(p,100);await p.locator('#pp-conplan').check();await send(p);assert.equal(await p.evaluate(()=>window.__plans.length),1);await open(p);await fill(p,5);await send(p);assert.equal(f.receipts.size,2);});
- check('payment preview shows the adjusted final installment',async(ctx,f)=>{const p=await newPage(ctx,f);await open(p);await fill(p,100);await p.locator('#pp-conplan').check();let summary=await p.locator('#pp-resumen').textContent();assert.match(summary,/33\.33/);assert.match(summary,/33\.34/);await p.locator('#pp-monto').fill('0.01');summary=await p.locator('#pp-resumen').textContent();assert.match(summary,/0\.00/);assert.match(summary,/0\.01/);await p.locator('#pp-cuotas').fill('1');summary=await p.locator('#pp-resumen').textContent();assert.match(summary,/1 cuota de \$0\.01/);assert.equal(f.requests.length,0);});
+ check('payment preview shows the adjusted final installment',async(ctx,f)=>{const p=await newPage(ctx,f);await open(p);await fill(p,100);await p.locator('#pp-conplan').check();let summary=await p.locator('#pp-resumen').textContent();assert.match(summary,/33\.33/);assert.match(summary,/33\.34/);await p.locator('#pp-monto').fill('0.01');summary=await p.locator('#pp-resumen').textContent();assert.match(summary,/al menos \$0\.01/);
+  await p.locator('#pp-ok').click();
+  assert.match(await p.locator('#pp-msg').textContent(),/al menos/);
+  assert.equal(f.requests.length,0);
+  await p.locator('#pp-monto').fill('100');
+  await p.locator('#pp-cuotas').fill('121');
+  await p.locator('#pp-ok').click();
+  assert.match(await p.locator('#pp-msg').textContent(),/120/);
+  await p.locator('#pp-monto').fill('0.01');
+  await p.locator('#pp-cuotas').fill('1');summary=await p.locator('#pp-resumen').textContent();assert.match(summary,/1 cuota de \$0\.01/);assert.equal(f.requests.length,0);});
  check('abort forbids POST',async(ctx,f)=>{const p=await newPage(ctx,f);await open(p);await fill(p);await abortWrites(p);await send(p);assert.equal(f.requests.length,0,'no POST after aborted native transaction');assert.match(await p.locator('#pp-msg').textContent(),/No se envió/);});
  check('readback mismatch forbids POST',async(ctx,f)=>{const p=await newPage(ctx,f);await corruptReadback(p);await open(p);await fill(p);await send(p);assert.equal(f.requests.length,0,'no POST without exact readback');});
  check('wrong ACK preserves pending intent',async(ctx,f)=>{const p=await newPage(ctx,f);f.state.wrongAck=true;await open(p);await fill(p);await send(p);assert.equal(f.requests.length,1);assert.equal(await p.locator('#pp-modal-fiar').count(),1,'wrong ACK cannot close modal');assert.match(await p.locator('#pp-msg').textContent(),/por confirmar/);const op=f.requests[0].opId;f.state.wrongAck=false;await p.locator('#pp-ok').click();await p.waitForFunction(()=>!document.getElementById('pp-modal-fiar'));assert.equal(f.requests.length,2);assert.equal(f.requests[1].opId,op);assert.equal(f.receipts.size,1);});
