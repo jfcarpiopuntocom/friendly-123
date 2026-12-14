@@ -184,9 +184,9 @@ test('WebKit: All-dates By artist / associate Persona dropdown & cumulative filt
     const people = page.locator('#comm-panel-person [data-cm-person-id]');
     for (const id of ['a-ana', 'a-beto']) {
       const person = people.and(page.locator('[data-cm-person-id="' + id + '"]'));
-      assert.match(await person.locator('.cifra').first().innerText(), /Needs review|Por verificar/);
+      assert.match(await person.locator('.cifra').first().innerText(), /1 unconfirmed|1 sin confirmar/);
       await person.locator('summary').click();
-      assert.match(await person.locator('[data-cm-person-rack="r1"]').innerText(), /Needs review|Por verificar/);
+      assert.match(await person.locator('[data-cm-person-rack="r1"]').innerText(), /1 unconfirmed|1 sin confirmar/);
     }
 
     // Narrow date range to Nov only -> Ana drops from $30 ($20+$10) to $10, Persona STILL has Ana!

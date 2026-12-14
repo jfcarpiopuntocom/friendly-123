@@ -1,10 +1,10 @@
 {
-  "version": "v0.9.86",
-  "fecha": "2026-12-13",
-  "changelog": "v0.9.86: Ola E — modal accesible ocPrompt con enmascarado para claves de backup y PINs, ocAlert ES/EN en backup-scheduler y pausa de timers de sync/watchdog en segundo plano.",
+  "version": "v0.9.87",
+  "fecha": "2026-12-14",
+  "changelog": "v0.9.87 · Comisiones muestra el subtotal confirmado y cuántos importes faltan. Distingue los ceros registrados de las ventas sin importe y los repartos inconsistentes.",
   "requerida": false,
-  "shell": "f123-shell-v986",
+  "shell": "f123-shell-v987",
   "apagar": [],
-  "releaseName": "v0.9.86",
-  "cacheGeneration": "golden524"
+  "releaseName": "v0.9.87",
+  "cacheGeneration": "golden525"
 }

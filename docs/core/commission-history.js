@@ -241,8 +241,6 @@
       if(splitMismatch){tot.splitConflicts++;commission=null;}
       var badCustomer=conflictingCustomerIds.has(receiptId),badAssociate=conflictingAssociateIds.has(receiptId);
       var reason=badCustomer?"customer":badAssociate?"associate":splitMismatch?"split":gross===null?"sale":commission===null?"commission":"";
-      if(reason)reviews.push({id:receiptId,day:day,product:v.productoNombre,reason:reason,
-        editable:reason==="sale"&&!!receiptId&&!v.liquidada&&!v.devuelta});
       if(assocSel&&receiptId&&conflictingAssociateIds.has(receiptId))commission=null;
       else if(assocSel&&!splitMismatch&&hasShares){
         var matchedShare=0,shareBad=false;
@@ -253,6 +251,9 @@
         });
         commission=shareBad?null:matchedShare;
       }
+      if(reason)reviews.push({id:receiptId,day:day,product:v.productoNombre,reason:reason,
+        amountRetained:(badCustomer||badAssociate)&&commission!==null&&gross!==null,
+        editable:reason==="sale"&&!!receiptId&&!v.liquidada&&!v.devuelta});
       tot.count++;
       accumulate(tot,"gross","unknownGross",gross);
       accumulate(tot,"commission","unknownCommission",commission);
@@ -263,7 +264,7 @@
       else if(group==="cliente"){
         if(receiptId&&conflictingCustomerIds.has(receiptId)){
           id="__f123_cliente_por_verificar__";
-          label=lang==="es"?"Cliente por verificar":"Customer needs review";
+          label=lang==="es"?"Cliente por verificar":"Conflicting customers";
           tot.customerConflicts++;
         }else{
           id=String(v.clienteId||v.clienteNombre||"");
@@ -282,7 +283,7 @@
       if(attributionConflict){
         tot.associateConflicts++;
         targets=[{id:"__f123_comisionista_por_verificar__",
-          label:lang==="es"?"Comisionista por verificar":"Associate needs review",
+          label:lang==="es"?"Comisionista por verificar":"Conflicting associates",
           commission:commission,
           gross:hasShares?null:gross}];
       }else if(group==="comisionista"&&hasShares){
@@ -302,6 +303,7 @@
         accumulate(g,"gross","unknownGross",target.gross);
         accumulate(g,"commission","unknownCommission",target.commission);
         var row={id:String(v.id||""),day:day,group:k,gross:money(target.gross),commission:money(target.commission)};
+        if(splitMismatch)row.splitMismatch=true;
         if(associateDetails&&(id||attributionConflict||hasShares)){
           var rackId=String(v.ubicacionId||v.ubicacionNombre||"rack");
           var name=attributionConflict||hasShares?target.label:safeName(v.asociadoNombre,id);
@@ -368,10 +370,21 @@
       commission:es?"Falta el importe de la comisión original.":"The original commission amount is missing."};
     return '<p role="alert">'+(es?"Consulta los recibos pendientes antes de usar estos importes.":"Check the receipts below before using these amounts.")+'</p>'
       +'<details data-comm-history-review><summary style="min-height:44px;cursor:pointer;font-weight:700;">'+(es?"Ver recibos por verificar":"View receipts that need review")+'</summary><ul style="overflow-wrap:anywhere;">'+view.reviews.map(function(r){
-      return "<li>"+escape([r.day,r.product,r.id].filter(Boolean).join(" · "))+"<div>"+reasons[r.reason]+"</div>"
+      var message=reasons[r.reason];
+      if(r.amountRetained&&r.reason==="customer")message=es?"Copias distintas · importe conservado, cliente por verificar.":"Amount retained. Copies list different customers.";
+      if(r.amountRetained&&r.reason==="associate")message=es?"Copias distintas · importe conservado, comisionista por verificar.":"Amount retained. Copies list different associates.";
+      return "<li>"+escape([r.day,r.product,r.id].filter(Boolean).join(" · "))+"<div>"+message+"</div>"
         +(canEdit&&r.editable ? '<a href="index.html#editar=venta:'+encodeURIComponent(r.id)+'" style="display:inline-flex;align-items:center;min-height:44px;font-weight:700;">'+(es?"✎ Editar venta":"✎ Edit sale")+"</a>"
           : "<div>"+(es?"Comprueba el recibo original.":"Check the original receipt.")+"</div>")+"</li>";
     }).join("")+"</ul></details>";
+  }
+  // Counts exclude conflicting copies, but unknown amounts include them once.
+  // Keep the monetary projection intact. Never present a partial sum as a total.
+  function amountText(value,unknown,count,es,fmt,note){
+    if(!unknown)return fmt(value);
+    var subtotal=count>unknown?"Subtotal "+fmt(value):"—";
+    var detail=unknown+(es?" sin confirmar":" unconfirmed");
+    return subtotal+(note?note(detail):" · "+detail);
   }
   function render(input){
     var view=project(input),es=view.lang==="es",t=view.totals;
@@ -380,7 +393,7 @@
       +(es?"Rango de fechas inválido: «Desde» debe ser anterior o igual a «Hasta». Corrige las fechas para consultar las comisiones.":"Invalid date range: From must be on or before To. Correct the dates to view commissions.")
       +'</section>';
     var fmt=function(n){return "$"+Number(n).toLocaleString(es?"es-EC":"en-US",{minimumFractionDigits:2,maximumFractionDigits:2});};
-    var money=function(n,unknown){return unknown?es?"Por verificar":"Needs review":fmt(n);};
+    var money=function(n,unknown,count){return amountText(n,unknown,count,es,fmt);};
     var title=es?"Historial completo de ventas y comisiones":"Full sales and commissions history";
     var label=es?"Ventas brutas":"Gross sales",com=view.group==="total"?(es?"Total de comisiones":"Total commissions"):(es?"Comisiones registradas":"Recorded commissions");
     var info=es?"Vista de consulta de todas las fechas. Los pagos, devoluciones y saldos se concilian en el mes correspondiente; selecciona un mes para registrarlos.":"Read-only view across dates. Payments, returns and balances remain reconciled in their own month; select a month to record them.";
@@ -389,8 +402,8 @@
       return '<div data-comm-history-group class="tag-card" style="margin:0 0 8px;padding:10px 14px;text-align:left;">'
         +'<strong style="display:block;font-size:16px;color:var(--ink,#0F1923);">'+escape(g.label)+'</strong>'
         +'<span style="display:block;font-size:14px;color:var(--ink,#0F1923);">'+g.count+' '+(es?"ventas relacionadas":"related sales")+
-        (view.group==="comisionista"?"":' · '+label+': '+money(g.gross,g.unknownGross))
-        +' · '+com+': '+money(g.commission,g.unknownCommission)+'</span>'
+        (view.group==="comisionista"?"":' · '+label+': '+money(g.gross,g.unknownGross,g.count))
+        +' · '+com+': '+money(g.commission,g.unknownCommission,g.count)+'</span>'
         // C227: same causal arrow as the month Summary by Product (UI 1.0): who pays whom; tapping it uses girarFlechaComision.
         +(view.group==="producto"&&g.productoId&&typeof window!=="undefined"&&typeof window.flechaComisionHtml==="function"
           ?'<div data-comm-flecha style="margin-top:6px;">'+window.flechaComisionHtml("",g.direccion||"casaPaga",g.productoId,g.label)+'</div>':"")
@@ -401,12 +414,12 @@
       +'<h3 style="font-size:18px;font-weight:800;color:var(--ink,#0F1923);">'+title+'</h3>'
       +'<p style="font-size:14px;color:var(--ink,#0F1923);">'+info+'</p>'
       +'<div class="cm-grid" style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0;">'
-      +'<div class="tag-card" style="flex:1 1 145px;padding:12px;text-align:left;"><b>'+com+'</b><div style="font-size:26px;font-weight:800;">'+money(t.commission,t.unknownCommission)+'</div></div>'
-      +'<div class="tag-card" style="flex:1 1 145px;padding:12px;text-align:left;"><b>'+label+'</b><div style="font-size:20px;">'+money(t.gross,t.unknownGross)+'</div></div>'
+      +'<div class="tag-card" style="flex:1 1 145px;padding:12px;text-align:left;"><b>'+com+'</b><div style="font-size:26px;font-weight:800;">'+money(t.commission,t.unknownCommission,t.count+t.conflicts)+'</div></div>'
+      +'<div class="tag-card" style="flex:1 1 145px;padding:12px;text-align:left;"><b>'+label+'</b><div style="font-size:20px;">'+money(t.gross,t.unknownGross,t.count+t.conflicts)+'</div></div>'
       +'<div class="tag-card" style="flex:1 1 110px;padding:12px;text-align:left;"><b>'+(es?"Ventas":"Sales")+'</b><div style="font-size:20px;">'+t.count+'</div></div></div>'
       +(view.group==="total"?'':('<h4 style="font-size:16px;margin:10px 0;">'+groupName+'</h4>'
       +(body||'<p style="font-size:15px;">'+(view.groups.length?(es?"No hay grupos con comisiones para mostrar.":"No commission groups to display."):t.conflicts?(es?"No hay grupos verificados para mostrar.":"No verified groups to display."):(es?"No hay ventas en las fechas elegidas.":"No sales in the selected dates."))+'</p>')))
       +'</section>';
   }
-  return {views:views,day:keyDay,project:project,render:render,reviewHtml:reviewHtml,visibleCommissionRows:visibleCommissionRows,visibleCommissionGroups:visibleCommissionGroups,zeroOnlyCommissionGroups:zeroOnlyCommissionGroups,hasCommissionLedgerEvidence:hasCommissionLedgerEvidence,facets:facets,filterSales:filterSales};
+  return {amountText:amountText,views:views,day:keyDay,project:project,render:render,reviewHtml:reviewHtml,visibleCommissionRows:visibleCommissionRows,visibleCommissionGroups:visibleCommissionGroups,zeroOnlyCommissionGroups:zeroOnlyCommissionGroups,hasCommissionLedgerEvidence:hasCommissionLedgerEvidence,facets:facets,filterSales:filterSales};
 });

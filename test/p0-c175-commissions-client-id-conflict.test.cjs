@@ -62,7 +62,7 @@ test('C175: true economic conflicts still fail closed even when client identity 
   assert.equal(x.totals.unknownCommission,1);
   assert.equal(x.totals.customerConflicts,0);
   assert.equal(x.groups.length,0);
-  assert.match(report.render({sales,group:'total',lang:'es'}),/Por verificar/);
+  assert.match(report.render({sales,group:'total',lang:'es'}),/— · 1 sin confirmar/);
  }
 });
 
