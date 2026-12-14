@@ -11,6 +11,28 @@
 // Antes de agregar cualquier fetch() aqui: parar y preguntar a JFC.
 // ejemplo en memoria. En el servidor real este archivo NO se carga.
 (function () {
+  // #30 Prototype Pollution Stripper (Ola F): reviver + recursive cleaner for untrusted JSON.
+  if (typeof window !== "undefined" && !window.F123SafeJson) {
+    const _esClavePeligrosa = (k) => k === "__proto__" || k === "constructor" || k === "prototype";
+    const _stripProto = (val, depth) => {
+      if (!val || typeof val !== "object" || (depth || 0) > 40) return val;
+      if (Array.isArray(val)) {
+        for (let i = 0; i < val.length; i++) _stripProto(val[i], (depth || 0) + 1);
+        return val;
+      }
+      const keys = Object.keys(val);
+      for (let j = 0; j < keys.length; j++) {
+        const k = keys[j];
+        if (_esClavePeligrosa(k)) { try { delete val[k]; } catch (_) {} continue; }
+        _stripProto(val[k], (depth || 0) + 1);
+      }
+      return val;
+    };
+    window.F123SafeJson = {
+      parse: (text) => JSON.parse(text, (k, v) => (_esClavePeligrosa(k) ? undefined : v)),
+      strip: (obj) => _stripProto(obj, 0)
+    };
+  }
   // Local-first: si pocketbase-client.js ya activó una conexión remota
   // (OC_PB_URL guardado en Avanzado), el mock NO debe pisar ese fetch.
   // Por defecto (sin URL guardada) todo corre local con este mock/servidor.

@@ -11,16 +11,14 @@ const ROOT = path.join(__dirname, '..');
 const DOCS = path.join(ROOT, 'docs');
 
 test('#30 F123SafeJson strips __proto__, constructor and prototype without mutating Object.prototype', () => {
-  const src = fs.readFileSync(path.join(DOCS, 'aislamiento.js'), 'utf8');
-  const win = {
-    location: { pathname: '/friendly-123/', href: 'https://example.test/friendly-123/' },
-    addEventListener() {},
-    console: { warn() {}, info() {} },
-  };
+  const src = fs.readFileSync(path.join(DOCS, 'mock-backend.js'), 'utf8');
+  const ini = src.indexOf('// #30 Prototype Pollution Stripper');
+  const fin = src.indexOf('// Local-first:');
+  assert.ok(ini > 0 && fin > ini);
+  const win = {};
   win.window = win;
-  win.self = win;
-  const ctx = vm.createContext(win);
-  vm.runInContext(src, ctx);
+  const ctx = vm.createContext({ window: win, JSON, Object, Array });
+  vm.runInContext(src.slice(ini, fin), ctx);
 
   assert.ok(win.F123SafeJson && typeof win.F123SafeJson.parse === 'function');
   const evil = '{"ok":true,"__proto__":{"polluted":true},"nested":{"constructor":{"prototype":{"x":1}},"safe":42}}';
