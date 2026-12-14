@@ -29,7 +29,7 @@ var _avxEsDefer = !!(document.currentScript && document.currentScript.defer);
   }
   function _avPrompt(m, opts) {
     var o = opts || {};
-    if (typeof window.ocPrompt === "function" && window.ocPrompt !== _avPrompt) return Promise.resolve(window.ocPrompt(m, o));
+    if (o.tipo !== "password" && typeof window.ocPrompt === "function" && window.ocPrompt !== _avPrompt) return Promise.resolve(window.ocPrompt(m, o.valorInicial != null ? String(o.valorInicial) : ""));
     if (typeof document === "undefined" || !document.body) {
       try { return Promise.resolve(prompt(m, o.valorInicial || "")); } catch (_) { return Promise.resolve(null); }
     }

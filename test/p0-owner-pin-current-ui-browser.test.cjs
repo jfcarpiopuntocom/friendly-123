@@ -42,10 +42,10 @@ test('Owner screen and explicit edit use the confirmed credential despite stale 
   await page.evaluate(()=>OCYjs.meta.set('pinsRol',{owner:'846',emp:'583',acct:'914'}));
   await page.locator('[data-pin-edit="owner"]').click();
   for(const answer of ['846','846',null]){
-   const inp=page.locator('#oc-av-prompt-inp');
+   const inp=page.locator('#oc-av-prompt-inp, #oc-prompt-input');
    await inp.waitFor({state:'visible'});
-   if(answer==null){await page.keyboard.press('Escape');}
-   else{await inp.fill(answer);await page.keyboard.press('Enter');}
+   if(answer==null){await inp.press('Escape');}
+   else{await inp.fill(answer);await inp.press('Enter');}
   }
   await page.waitForFunction(()=>document.getElementById('oc-codes-msg')?.textContent.trim());
   const after=await page.evaluate(async id=>({
