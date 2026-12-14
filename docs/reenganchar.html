@@ -70,19 +70,27 @@ a{display:inline-flex;align-items:center;justify-content:center;min-height:48px;
     const reg=await deadline(sw.register("./sw.js",{scope:"./",updateViaCache:"none"}),15000,"REGISTER_TIMEOUT");
     if(!reg||reg.scope!==base)throw new Error("SCOPE_MISMATCH");
     status.textContent="2/3 Instalando "+String(version.version||version.shell)+" (conservamos la copia anterior)…";
-    if(!matches(await ask(sw),version)){
-      await deadline(reg.update(),20000,"UPDATE_TIMEOUT");
-      const until=Date.now()+90000;
-      let observed=null;
-      while(true){
-        const info=await ask(sw);
-        if(matches(info,version))break;
-        if(reg.installing)observed=reg.installing;
-        if(observed&&observed.state==="redundant"&&!reg.installing&&!reg.waiting)throw new Error("INSTALL_REJECTED");
-        if(Date.now()>=until)throw new Error("TAKEOVER_TIMEOUT");
-        if(reg.waiting&&reg.waiting.state==="installed")reg.waiting.postMessage({tipo:"skip-waiting"});
-        await delay(500);
+    // Registration may replace a controller at a different script URL. Do not
+    // keep that old worker busy with version queries during activation.
+    const script=new URL("./sw.js",base).href;
+    const current=()=>sw.controller&&sw.controller.scriptURL===script;
+    const until=Date.now()+90000;
+    let observed=null,updated=false;
+    while(true){
+      const info=current()?await ask(sw):null;
+      if(matches(info,version))break;
+      if(reg.installing)observed=reg.installing;
+      if(observed&&observed.state==="redundant"&&!reg.installing&&!reg.waiting)throw new Error("INSTALL_REJECTED");
+      if(Date.now()>=until)throw new Error("TAKEOVER_TIMEOUT");
+      if(reg.waiting&&reg.waiting.scriptURL===script&&reg.waiting.state==="installed"){
+        reg.waiting.postMessage({tipo:"skip-waiting"});
+      }else if(!updated&&!reg.installing&&!reg.waiting&&current()&&sw.controller.state==="activated"){
+        // An intermediate shell may have finished taking over after registration.
+        updated=true;
+        await deadline(reg.update(),20000,"UPDATE_TIMEOUT");
+        continue;
       }
+      await delay(500);
     }
     status.textContent="3/3 Versión "+String(version.version||version.shell)+" verificada. Abriendo…";
     // Clear only navigation latches; do not touch localStorage, IDB or caches.

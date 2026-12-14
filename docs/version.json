@@ -1,10 +1,10 @@
 {
-  "version": "v0.9.87",
+  "version": "v0.9.88",
   "fecha": "2026-12-14",
-  "changelog": "v0.9.87 · Comisiones muestra el subtotal confirmado y cuántos importes faltan. Distingue los ceros registrados de las ventas sin importe y los repartos inconsistentes.",
+  "changelog": "v0.9.88 · Reverso de abonos desde el historial para dueños y administradores, con motivo obligatorio, confirmación accesible y protección contra duplicados.",
   "requerida": false,
-  "shell": "f123-shell-v987",
+  "shell": "f123-shell-v988",
   "apagar": [],
-  "releaseName": "v0.9.87",
-  "cacheGeneration": "golden525"
+  "releaseName": "v0.9.88",
+  "cacheGeneration": "golden526"
 }

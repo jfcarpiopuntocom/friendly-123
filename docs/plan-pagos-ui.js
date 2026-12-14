@@ -1597,6 +1597,80 @@ function canonicalPaymentJSON(dato){
      untouched: it emits a plan_pago_anulado fact, and from then on the engine
      stops seeing an active plan. If a new one is agreed later, it is created
      fresh and the history shows both. */
+  // Only a recorded payment can be reversed. Store credit has its own rules.
+  function modalReverso(cid, nombre, pago, vigente, repintar) {
+    if (!vigente() || document.getElementById("pp-reverso")) return;
+    var es = String(global.OCI18n?.locale?.() || "").startsWith("es");
+    var generacion = generacionSesionPlanes;
+    var m = document.createElement("div");
+    document.getElementById("pp-recibo-toast")?.remove();
+    m.id = "pp-reverso";
+    m.className = "pp-modal";
+    var metodo = {efectivo:es?"Efectivo":"Cash", transferencia:es?"Transferencia":"Transfer", tarjeta:es?"Tarjeta":"Card"}[pago.metodoPago];
+    var importe = fmt(pago.monto);
+    var titulo = (es ? "Revertir abono de " : "Reverse payment of ") + importe;
+    m.innerHTML = '<div class="pp-caja" role="dialog" aria-labelledby="pp-rev-titulo" aria-describedby="pp-rev-info">' +
+      '<h3 id="pp-rev-titulo">' + esc(titulo) + '</h3><p id="pp-rev-info">' +
+      esc([nombre, metodo, new Date(pago.fecha).toLocaleString(es?"es":"en")].join(" · ")) + '<br>' +
+      (es ? "Se quitará este abono de la cuenta. La deuda aumentará o el crédito a favor disminuirá. No se enviará dinero al cliente." :
+        "Removing this payment increases the amount owed or reduces available credit. This does not issue a refund.") + '</p>' +
+      '<div class="pp-fg"><label for="pp-rev-motivo">' + (es?"Motivo obligatorio":"Reason required") +
+      '</label><input id="pp-rev-motivo" required maxlength="300" autocomplete="off" aria-describedby="pp-rev-msg"></div>' +
+      '<p class="pp-msg" role="alert" id="pp-rev-msg"></p>' +
+      '<button type="button" class="pp-btn" id="pp-rev-ok">' + (es?"Confirmar reverso":"Confirm reversal") + '</button>' +
+      '<button type="button" class="pp-btn gris" id="pp-rev-cancel">' + (es?"Cancelar":"Cancel") + '</button></div>';
+    document.body.appendChild(m);
+    var retirar = focoFormulario(m), ocupado = false;
+    var motivo = m.querySelector("input"), ok = m.querySelector("#pp-rev-ok"), msg = m.querySelector("#pp-rev-msg");
+    function cerrar() { if (!ocupado) retirar(); }
+    m.querySelector("#pp-rev-cancel").onclick = cerrar;
+    m.onkeydown = function(e) { if (e.key === "Escape") { e.stopPropagation(); cerrar(); } };
+    motivo.focus();
+    ok.onclick = async function() {
+      if (ocupado || !m.isConnected) return;
+      if (!vigente() || generacion !== generacionSesionPlanes) {
+        ok.disabled = true;
+        msg.textContent = es?"La cuenta cambió. Vuelve a abrir el historial.":"Account changed. Reopen the history.";
+        return;
+      }
+      var razon = motivo.value.trim();
+      if (!razon) {
+        msg.textContent = es?"Escribe el motivo del reverso.":"Enter a reason for the reversal.";
+        motivo.focus();
+        return;
+      }
+      var clave = global.crypto?.randomUUID?.() || Date.now() + "-" + Math.random().toString(36).slice(2);
+      ocupado = true;
+      ok.disabled = motivo.disabled = true;
+      m.querySelector("#pp-rev-cancel").disabled = true;
+      m.querySelector(".pp-caja").focus();
+      msg.textContent = es?"Guardando…":"Saving…";
+      var url = "/api/clientes/" + encodeURIComponent(cid) + "/";
+      var datos = {abonoId:pago.id, motivo:razon, opId:"reverso-abono:" + clave};
+      var info;
+      try {
+        var res = await fetch(url+"revertir-abono", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(datos)});
+        if (res.ok) info = await res.json();
+      } catch (_) {}
+      // A lost response is ambiguous. Read the ledger instead of submitting again.
+      if (!info && vigente()) {
+        try {
+          var lectura = await fetch(url+"cartera");
+          if (lectura.ok) info = await lectura.json();
+        } catch (_) {}
+      }
+      retirar();
+      if (!vigente() || generacion !== generacionSesionPlanes) return;
+      var confirmado = info && !info.saldoProvisional && info.integridad?.ok &&
+        info.historial?.some(function(h) { return h.tipo==="reverso_abono" && h.abonoId===pago.id && h.monto===pago.monto; });
+      var mensaje = confirmado ? (es?"Abono revertido · ":"Payment reversed · ") + importe :
+        (es?"No se pudo confirmar el reverso. Consulta el historial.":"Reversal unconfirmed. Check the history.");
+      if (!await repintar(info, mensaje) || generacion !== generacionSesionPlanes) return;
+      anunciarRecibo(mensaje);
+      refrescarHoy();
+    };
+  }
+
   function modalAnular(clienteId) {
     if (document.getElementById("pp-modal-anular")) return;
     var es = !!(global.OCI18n && global.OCI18n.locale && String(global.OCI18n.locale()).startsWith("es"));
@@ -1879,6 +1953,7 @@ function canonicalPaymentJSON(dato){
   }
 
   global.addEventListener("oc-login", function () {
+    document.getElementById("pp-reverso")?.remove();
     generacionSesionPlanes += 1;
     limpiarResumenHoy();
     limpiarBannerIntentos();
@@ -1897,11 +1972,12 @@ function canonicalPaymentJSON(dato){
     solicitudFiltro += 1;
     var estado = document.getElementById("pp-filtro-vacio");
     if (estado) estado.hidden = true;
+    document.getElementById("pp-reverso")?.remove();
     generacionSesionPlanes += 1;
     limpiarResumenHoy();
     limpiarBannerIntentos();
   });
 
   global.AMG = global.AMG || {};
-  global.AMG.PlanPagosUI = { VERSION: "1.0.0", refrescarHoy: refrescarHoy, aplicarFiltro: aplicarFiltro, montar: montar, normalizarTelefonoWA: normalizarTelefonoWA, enlaceWhatsAppRecibo: enlaceWhatsAppRecibo, verificarIntentosPendientes: verificarIntentosPendientes };
+  global.AMG.PlanPagosUI = { modalReverso: modalReverso, VERSION: "1.0.0", refrescarHoy: refrescarHoy, aplicarFiltro: aplicarFiltro, montar: montar, normalizarTelefonoWA: normalizarTelefonoWA, enlaceWhatsAppRecibo: enlaceWhatsAppRecibo, verificarIntentosPendientes: verificarIntentosPendientes };
 })(typeof window !== "undefined" ? window : this);
