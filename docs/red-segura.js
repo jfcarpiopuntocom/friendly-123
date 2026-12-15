@@ -154,5 +154,19 @@
     exportarDiagnosticoZeroPii: exportarDiagnosticoZeroPii
   };
   global.OCDiagnostico = { exportarZeroPii: exportarDiagnosticoZeroPii };
+  // #44 Graceful Degradation Capability Matrix (Ola K): single read-only runtime health tier.
+  function evaluarCapacidades() {
+    var caps = {
+      indexedDB: typeof global.indexedDB !== "undefined",
+      serviceWorker: !!(global.navigator && "serviceWorker" in global.navigator),
+      cryptoSubtle: !!(global.crypto && global.crypto.subtle),
+      webLocks: !!(global.navigator && global.navigator.locks),
+      broadcastChannel: typeof global.BroadcastChannel === "function",
+      online: typeof global.navigator !== "undefined" ? global.navigator.onLine !== false : true
+    };
+    var tier = (!caps.indexedDB) ? "offline-minimal" : (caps.serviceWorker && caps.cryptoSubtle && caps.online) ? "full" : "degraded";
+    return { tier: tier, caps: caps };
+  }
+  global.F123Capabilities = { evaluar: evaluarCapacidades };
   global.OCRedSegura = global.AMG.Red;
 })(typeof window !== "undefined" ? window : this);

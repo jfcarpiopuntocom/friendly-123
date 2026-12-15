@@ -123,10 +123,25 @@
     });
   }
 
+  // #8 Cash Drawer Variance & Reconciliation Guard (Ola K): exact cent cash close check.
+  function cuadrarCaja(opts) {
+    opts = opts && typeof opts === "object" ? opts : {};
+    var c = function (v) { return Math.round((Number(v) || 0) * 100); };
+    var esperadoCentavos = c(opts.apertura) + c(opts.ingresos) - c(opts.egresos) - c(opts.retiros);
+    var contadoCentavos = c(opts.contado);
+    var diferenciaCentavos = contadoCentavos - esperadoCentavos;
+    var toleranciaCentavos = Math.max(0, Math.round((Number(opts.tolerancia) || 0) * 100));
+    var estado = diferenciaCentavos === 0 ? "exacto" : diferenciaCentavos > 0 ? "sobrante" : "faltante";
+    var alerta = Math.abs(diferenciaCentavos) > toleranciaCentavos;
+    return { esperadoCentavos: esperadoCentavos, contadoCentavos: contadoCentavos, diferenciaCentavos: diferenciaCentavos, estado: estado, alerta: alerta };
+  }
+
   global.AMG = global.AMG || {};
   global.AMG.CajaChica = {
     VERSION: "1.0.0-fase2",
     registrarMovimiento: registrarMovimiento,
-    saldoDePercha: saldoDePercha
+    saldoDePercha: saldoDePercha,
+    cuadrarCaja: cuadrarCaja
   };
+  global.OCCajaGuard = { cuadrarCaja: cuadrarCaja };
 })(typeof window !== "undefined" ? window : this);
