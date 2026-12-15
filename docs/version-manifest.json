@@ -23,7 +23,7 @@
     "./qrcode-local.min.js": "sha256-357e8fd50f242054a9f21630f46f8b341ee1b3f86fd2233ca30e00c2ec3b70fb",
     "./favicon.png": "sha256-05de28f5669802d99390dd877fb25d83d69fdfe96997be5bde23c1fce31511ef",
     "./pocketbase-client.min.js": "sha256-b2be57dded143ea02946eecff6ada2f5c6ff6ed6636e54bc890aed08b20312d6",
-    "./estado-ab.min.js": "sha256-09a2c735848df5319afc423d456034f3c8430241c8965a99c88c98f924df0632",
+    "./estado-ab.min.js": "sha256-b3e80615e17f82a38da2715052e98e7579251de16323afd5cd92d7bd74a9e489",
     "./estado-idb.min.js": "sha256-6c1a83ad5e09813b1d5f67db60fab0357a359ff2e83856d734b7ac8c99e28bfc",
     "./mock-backend.min.js": "sha256-dca41e4b04efe4b7267036fec298ff6d17dbe90a5b29c31e991cf5a51259199a",
     "./red-segura.js": "sha256-f90162f8f1ffc000e19c5180f9fe431387f8f630f4630e35bf6c6e8a571899e8",
@@ -141,7 +141,7 @@
     "./core/demo-huellas.js": "sha256-c7091f4114f78cc8948b01bc80093940d4a69d071948c4622840b9bc2bf8d735",
     "./core/payout-ledger.js": "sha256-dfdcb8626206d8a9366e145cbba79c1edb8db2bb87017321a39ff85ccead1bc7",
     "./crypto-store.js": "sha256-620af36c500c163afe06e43ac36bced11b9811eeecdf8c4ce45a96906392e6ff",
-    "./estado-ab.js": "sha256-3b7b31c7b57fb117296a106db0056cfa1acad1f8192f5d524c0e0f69492b5f97",
+    "./estado-ab.js": "sha256-a3e92d9bbab4340483170e9f20877e219129e28216dde308d673ee929bfe8d04",
     "./estado-idb.js": "sha256-de803ff13702e7ab66ec434391398d19aa1e16e959458de9bba1d3f6ed41ede0",
     "./peer-sync.js": "sha256-eedfbb8af27a31f7b05547e0d2ed8d8e11da9a857937f6abf507bb556e6ed0cf"
   }

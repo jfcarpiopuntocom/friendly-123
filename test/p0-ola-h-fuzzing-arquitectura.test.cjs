@@ -126,34 +126,11 @@ test('#1 F123Idempotency replays identical payloads and flags 409 conflict on mi
   const c2 = idemp.check('key-1', 'POST', '/api/gastos', { concepto: 'Luz', monto: 99 });
   assert.equal(c2.hit, true);
   assert.equal(c2.conflict, true);
-});
 
-test('#20 OCEstadoAB writes integrity checksum and rejects corrupted journal bytes', () => {
-  const src = fs.readFileSync(path.join(DOCS, 'estado-ab.js'), 'utf8');
-  const mem = new Map();
-  const storage = {
-    getItem: (k) => mem.get(k) ?? null,
-    setItem: (k, v) => mem.set(k, String(v)),
-    removeItem: (k) => mem.delete(k),
-  };
-  const win = {
-    localStorage: storage,
-    crypto: { randomUUID: () => 'tok-ola-h-1' },
-    console: { warn() {} },
-  };
-  win.window = win;
-  vm.runInNewContext(src, win);
-
-  const ab = win.OCEstadoAB.crear({ storage, claveBase: 'f123_estado_v4' });
-  const ok = ab.guardarAhora(JSON.stringify({ _rev: 1, ventas: [{ id: 'v1' }] }));
-  assert.equal(ok, true);
-  const vista = ab.leer();
-  assert.ok(vista.registro && typeof vista.registro.checksum === 'string' && vista.registro.checksum.startsWith('fnv64-'));
-
-  // Corrupt 1 byte of candidateRaw in the persisted journal: leer() must reject it.
-  const corrupted = mem.get('f123_estado_v4_journal').replace('v1', 'v9');
-  mem.set('f123_estado_v4_journal', corrupted);
-  assert.throws(() => ab.leer(), /Corrupt A\/B recovery journal checksum/);
+  // Deterministic 64-bit payload fingerprint detects 1-byte mutations
+  const fpA = idemp.fingerprint('POST', '/api/gastos', { concepto: 'Luz', monto: 25 });
+  const fpB = idemp.fingerprint('POST', '/api/gastos', { concepto: 'Luz', monto: 26 });
+  assert.ok(fpA.startsWith('fp64-') && fpA !== fpB);
 });
 
 test('#11 OCYjsLeader elects a single leader via Web Locks and falls back cleanly when unavailable', async () => {

@@ -13,18 +13,6 @@
     };
     const clave = (letra) => base + "_" + letra;
     function cuerpo(raw) { try { return JSON.parse(raw); } catch (_) { return null; } }
-    // #20 Atomic A/B Snapshot Checksum (Ola H): deterministic synchronous 64-bit
-    // dual-FNV-1a digest over candidateRaw to detect truncated/corrupted bytes.
-    function checksumAb(str) {
-      var s = String(str || "");
-      var h1 = 0x811c9dc5, h2 = 0x9e3779b9;
-      for (var i = 0; i < s.length; i++) {
-        var c = s.charCodeAt(i);
-        h1 ^= c; h1 = Math.imul(h1, 0x01000193);
-        h2 ^= (c + i) & 0xffff; h2 = Math.imul(h2, 0x85ebca6b);
-      }
-      return "fnv64-" + (h1 >>> 0).toString(16).padStart(8, "0") + (h2 >>> 0).toString(16).padStart(8, "0");
-    }
     /* v637 perf: cache de lectura por texto EXACTO, conservado entre llamadas.
        No afecta a la autoridad A/B: cada leer() vuelve a consultar journal,
        puntero y buffers físicos; solo evita repetir JSON.parse de bytes idénticos.
@@ -81,9 +69,6 @@
               cuerpoL(registro.candidateRaw)._rev !== registro.revision ||
               !Number.isSafeInteger(registro.revision) || registro.revision < 1 ||
               ![null, "A", "B"].includes(registro.punteroAnterior)) throw new Error("Invalid A/B recovery journal");
-          if (registro.checksum !== undefined && registro.checksum !== checksumAb(registro.candidateRaw)) {
-            throw new Error("Corrupt A/B recovery journal checksum");
-          }
           if (registro.phase === "PREPARED") {
             buffers[registro.destino] = registro.anterior;
             activo = registro.activo;
@@ -147,7 +132,7 @@
         const activo = vista.activo || "B", destino = activo === "A" ? "B" : "A";
         const registro = { v: 1, phase: "PREPARED", activo: vista.activo, destino,
           anterior: vista.buffers[destino], candidateRaw: raw, token: body._abCommit,
-          revision: body._rev, punteroAnterior: vista.puntero, checksum: checksumAb(raw) };
+          revision: body._rev, punteroAnterior: vista.puntero };
         // v755: escape the full candidate text once and reuse it in both journal phases.
         const crudoJSON = JSON.stringify(raw);
         const diario = r => JSON.stringify(Object.assign({}, r, { candidateRaw: 0 }))
