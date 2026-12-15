@@ -180,8 +180,8 @@ test('#41 F123MoneyLock blocks concurrent double-tap on wrapped money actions an
 
 test('#3 Hamilton largest-remainder allocation sums exactly to total cents for arbitrary splits', () => {
   const src = fs.readFileSync(path.join(DOCS, 'mock-backend.js'), 'utf8');
-  const ini = src.indexOf('function repartirHamiltonCentavos');
-  const fin = src.indexOf('/* El reparto de UNA venta.');
+  const ini = src.indexOf('// #2 Integer-Cents Money Core');
+  const fin = src.indexOf('// #1 Global Idempotency-Key');
   assert.ok(ini > 0 && fin > ini);
   const ctx = { Math, Number, Array, Object, window: {} };
   vm.runInNewContext(src.slice(ini, fin), ctx);

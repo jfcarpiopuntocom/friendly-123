@@ -5421,6 +5421,61 @@
     API._store = { sembrar: sembrar, aplicar: aplicar }; // para diagnóstico manual
   }
 
+  // #11 Leader-Tab WebSocket Multiplexing Helper (Ola H):
+  // Coordinates a single leader tab per room via navigator.locks + BroadcastChannel,
+  // with safe single-tab fallback when Web Locks is unavailable.
+  (function () {
+    var _tabId = "tab-" + Math.random().toString(36).slice(2, 10) + "-" + Date.now().toString(36);
+    var _isLeader = false;
+    var _activeRoom = "";
+    var _bc = null;
+    function _closeBc() {
+      try { if (_bc && typeof _bc.close === "function") _bc.close(); } catch (_) {}
+      _bc = null;
+    }
+    function acquire(roomId, onLead, onFollow) {
+      var room = String(roomId || "default");
+      _activeRoom = room;
+      _closeBc();
+      try {
+        if (typeof BroadcastChannel === "function") {
+          _bc = new BroadcastChannel("f123_ws_leader_" + room);
+        }
+      } catch (_) { _bc = null; }
+      var locks = (typeof navigator !== "undefined" && navigator && navigator.locks && typeof navigator.locks.request === "function")
+        ? navigator.locks : null;
+      if (!locks) {
+        _isLeader = true;
+        try { if (typeof onLead === "function") onLead({ tabId: _tabId, room: room, fallback: true }); } catch (_) {}
+        return Promise.resolve({ leader: true, tabId: _tabId, fallback: true });
+      }
+      return locks.request("f123_ws_leader_" + room, { ifAvailable: true }, function (lock) {
+        if (!lock) {
+          _isLeader = false;
+          try { if (typeof onFollow === "function") onFollow({ tabId: _tabId, room: room }); } catch (_) {}
+          return { leader: false, tabId: _tabId };
+        }
+        _isLeader = true;
+        try { if (typeof onLead === "function") onLead({ tabId: _tabId, room: room, fallback: false }); } catch (_) {}
+        return { leader: true, tabId: _tabId };
+      }).catch(function () {
+        _isLeader = true;
+        return { leader: true, tabId: _tabId, fallback: true };
+      });
+    }
+    function broadcast(payload) {
+      try { if (_bc && typeof _bc.postMessage === "function") { _bc.postMessage({ from: _tabId, room: _activeRoom, payload: payload }); return true; } } catch (_) {}
+      return false;
+    }
+    window.OCYjsLeader = {
+      tabId: function () { return _tabId; },
+      isLeader: function () { return _isLeader; },
+      room: function () { return _activeRoom; },
+      acquire: acquire,
+      broadcast: broadcast
+    };
+  })();
+
   window.addEventListener("oc-licencia-disponible", arrancar);
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", arrancar);
   else arrancar();
