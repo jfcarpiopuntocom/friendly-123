@@ -1,10 +1,10 @@
 {
-  "version": "v0.9.89",
+  "version": "v0.9.90",
   "fecha": "2026-12-14",
-  "changelog": "v0.9.89 · Ola G: watchdog IDB anti-zombie en archivo, modo seguro de solo lectura ante fallo de almacenamiento, detección temprana de riesgo ITP 7 días en Safari iOS, recarga diferida de Service Worker durante cobros, watchdog de arranque no destructivo, cuarentena DLQ en outbox y cortacircuitos anti-tormenta en sync.",
+  "changelog": "v0.9.90 · Ola H: clave de idempotencia global con huella de payload (409 en conflicto), núcleo monetario entero en centavos (F123Money), coordinador Leader-Tab WebSocket, checksum de integridad en journal A/B y suite de fuzzing de 1,000+ casos sobre dinero y ledger.",
   "requerida": false,
-  "shell": "f123-shell-v989",
+  "shell": "f123-shell-v990",
   "apagar": [],
-  "releaseName": "v0.9.89",
-  "cacheGeneration": "golden527"
+  "releaseName": "v0.9.90",
+  "cacheGeneration": "golden528"
 }

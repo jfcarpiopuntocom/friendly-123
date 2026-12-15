@@ -2546,9 +2546,37 @@
     return Number.isFinite(p) ? Math.max(0, Math.min(100, p)) : trato.pct;
   }
 
-  /* #3 Largest-Remainder Allocation (Metodo Hamilton, Ola F):
-     Reparte `totalCentavos` entero entre N pesos no negativos garantizando que
-     sum(partes) === totalCentavos exactamente al centavo, sin drift IEEE-754. */
+  // #2 Integer-Cents Money Core + #3 Hamilton Largest-Remainder Allocation (Ola F + Ola H):
+  // Centralized integer-cent arithmetic to prevent IEEE-754 drift (e.g. 0.1 + 0.2).
+  function toCents(amount) {
+    var n = Number(amount);
+    if (!Number.isFinite(n)) return 0;
+    return Math.round((n + Number.EPSILON * (n < 0 ? -1 : 1)) * 100);
+  }
+  function fromCents(centsVal) {
+    var c = Math.round(Number(centsVal) || 0);
+    return +(c / 100).toFixed(2);
+  }
+  function addCents(a, b) { return Math.round(Number(a) || 0) + Math.round(Number(b) || 0); }
+  function subCents(a, b) { return Math.round(Number(a) || 0) - Math.round(Number(b) || 0); }
+  function mulQtyCents(unitCents, qty) {
+    var u = Math.round(Number(unitCents) || 0);
+    var q = Number(qty);
+    if (!Number.isFinite(q)) return 0;
+    return Math.round(u * q);
+  }
+  function applyPctCents(totalCents, pct) {
+    var c = Math.round(Number(totalCents) || 0);
+    var p = Number(pct);
+    if (!Number.isFinite(p)) return 0;
+    return Math.round((c * p) / 100);
+  }
+  function sumCents(amounts) {
+    if (!Array.isArray(amounts)) return 0;
+    var acc = 0;
+    for (var i = 0; i < amounts.length; i++) acc += toCents(amounts[i]);
+    return acc;
+  }
   function repartirHamiltonCentavos(totalCentavos, pesos) {
     var total = Math.round(Number(totalCentavos) || 0);
     if (!Array.isArray(pesos) || !pesos.length) return [];
@@ -2575,15 +2603,82 @@
     return cuotas.map(function (c) { return signo * c.floor; });
   }
   function repartirHamilton(totalMonto, pesos) {
-    var cents = Math.round((Number(totalMonto) || 0) * 100);
-    return repartirHamiltonCentavos(cents, pesos).map(function (c) { return +(c / 100).toFixed(2); });
+    var cents = toCents(totalMonto);
+    return repartirHamiltonCentavos(cents, pesos).map(fromCents);
   }
   try {
     window.F123Money = Object.assign(window.F123Money || {}, {
+      toCents: toCents,
+      fromCents: fromCents,
+      addCents: addCents,
+      subCents: subCents,
+      mulQtyCents: mulQtyCents,
+      applyPctCents: applyPctCents,
+      sumCents: sumCents,
       repartirHamiltonCentavos: repartirHamiltonCentavos,
       repartirHamilton: repartirHamilton
     });
   } catch (_) {}
+
+  // #1 Global Idempotency-Key + Payload Fingerprint (Ola H, Stripe-style):
+  const _IDEMP_STORAGE_KEY = "f123_idempotency_v1";
+  const _IDEMP_MAX = 200;
+  function _canonicalJson(val) {
+    if (val === null || typeof val !== "object") return JSON.stringify(val);
+    if (Array.isArray(val)) return "[" + val.map(_canonicalJson).join(",") + "]";
+    const keys = Object.keys(val).filter((k) => k !== "idempotencyKey").sort();
+    return "{" + keys.map((k) => JSON.stringify(k) + ":" + _canonicalJson(val[k])).join(",") + "}";
+  }
+  function _fingerprintPayload(method, path, body) {
+    const s = String(method || "") + "|" + String(path || "") + "|" + _canonicalJson(body || {});
+    let h1 = 0x811c9dc5, h2 = 0x9e3779b9;
+    for (let i = 0; i < s.length; i++) {
+      const c = s.charCodeAt(i);
+      h1 ^= c; h1 = Math.imul(h1, 0x01000193);
+      h2 ^= (c + i) & 0xffff; h2 = Math.imul(h2, 0x85ebca6b);
+    }
+    return "fp64-" + (h1 >>> 0).toString(16).padStart(8, "0") + (h2 >>> 0).toString(16).padStart(8, "0");
+  }
+  function _readIdempMap() {
+    try {
+      const raw = localStorage.getItem(_IDEMP_STORAGE_KEY);
+      const obj = raw ? JSON.parse(raw) : {};
+      return (obj && typeof obj === "object" && !Array.isArray(obj)) ? obj : {};
+    } catch (_) { return {}; }
+  }
+  function _writeIdempMap(map) {
+    try {
+      const keys = Object.keys(map);
+      if (keys.length > _IDEMP_MAX) {
+        keys.sort((a, b) => (map[a].at || 0) - (map[b].at || 0));
+        for (let i = 0; i < keys.length - _IDEMP_MAX; i++) delete map[keys[i]];
+      }
+      localStorage.setItem(_IDEMP_STORAGE_KEY, JSON.stringify(map));
+    } catch (_) {}
+  }
+  const _F123Idempotency = {
+    fingerprint: _fingerprintPayload,
+    check: (key, method, path, body) => {
+      const k = String(key || "").trim();
+      if (!k) return { hit: false };
+      const map = _readIdempMap();
+      const entry = map[k];
+      if (!entry) return { hit: false, key: k, fp: _fingerprintPayload(method, path, body) };
+      const fp = _fingerprintPayload(method, path, body);
+      if (entry.fp !== fp) return { hit: true, conflict: true, key: k };
+      return { hit: true, conflict: false, key: k, status: entry.status || 200, response: entry.response };
+    },
+    commit: (key, method, path, body, status, response) => {
+      const k = String(key || "").trim();
+      if (!k) return;
+      const map = _readIdempMap();
+      map[k] = { fp: _fingerprintPayload(method, path, body), status: status || 200, response: response, at: Date.now() };
+      _writeIdempMap(map);
+    },
+    clear: () => { try { localStorage.removeItem(_IDEMP_STORAGE_KEY); } catch (_) {} }
+  };
+  try { window.F123Idempotency = _F123Idempotency; } catch (_) {}
+  // END_OLA_H_IDEMPOTENCY
 
   /* El reparto de UNA venta. Invariante que nunca se rompe:
      comision + neto == bruto, siempre, hasta el centavo. */
@@ -8944,15 +9039,22 @@
       // POST /api/gastos — registra un gasto { concepto, monto, fecha, ubicacionId }.
       if (path === "/api/gastos" && (!opts || opts.method === "GET")) {
         const lista = gastos.filter((g) => !g.borrado).slice().reverse();
-        const total = lista.reduce((a, g) => a + (Number(g.monto) || 0), 0);
+        const total = fromCents(sumCents(lista.map((g) => g.monto)));
         // JFC 2026-09-02: totales por categoría para el tablero y el resumen.
+        const porCategoriaCents = {};
+        lista.forEach((g) => { const k = g.categoria || "other"; porCategoriaCents[k] = addCents(porCategoriaCents[k] || 0, toCents(g.monto)); });
         const porCategoria = {};
-        lista.forEach((g) => { const k = g.categoria || "other"; porCategoria[k] = (porCategoria[k] || 0) + (Number(g.monto) || 0); });
-        Object.keys(porCategoria).forEach((k) => { porCategoria[k] = +porCategoria[k].toFixed(2); });
+        Object.keys(porCategoriaCents).forEach((k) => { porCategoria[k] = fromCents(porCategoriaCents[k]); });
         return J({ gastos: lista, total, porCategoria });
       }
       if (path === "/api/gastos" && opts && opts.method === "POST") {
         debePersistir = false; // the durable boundary below is the only expense commit
+        const _idempKeyGasto = (body && body.idempotencyKey) || (opts && opts.headers && (opts.headers["Idempotency-Key"] || opts.headers["idempotency-key"])) || "";
+        if (_idempKeyGasto) {
+          const _chkG = _F123Idempotency.check(_idempKeyGasto, "POST", path, body);
+          if (_chkG.hit && _chkG.conflict) return J({ error: "Idempotency-Key already used with a different payload.", codigo: "IDEMPOTENCY_CONFLICT" }, 409);
+          if (_chkG.hit) return J(Object.assign({}, _chkG.response, { idempotentReplay: true }), _chkG.status || 200);
+        }
         const concepto = String(body.concepto || "").trim();
         const monto = Number(body.monto);
         if (!concepto) return J({ error: "Enter a description for the expense." }, 400);
@@ -8984,6 +9086,9 @@
           mov("gasto", { concepto, monto: g.monto, categoria, ubicacionId: g.ubicacionId }, false);
           return g;
         }, 'This expense was NOT saved. Free up storage and retry.');
+        if (_idempKeyGasto && resultado && !resultado.error) {
+          _F123Idempotency.commit(_idempKeyGasto, "POST", path, body, 200, resultado);
+        }
         return J(resultado, resultado.error ? resultado.status || 507 : 200);
       }
       // DELETE /api/gastos/:id — anula un gasto (solo dueño/admin/contador). Deja constancia.
