@@ -147,46 +147,12 @@
     return F.auditableSuffixes.some(function (suf) { return evt.type.indexOf(suf) !== -1 && evt.type.lastIndexOf(suf) === evt.type.length - suf.length; });
   }
 
-  // #5 Hash-Chain Tamper-Evident Audit Log (Ola I):
-  var _lastChainHash = "genesis";
-  function _fnv64Chain(str) {
-    var s = String(str || "");
-    var h1 = 0x811c9dc5, h2 = 0x9e3779b9;
-    for (var i = 0; i < s.length; i++) {
-      var c = s.charCodeAt(i);
-      h1 ^= c; h1 = Math.imul(h1, 0x01000193);
-      h2 ^= (c + i) & 0xffff; h2 = Math.imul(h2, 0x85ebca6b);
-    }
-    return "ach-" + (h1 >>> 0).toString(16).padStart(8, "0") + (h2 >>> 0).toString(16).padStart(8, "0");
-  }
-  function _hashRecord(rec, prevHash) {
-    var payloadStr = "";
-    try { payloadStr = JSON.stringify(rec && rec.payload !== undefined ? rec.payload : null); } catch (_) {}
-    var base = [String(prevHash || "genesis"), String(rec && rec.id || ""), String(rec && rec.ts || 0), String(rec && rec.type || ""), payloadStr].join("|");
-    return _fnv64Chain(base);
-  }
-  function sealRecord(rec) {
-    var prev = _lastChainHash || "genesis";
-    var h = _hashRecord(rec, prev);
-    rec.prevHash = prev;
-    rec.entryHash = h;
-    _lastChainHash = h;
-    return rec;
-  }
-  function verifyChain(records) {
-    var list = Array.isArray(records) ? records : [];
-    var prev = "genesis";
-    for (var i = 0; i < list.length; i++) {
-      var r = list[i];
-      if (!r || !r.entryHash) continue;
-      if (r.prevHash !== prev) return { ok: false, brokenAt: i, id: r.id || null, reason: "prev-hash-mismatch" };
-      var expected = _hashRecord(r, prev);
-      if (r.entryHash !== expected) return { ok: false, brokenAt: i, id: r.id || null, reason: "entry-hash-mismatch" };
-      prev = r.entryHash;
-    }
-    return { ok: true, checked: list.length, headHash: prev };
-  }
-
+  // #5 Hash-Chain Audit Log (Ola I)
+  var _lastChainHash="genesis";
+  function _fnv64Chain(s){s=String(s||"");for(var h1=0x811c9dc5,h2=0x9e3779b9,i=0;i<s.length;i++){var c=s.charCodeAt(i);h1^=c;h1=Math.imul(h1,0x01000193);h2^=(c+i)&0xffff;h2=Math.imul(h2,0x85ebca6b);}return"ach-"+(h1>>>0).toString(16).padStart(8,"0")+(h2>>>0).toString(16).padStart(8,"0");}
+  function _hashRecord(r,p){var ps="";try{ps=JSON.stringify(r&&r.payload!==undefined?r.payload:null);}catch(_){}return _fnv64Chain([String(p||"genesis"),String(r&&r.id||""),String(r&&r.ts||0),String(r&&r.type||""),ps].join("|"));}
+  function sealRecord(r){var p=_lastChainHash||"genesis",hh=_hashRecord(r,p);r.prevHash=p;r.entryHash=hh;_lastChainHash=hh;return r;}
+  function verifyChain(a){var l=Array.isArray(a)?a:[],p="genesis";for(var i=0;i<l.length;i++){var r=l[i];if(!r||!r.entryHash)continue;if(r.prevHash!==p)return{ok:false,brokenAt:i,id:r.id||null,reason:"prev-hash-mismatch"};if(r.entryHash!==_hashRecord(r,p))return{ok:false,brokenAt:i,id:r.id||null,reason:"entry-hash-mismatch"};p=r.entryHash;}return{ok:true,checked:l.length,headHash:p};}
   function AuditStore() {
     this._unsubscribe = null;
   }
