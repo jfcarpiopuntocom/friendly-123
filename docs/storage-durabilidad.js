@@ -50,9 +50,41 @@
     return e ? e.persistido : null; // true | false | null (null = nunca verificado o API ausente)
   }
 
-  window.OCStorageDurable = { verificarYSolicitar: verificarYSolicitar, estadoConocido: estadoConocido };
+  // #23 iOS Safari 7-Day ITP Eviction Early-Warning (Ola G):
+  // Detects iOS Safari in a normal browser tab (non-standalone PWA) without persistent storage.
+  let _itpLogged = false;
+  function riesgoItpSafari() {
+    try {
+      const ua = (typeof navigator !== "undefined" && navigator.userAgent) || "";
+      const esIos = /iPhone|iPad|iPod/i.test(ua) || (typeof navigator !== "undefined" && navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+      const standalone = !!(
+        (typeof navigator !== "undefined" && navigator.standalone === true) ||
+        (typeof window !== "undefined" && window.matchMedia && window.matchMedia("(display-mode: standalone)").matches)
+      );
+      const persistido = estadoConocido();
+      const enRiesgo = !!(esIos && !standalone && persistido !== true);
+      if (enRiesgo && !_itpLogged) {
+        _itpLogged = true;
+        try {
+          if (typeof window !== "undefined" && window.F123Diag && typeof window.F123Diag.record === "function") {
+            window.F123Diag.record("IOS_ITP_RISK", { standalone: false, persistido: persistido });
+          }
+        } catch (_) {}
+      }
+      return { enRiesgo: enRiesgo, esIos: esIos, standalone: standalone, persistido: persistido, diasLimite: 7 };
+    } catch (_) {
+      return { enRiesgo: false, esIos: false, standalone: false, persistido: null, diasLimite: 7 };
+    }
+  }
+
+  window.OCStorageDurable = {
+    verificarYSolicitar: verificarYSolicitar,
+    estadoConocido: estadoConocido,
+    riesgoItpSafari: riesgoItpSafari
+  };
 
   // Se verifica solo una vez por carga de pagina, en segundo plano, sin
   // bloquear el arranque de la app.
   try { verificarYSolicitar(); } catch (_) {}
+  try { riesgoItpSafari(); } catch (_) {}
 })();

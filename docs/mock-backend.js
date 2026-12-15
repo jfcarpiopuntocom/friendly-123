@@ -33,6 +33,32 @@
       strip: (obj) => _stripProto(obj, 0)
     };
   }
+  // #22 Emergency Read-Only Safe Mode (Ola G): opt-in / storage-failure read-only gate.
+  if (typeof window !== "undefined" && !window.F123SafeMode) {
+    let _safeModeOn = false;
+    let _safeModeReason = "";
+    window.F123SafeMode = {
+      active: () => _safeModeOn,
+      reason: () => _safeModeReason,
+      enter: (reason) => {
+        _safeModeOn = true;
+        _safeModeReason = String(reason || "STORAGE_UNAVAILABLE").slice(0, 120);
+        try {
+          if (window.F123Diag && typeof window.F123Diag.record === "function") {
+            window.F123Diag.record("SAFE_MODE_ENTER", { reason: _safeModeReason });
+          }
+        } catch (_) {}
+        try { window.dispatchEvent(new CustomEvent("oc-safe-mode", { detail: { active: true, reason: _safeModeReason } })); } catch (_) {}
+        return true;
+      },
+      exit: () => {
+        _safeModeOn = false;
+        _safeModeReason = "";
+        try { window.dispatchEvent(new CustomEvent("oc-safe-mode", { detail: { active: false, reason: "" } })); } catch (_) {}
+        return true;
+      }
+    };
+  }
   // Local-first: si pocketbase-client.js ya activó una conexión remota
   // (OC_PB_URL guardado en Avanzado), el mock NO debe pisar ese fetch.
   // Por defecto (sin URL guardada) todo corre local con este mock/servidor.
@@ -7196,6 +7222,10 @@
          Un bug aquí nunca puede dejar en solo lectura a un cliente que pagó.
          Los datos no se tocan: solo se rechaza escribir algo NUEVO. */
       if (debePersistir) {
+        if (typeof window !== "undefined" && window.F123SafeMode && window.F123SafeMode.active() && path !== "/api/respaldo/importar") {
+          debePersistir = false;
+          return J({ error: "Storage is in read-only Safe Mode (" + (window.F123SafeMode.reason() || "storage unavailable") + "). Export a backup before making changes.", codigo: "SAFE_MODE_READONLY" }, 507);
+        }
         let _bloquea = false;
         try { _bloquea = !!(window.OCPrueba && window.OCPrueba.bloquea && window.OCPrueba.bloquea(path)); } catch (_) { _bloquea = false; }
         if (_bloquea) {

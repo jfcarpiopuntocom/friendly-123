@@ -134,7 +134,37 @@
   global.F123MoneyLock = {
     run: _moneyLockRun,
     isLocked: _lockActivo,
+    activeCount: function () {
+      var now = Date.now(), n = 0;
+      for (var k in _locksEnVuelo) {
+        if (now - _locksEnVuelo[k] <= MONEY_LOCK_TTL_MS) n++;
+      }
+      return n;
+    },
     stats: function () { return { dedup: _lockStats.dedup, runs: _lockStats.runs }; }
+  };
+
+  // #35 Safe Deferred SW Update Guard (Ola G): blocks auto-reload while a money action
+  // or critical modal is in flight so a cashier never loses an active transaction.
+  var _updateBusyTags = Object.create(null);
+  global.F123UpdateGuard = {
+    markBusy: function (tag) { if (tag) _updateBusyTags[String(tag)] = Date.now(); },
+    clearBusy: function (tag) { if (tag) delete _updateBusyTags[String(tag)]; },
+    busy: function () {
+      if (global.F123MoneyLock && global.F123MoneyLock.activeCount() > 0) return true;
+      var now = Date.now();
+      for (var t in _updateBusyTags) {
+        if (now - _updateBusyTags[t] <= 60000) return true;
+        delete _updateBusyTags[t];
+      }
+      try {
+        var doc = global.document;
+        if (doc && doc.getElementById) {
+          if (doc.getElementById("oc-av-prompt-modal") || doc.getElementById("plan-pagos-modal")) return true;
+        }
+      } catch (_) {}
+      return false;
+    }
   };
 
   var WRAP_MAP = [

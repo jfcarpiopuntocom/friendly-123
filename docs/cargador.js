@@ -298,6 +298,38 @@
     return base;
   }
 
+  // #36 Self-Healing Boot Watchdog (Ola G): shows a non-destructive recovery card
+  // if startup stalls beyond timeoutMs without touching localStorage or IndexedDB.
+  function iniciarBootWatchdog(timeoutMs) {
+    var ms = Math.max(2000, Number(timeoutMs) || 10000);
+    var d = documento();
+    if (!d || !d.createElement || !global.setTimeout) return { cancel: function () {} };
+    var cancelled = false;
+    var timer = global.setTimeout(function () {
+      if (cancelled || estado.listo) return;
+      try {
+        if (d.getElementById && (d.getElementById("oc-gate") || d.getElementById("f123-boot-watchdog"))) return;
+        var card = d.createElement("div");
+        card.id = "f123-boot-watchdog";
+        card.setAttribute("role", "alert");
+        card.style.cssText = "position:fixed;left:16px;right:16px;bottom:16px;z-index:99999;max-width:440px;margin:0 auto;padding:16px;border-radius:12px;background:#FFF8E8;color:#0F1923;border:2px solid #0A0A0F;box-shadow:0 8px 24px rgba(0,0,0,.22);font-family:system-ui,sans-serif;text-align:center;";
+        card.innerHTML = '<div style="font-weight:800;font-size:15px;margin-bottom:6px;">Startup took too long</div>' +
+          '<div style="font-size:13px;margin-bottom:12px;">Your business data is safe. Tap below to refresh cached app files without deleting your notebook.</div>' +
+          '<a href="./reenganchar.html?desde=boot-watchdog" style="display:inline-block;padding:10px 18px;border-radius:8px;background:#F97316;color:#0A0A0F;font-weight:800;text-decoration:none;border:2px solid #0A0A0F;">Recover startup</a>';
+        (d.body || d.documentElement).appendChild(card);
+        if (global.F123Diag && typeof global.F123Diag.record === "function") {
+          global.F123Diag.record("BOOT_WATCHDOG_SHOWN", { ms: ms });
+        }
+      } catch (_) {}
+    }, ms);
+    return {
+      cancel: function () {
+        cancelled = true;
+        try { global.clearTimeout(timer); } catch (_) {}
+      }
+    };
+  }
+
   global.OCCargador = {
     CLAVE: CLAVE,
     cargar: cargar,
@@ -307,6 +339,7 @@
     normalizar: normalizar,
     fijarCanario: fijarCanario,
     quitarCanario: quitarCanario,
+    iniciarBootWatchdog: iniciarBootWatchdog,
     _cargarUno: cargarUno
   };
 })(typeof window !== "undefined" ? window : this);

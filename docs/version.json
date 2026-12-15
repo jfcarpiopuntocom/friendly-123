@@ -1,10 +1,10 @@
 {
-  "version": "v0.9.88",
+  "version": "v0.9.89",
   "fecha": "2026-12-14",
-  "changelog": "v0.9.88 · Ola F: bloqueo persistente de PIN y subclave contable, saneamiento anti-prototype-pollution en JSON externo, verificación SHA-256 en cargador remoto, candado anti doble-toque en cobros, reparto Hamilton al centavo y cierre suave de meses cerrados.",
+  "changelog": "v0.9.89 · Ola G: watchdog IDB anti-zombie en archivo, modo seguro de solo lectura ante fallo de almacenamiento, detección temprana de riesgo ITP 7 días en Safari iOS, recarga diferida de Service Worker durante cobros, watchdog de arranque no destructivo, cuarentena DLQ en outbox y cortacircuitos anti-tormenta en sync.",
   "requerida": false,
-  "shell": "f123-shell-v988",
+  "shell": "f123-shell-v989",
   "apagar": [],
-  "releaseName": "v0.9.88",
-  "cacheGeneration": "golden526"
+  "releaseName": "v0.9.89",
+  "cacheGeneration": "golden527"
 }

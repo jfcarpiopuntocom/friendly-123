@@ -99,57 +99,96 @@
     });
   }
 
+  // #21 Safari IDB Zombie-Connection + Transaction Watchdog (Ola G):
+  var TX_WATCHDOG_MS = 10000;
+  function _esConexionZombie(err) {
+    return !!(err && (err.name === "InvalidStateError" || err.name === "UnknownError"));
+  }
+  function _conWatchdogTx(nombre, fn) {
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        dropDb();
+        try {
+          if (typeof window !== "undefined" && window.F123Diag && typeof window.F123Diag.record === "function") {
+            window.F123Diag.record("IDB_WATCHDOG", { store: DB_NAME, op: nombre });
+          }
+        } catch (_) {}
+        reject(new Error("IndexedDB transaction timeout (" + nombre + ")"));
+      }, TX_WATCHDOG_MS);
+      const done = (v) => { if (settled) return; settled = true; clearTimeout(timer); resolve(v); };
+      const fail = (e) => { if (settled) return; settled = true; clearTimeout(timer); reject(e); };
+      try { fn(done, fail); } catch (e) { fail(e); }
+    });
+  }
+
   // Archiva un lote. Idempotente: reintentar con el mismo lote no duplica.
   // Los movimientos sin id propio reciben uno sintetico estable (fecha+indice)
   // para que igual queden archivados sin romper el keyPath.
   async function archivarLote(movimientos) {
     if (!SOPORTADO || !Array.isArray(movimientos) || !movimientos.length) return false;
-    try {
-      const db = await abrirDB();
-      await new Promise((resolve, reject) => {
-        const tx = db.transaction(STORE, "readwrite");
-        const store = tx.objectStore(STORE);
-        movimientos.forEach((m, i) => {
-          const conId = m && m.id ? m : { ...m, id: (m && m.fecha ? m.fecha : "sinfecha") + "_" + i + "_" + Math.random().toString(36).slice(2, 8) };
-          store.put(conId);
+    for (let intento = 0; intento < 2; intento++) {
+      try {
+        const db = await abrirDB();
+        await _conWatchdogTx("archivarLote", (resolve, reject) => {
+          const tx = db.transaction(STORE, "readwrite");
+          const store = tx.objectStore(STORE);
+          movimientos.forEach((m, i) => {
+            const conId = m && m.id ? m : { ...m, id: (m && m.fecha ? m.fecha : "sinfecha") + "_" + i + "_" + Math.random().toString(36).slice(2, 8) };
+            store.put(conId);
+          });
+          tx.oncomplete = resolve;
+          tx.onerror = tx.onabort = () => reject(tx.error || new Error("IndexedDB transaction aborted"));
         });
-        tx.oncomplete = resolve;
-        tx.onerror = () => reject(tx.error);
-      });
-      return true;
-    } catch (err) {
-      console.error("[idb-archivo] archivarLote:", err);
-      return false;
+        return true;
+      } catch (err) {
+        if (_esConexionZombie(err) && intento === 0) { dropDb(); continue; }
+        console.error("[idb-archivo] archivarLote:", err);
+        return false;
+      }
     }
+    return false;
   }
 
   async function leerTodos() {
     if (!SOPORTADO) return [];
-    try {
-      const db = await abrirDB();
-      return await new Promise((resolve, reject) => {
-        const tx = db.transaction(STORE, "readonly");
-        const req = tx.objectStore(STORE).getAll();
-        req.onsuccess = () => resolve(req.result || []);
-        req.onerror = () => reject(req.error);
-      });
-    } catch (err) {
-      console.error("[idb-archivo] leerTodos:", err);
-      return [];
+    for (let intento = 0; intento < 2; intento++) {
+      try {
+        const db = await abrirDB();
+        return await _conWatchdogTx("leerTodos", (resolve, reject) => {
+          const tx = db.transaction(STORE, "readonly");
+          const req = tx.objectStore(STORE).getAll();
+          req.onsuccess = () => resolve(req.result || []);
+          req.onerror = () => reject(req.error);
+        });
+      } catch (err) {
+        if (_esConexionZombie(err) && intento === 0) { dropDb(); continue; }
+        console.error("[idb-archivo] leerTodos:", err);
+        return [];
+      }
     }
+    return [];
   }
 
   async function contar() {
     if (!SOPORTADO) return 0;
-    try {
-      const db = await abrirDB();
-      return await new Promise((resolve, reject) => {
-        const tx = db.transaction(STORE, "readonly");
-        const req = tx.objectStore(STORE).count();
-        req.onsuccess = () => resolve(req.result || 0);
-        req.onerror = () => reject(req.error);
-      });
-    } catch (_) { return 0; }
+    for (let intento = 0; intento < 2; intento++) {
+      try {
+        const db = await abrirDB();
+        return await _conWatchdogTx("contar", (resolve, reject) => {
+          const tx = db.transaction(STORE, "readonly");
+          const req = tx.objectStore(STORE).count();
+          req.onsuccess = () => resolve(req.result || 0);
+          req.onerror = () => reject(req.error);
+        });
+      } catch (err) {
+        if (_esConexionZombie(err) && intento === 0) { dropDb(); continue; }
+        return 0;
+      }
+    }
+    return 0;
   }
 
   window.OCArchivo = { archivarLote, leerTodos, contar, soportado: () => SOPORTADO };
