@@ -12,6 +12,29 @@
     var publicVersion = publicMeta && String(publicMeta.content || '');
     if (etiqueta && /^(?:v\d+\.\d+\.\d{2}|(?:shell )?v\d+)$/.test(publicVersion)) etiqueta.textContent = 'Dashboard ' + publicVersion;
   } catch (_) {}
+  // #37 BFCache (pageshow/pagehide) Re-Hydration Guard (Ola J):
+  // When mobile Safari/Chrome restores a frozen tab from BFCache (ev.persisted === true),
+  // invoke registered re-hydration callbacks so balances/prices/stock never stay stale.
+  var _bfHandlers = [];
+  var _bfStats = { restores: 0, lastRestoreAt: 0, lastHideAt: 0 };
+  function _onBfRestore(ev) {
+    if (!ev || !ev.persisted) return;
+    _bfStats.restores++;
+    _bfStats.lastRestoreAt = Date.now();
+    try { if (window.F123Diag && window.F123Diag.record) window.F123Diag.record('BFCACHE_RESTORE', { restores: _bfStats.restores }); } catch (_) {}
+    for (var i = 0; i < _bfHandlers.length; i++) {
+      try { _bfHandlers[i](ev); } catch (_) {}
+    }
+  }
+  try {
+    window.addEventListener('pageshow', _onBfRestore);
+    window.addEventListener('pagehide', function () { _bfStats.lastHideAt = Date.now(); });
+  } catch (_) {}
+  window.F123BfcacheGuard = {
+    onRestore: function (fn) { if (typeof fn === 'function') _bfHandlers.push(fn); },
+    triggerForTest: function () { _onBfRestore({ persisted: true }); },
+    stats: function () { return { restores: _bfStats.restores, lastRestoreAt: _bfStats.lastRestoreAt, lastHideAt: _bfStats.lastHideAt }; }
+  };
   if (!('serviceWorker' in navigator)) return;
   var current = built && built.content, busy = false, reloading = false;
   /* (JFC 2026-11-11, v738) Bitacora local de recargas, igual que la app: ultimas 15 en localStorage

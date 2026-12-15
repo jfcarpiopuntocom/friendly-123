@@ -1,10 +1,10 @@
 {
-  "version": "v0.9.91",
-  "fecha": "2026-12-14",
-  "changelog": "v0.9.91 · Ola I: cadena de integridad en bitácora de auditoría (#5), balance de comprobación al cierre (#6), validador estricto de respaldos (#25), detector de portal cautivo WiFi (#38) y exportador de diagnóstico sin datos personales (#47).",
+  "version": "v0.9.92",
+  "fecha": "2026-12-15",
+  "changelog": "v0.9.92 · Ola J: re-hidratación BFCache (#37), auto-bloqueo por inactividad (#32), estado optimista con rollback (#42), compuerta de límite y mora de fiados (#7) y watchdog de tareas largas/memoria (#50).",
   "requerida": false,
-  "shell": "f123-shell-v991",
+  "shell": "f123-shell-v992",
   "apagar": [],
-  "releaseName": "v0.9.91",
-  "cacheGeneration": "golden529"
+  "releaseName": "v0.9.92",
+  "cacheGeneration": "golden530"
 }
