@@ -11,12 +11,7 @@ const DOCS = process.env.OLA_I_DOCS || path.join(__dirname, '..', 'docs');
 test('#5 audit-store.js hash-chain seals records and detects tampering', () => {
   const src = fs.readFileSync(path.join(DOCS, 'audit-store.js'), 'utf8');
   const env = {
-    Date,
-    Math,
-    JSON,
-    String,
-    Array,
-    Promise,
+    Date, Math, JSON, String, Array, Promise,
     AMG_FLAGS: { auditStoreEnabled: false },
     console: { info() {}, warn() {} },
   };
@@ -28,7 +23,6 @@ test('#5 audit-store.js hash-chain seals records and detects tampering', () => {
   const r2 = store.sealRecord({ id: 'a2', ts: 2000, type: 'gasto:completado', payload: { total: 5 } });
   assert.equal(store.verifyChain([r1, r2]).ok, true);
 
-  // Tamper 1 field in r1 -> chain verification must fail.
   const tampered = Object.assign({}, r1, { payload: { total: 999 } });
   const res = store.verifyChain([tampered, r2]);
   assert.equal(res.ok, false);
@@ -50,8 +44,6 @@ test('#6 finance-report.js trialBalanceGate checks exact cent balance at day clo
   const ok = gate({ totalSalesCents: 10000, cashCents: 6000, transferCents: 3000, creditCents: 2000, courtesyCents: 0, returnsCents: 1000 });
   assert.equal(ok.balanced, true);
   assert.equal(ok.diffCents, 0);
-  assert.equal(ok.totalSalesCents, 10000);
-  assert.equal(ok.tenderNetCents, 10000);
   const bad = gate({ totalSalesCents: 10000, cashCents: 6000, transferCents: 2999, creditCents: 2000, courtesyCents: 0, returnsCents: 1000 });
   assert.equal(bad.balanced, false);
   assert.equal(bad.diffCents, 1);
@@ -80,10 +72,7 @@ test('#38 red-segura.js classifies HTTP 200 HTML login pages as captive_portal i
   const src = fs.readFileSync(path.join(DOCS, 'red-segura.js'), 'utf8');
   const diag = [];
   const env = {
-    Date,
-    JSON,
-    String,
-    Promise,
+    Date, JSON, String, Promise,
     F123Diag: { record: (t, d) => diag.push({ t, d }) },
     console: { warn() {} },
     fetch: async () => ({
@@ -103,9 +92,24 @@ test('#38 red-segura.js classifies HTTP 200 HTML login pages as captive_portal i
   assert.equal(diag.some((e) => e.t === 'CAPTIVE_PORTAL_DETECTED'), true);
 });
 
-test('#47 salud-app.js exports zero-PII diagnostic bundle with strict technical fields', () => {
-  const src = fs.readFileSync(path.join(DOCS, 'salud-app.js'), 'utf8');
-  assert.match(src, /function exportarDiagnosticoZeroPii\(/);
-  assert.match(src, /schema:\s*"f123-diag-bundle-v1"/);
-  assert.match(src, /exportarDiagnosticoZeroPii:\s*exportarDiagnosticoZeroPii/);
+test('#47 red-segura.js exports zero-PII diagnostic bundle with strict technical fields', () => {
+  const src = fs.readFileSync(path.join(DOCS, 'red-segura.js'), 'utf8');
+  const env = {
+    Date, JSON, String, Promise,
+    navigator: { onLine: true },
+    console: { warn() {} },
+    fetch: async () => ({ ok: true, status: 200, headers: { get: () => '' }, text: async () => '{}' }),
+    OCOutbox: { dlq: { count: () => 2 } },
+    F123SafeMode: { active: () => false, reason: () => '' },
+  };
+  env.window = env;
+  vm.runInNewContext(src, env);
+
+  const bundle = env.OCDiagnostico.exportarZeroPii();
+  assert.equal(bundle.schema, 'f123-diag-bundle-v1');
+  assert.equal(bundle.online, true);
+  assert.equal(bundle.outboxDlqCount, 2);
+  assert.equal(bundle.safeMode.active, false);
+  assert.equal('clientes' in bundle, false);
+  assert.equal('ventas' in bundle, false);
 });

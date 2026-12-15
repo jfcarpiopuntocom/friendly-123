@@ -609,27 +609,5 @@
     if (demoVistoYa) return; demoVistoYa = true;
     fallo(origen === "tablero" ? "tablero" : "arranque", "demo-visto");
   }
-  // #47 1-Click Zero-PII Diagnostic Bundle Exporter (Ola I):
-  // Strict allowlist of technical signals (zero names, amounts, customers, or PINs).
-  function exportarDiagnosticoZeroPii() {
-    var out = {
-      schema: "f123-diag-bundle-v1",
-      ts: new Date().toISOString(),
-      online: typeof navigator !== "undefined" ? navigator.onLine !== false : null,
-      resumen: resumen(),
-      fallos: Object.assign({}, fallos),
-      itpSafari: null,
-      outboxDlqCount: null,
-      safeMode: null,
-      moneyLock: null,
-      diagEvents: []
-    };
-    try { if (global.OCStorageDurable && global.OCStorageDurable.riesgoItpSafari) out.itpSafari = global.OCStorageDurable.riesgoItpSafari(); } catch (_) {}
-    try { if (global.OCOutbox && global.OCOutbox.dlq && global.OCOutbox.dlq.count) out.outboxDlqCount = global.OCOutbox.dlq.count(); } catch (_) {}
-    try { if (global.F123SafeMode && global.F123SafeMode.active) out.safeMode = { active: !!global.F123SafeMode.active(), reason: String(global.F123SafeMode.reason() || "") }; } catch (_) {}
-    try { if (global.F123MoneyLock && global.F123MoneyLock.stats) out.moneyLock = global.F123MoneyLock.stats(); } catch (_) {}
-    try { if (global.F123Diag && global.F123Diag.snapshot) out.diagEvents = global.F123Diag.snapshot().slice(-30); } catch (_) {}
-    return out;
-  }
-  global.OCSalud = { demoVisto: demoVisto, fallo: fallo, fallos: function () { return Object.assign({}, fallos); }, resumen: resumen, medirCuadre: medirCuadre, esLord: esLord, canal: canal, escritorEvento: escritorEvento, exportarDiagnosticoZeroPii: exportarDiagnosticoZeroPii };
+  global.OCSalud = { demoVisto: demoVisto, fallo: fallo, fallos: function () { return Object.assign({}, fallos); }, resumen: resumen, medirCuadre: medirCuadre, esLord: esLord, canal: canal, escritorEvento: escritorEvento };
 })(typeof window !== "undefined" ? window : this);
