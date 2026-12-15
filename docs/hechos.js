@@ -514,7 +514,7 @@
           leer.onsuccess = function () {
             existente = leer.result;
             if (existente) {
-              if (JSON.stringify(existente) !== JSON.stringify(hecho)) {
+              if (JSON.stringify(Object.entries(existente).sort(([a],[b])=>a<b?-1:a>b?1:0)) !== JSON.stringify(Object.entries(hecho).sort(([a],[b])=>a<b?-1:a>b?1:0))) {
                 fallo = new Error("colision de ID de hecho: " + hecho.id);
                 tx.abort();
               }
