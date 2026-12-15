@@ -69,7 +69,7 @@ export function pinAuthority(storage,secret,clock=Date.now){
   const fingerprint=await mac(secret,l,p);
   return storage.transaction(async tx=>{
    const now=clock(),obs=await tx.get(report(l))||{devices:{}};
-   const prior=obs.devices[instanceId];
+   const prior=Object.prototype.hasOwnProperty.call(obs.devices,instanceId)?obs.devices[instanceId]:undefined;
    // One daily refresh for unchanged credentials. A changed claim is allowed
    // only after a 15-minute cooldown to prevent quota storms and false census
    // churn if an unauthenticated client repeatedly reports alternate PINs.
@@ -84,7 +84,7 @@ export function pinAuthority(storage,secret,clock=Date.now){
    if(prior&&elapsed<REPORT_CHANGE_INTERVAL)
      return {ok:false,reason:"report-rate-limited"};
    if(!prior&&Object.keys(obs.devices).length>=60)return {ok:false,reason:"device-report-limit"};
-   obs.devices[instanceId]={fingerprint,at:now,firstAt:prior?.firstAt||now,source:"client-reported"};
+   Object.defineProperty(obs.devices,instanceId,{value:{fingerprint,at:now,firstAt:prior?.firstAt||now,source:"client-reported"},enumerable:true,writable:true,configurable:true});
    // Pin a census generation so a new report after preparation invalidates
    // that pending activation. No customer PINs or notebook bytes are stored.
    obs.generation=(Number.isSafeInteger(obs.generation)&&obs.generation>=0?obs.generation:0)+1;
