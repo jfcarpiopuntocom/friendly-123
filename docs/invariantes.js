@@ -129,5 +129,22 @@
     return { ok: errores.length === 0, errores: errores };
   }
 
-  global.OCInvariantes = { revisar: revisar, aplicar: aplicar, validarRespaldo: validarRespaldo };
+  // #7 Credit Limit & Aging Gate (Ola J): exact integer-cent credit check without mutating state.
+  function evaluarCredito(opts) {
+    opts = opts && typeof opts === "object" ? opts : {};
+    var saldoActual = ce(opts.saldoActual || 0);
+    var nuevoCargo = ce(opts.nuevoCargo || 0);
+    var limite = opts.limite != null ? ce(opts.limite) : null;
+    var diasMora = Math.max(0, Math.floor(Number(opts.diasMora) || 0));
+    var maxDiasMora = opts.maxDiasMora != null ? Math.max(0, Math.floor(Number(opts.maxDiasMora))) : null;
+    var tramoMora = diasMora === 0 ? "al-dia" : diasMora <= 30 ? "1-30" : diasMora <= 60 ? "31-60" : diasMora <= 90 ? "61-90" : "90+";
+    var proyectado = saldoActual + nuevoCargo;
+    var disponibleCentavos = limite != null ? (limite - saldoActual) : null;
+    if (nuevoCargo <= 0) return { permitido: false, motivo: "monto-invalido", disponibleCentavos: disponibleCentavos, proyectadoCentavos: proyectado, tramoMora: tramoMora };
+    if (maxDiasMora != null && diasMora > maxDiasMora) return { permitido: false, motivo: "mora-vencida", disponibleCentavos: disponibleCentavos, proyectadoCentavos: proyectado, tramoMora: tramoMora };
+    if (limite != null && proyectado > limite) return { permitido: false, motivo: "limite-excedido", disponibleCentavos: disponibleCentavos, proyectadoCentavos: proyectado, tramoMora: tramoMora };
+    return { permitido: true, motivo: "ok", disponibleCentavos: disponibleCentavos, proyectadoCentavos: proyectado, tramoMora: tramoMora };
+  }
+  global.OCCarteraGuard = { evaluarCredito: evaluarCredito };
+  global.OCInvariantes = { revisar: revisar, aplicar: aplicar, validarRespaldo: validarRespaldo, evaluarCredito: evaluarCredito };
 })(typeof window !== "undefined" ? window : globalThis);

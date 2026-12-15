@@ -43,4 +43,91 @@
     if (!leer(CLAVES[j])) escribir(CLAVES[j], canonico);
   }
   window.OCDeviceId = canonico;
+
+  // #32 Idle Auto-Lock Helper (Ola J): pauses while F123MoneyLock is active.
+  var _idle = { lastActivity: Date.now(), timeoutMs: 0, locked: false, cbs: [] };
+  window.F123IdleLock = {
+    configure: function (ms) { _idle.timeoutMs = Math.max(0, Number(ms) || 0); },
+    touch: function (nowMs) { _idle.lastActivity = Number(nowMs) || Date.now(); _idle.locked = false; },
+    onLock: function (fn) { if (typeof fn === "function") _idle.cbs.push(fn); },
+    check: function (nowMs) {
+      if (_idle.timeoutMs <= 0 || _idle.locked) return _idle.locked;
+      try { if (window.F123MoneyLock && window.F123MoneyLock.isLocked && window.F123MoneyLock.isLocked()) return false; } catch (_) {}
+      var now = Number(nowMs) || Date.now();
+      if ((now - _idle.lastActivity) >= _idle.timeoutMs) {
+        _idle.locked = true;
+        for (var k = 0; k < _idle.cbs.length; k++) { try { _idle.cbs[k](); } catch (_) {} }
+        return true;
+      }
+      return false;
+    },
+    isLocked: function () { return _idle.locked; }
+  };
+
+  // #42 Optimistic State Scent Helper (Ola J): pending/confirmed/failed tracking with rollback.
+  var _ops = Object.create(null);
+  window.F123OptimisticScent = {
+    begin: function (id, label, rollbackFn) {
+      var key = String(id || ("op_" + Date.now()));
+      _ops[key] = { id: key, label: String(label || ""), status: "saving", ts: Date.now(), rollback: typeof rollbackFn === "function" ? rollbackFn : null };
+      return _ops[key];
+    },
+    confirm: function (id) {
+      var op = _ops[String(id || "")];
+      if (!op) return null;
+      op.status = "saved"; op.rollback = null; op.confirmedAt = Date.now();
+      return op;
+    },
+    fail: function (id, reason) {
+      var op = _ops[String(id || "")];
+      if (!op) return null;
+      op.status = "retry_needed"; op.reason = String(reason || "error");
+      if (op.rollback) { try { op.rollback(op.reason); } catch (_) {} op.rollback = null; }
+      return op;
+    },
+    pendingCount: function () {
+      var n = 0, ks = Object.keys(_ops);
+      for (var k = 0; k < ks.length; k++) if (_ops[ks[k]].status === "saving") n++;
+      return n;
+    },
+    get: function (id) { return _ops[String(id || "")] || null; }
+  };
+
+  // #50 Long-Task & Memory Drift Watchdog (Ola J): bounded perf telemetry without blocking UI.
+  var _pw = { longTasks: 0, maxTaskMs: 0, samples: [] };
+  function _recTask(ms) {
+    ms = Number(ms) || 0;
+    if (ms >= 50) {
+      _pw.longTasks++;
+      if (ms > _pw.maxTaskMs) _pw.maxTaskMs = Math.round(ms);
+      try { if (ms >= 200 && window.F123Diag && window.F123Diag.record) window.F123Diag.record("LONG_TASK", { ms: Math.round(ms) }); } catch (_) {}
+    }
+  }
+  function _sampleMem() {
+    var usedMB = null, limitMB = null;
+    try {
+      if (typeof performance !== "undefined" && performance && performance.memory) {
+        usedMB = Math.round(performance.memory.usedJSHeapSize / 1048576);
+        limitMB = Math.round(performance.memory.jsHeapSizeLimit / 1048576);
+      }
+    } catch (_) {}
+    var s = { ts: Date.now(), usedMB: usedMB, limitMB: limitMB };
+    _pw.samples.push(s);
+    if (_pw.samples.length > 20) _pw.samples.shift();
+    return s;
+  }
+  try {
+    if (typeof PerformanceObserver === "function") {
+      var po = new PerformanceObserver(function (list) {
+        var es = list && list.getEntries ? list.getEntries() : [];
+        for (var i = 0; i < es.length; i++) _recTask(es[i] && es[i].duration);
+      });
+      po.observe({ entryTypes: ["longtask"] });
+    }
+  } catch (_) {}
+  window.F123PerfWatchdog = {
+    recordTask: _recTask,
+    sampleMemory: _sampleMem,
+    stats: function () { return { longTasks: _pw.longTasks, maxTaskMs: _pw.maxTaskMs, samples: _pw.samples.slice() }; }
+  };
 })();
