@@ -146,5 +146,15 @@
     return { permitido: true, motivo: "ok", disponibleCentavos: disponibleCentavos, proyectadoCentavos: proyectado, tramoMora: tramoMora };
   }
   global.OCCarteraGuard = { evaluarCredito: evaluarCredito };
-  global.OCInvariantes = { revisar: revisar, aplicar: aplicar, validarRespaldo: validarRespaldo, evaluarCredito: evaluarCredito };
+  // #26 Pre-Migration Dry-Run Snapshot Guard (Ola K): ensures migrations never drop records or distort totals.
+  function verificarMigracion(antes, despues) {
+    var aV = Array.isArray(antes && antes.ventas) ? antes.ventas : [];
+    var dV = Array.isArray(despues && despues.ventas) ? despues.ventas : [];
+    var sumCents = function (arr) { var t = 0; for (var i = 0; i < arr.length; i++) { var v = arr[i]; if (v && !v.anulada) t += ce((Number(v.precioUnit) || 0) * (Number(v.cantidad) || 0)); } return t; };
+    var beforeCents = sumCents(aV), afterCents = sumCents(dV);
+    var dropped = Math.max(0, aV.length - dV.length);
+    var deltaCents = afterCents - beforeCents;
+    return { ok: dropped === 0 && deltaCents === 0, beforeCount: aV.length, afterCount: dV.length, dropped: dropped, beforeCents: beforeCents, afterCents: afterCents, deltaCents: deltaCents };
+  }
+  global.OCInvariantes = { revisar: revisar, aplicar: aplicar, validarRespaldo: validarRespaldo, evaluarCredito: evaluarCredito, verificarMigracion: verificarMigracion };
 })(typeof window !== "undefined" ? window : globalThis);

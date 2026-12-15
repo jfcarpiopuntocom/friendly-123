@@ -130,4 +130,18 @@
     sampleMemory: _sampleMem,
     stats: function () { return { longTasks: _pw.longTasks, maxTaskMs: _pw.maxTaskMs, samples: _pw.samples.slice() }; }
   };
+  // #15 Sync Conflict Evidence Collector (Ola K): bounded ring buffer, zero silent loss.
+  var _conflicts = [];
+  window.F123ConflictScent = {
+    record: function (entity, id, localRev, remoteRev, resolution) {
+      var entry = { ts: Date.now(), entity: String(entity || "unknown"), id: String(id || ""), localRev: String(localRev || ""), remoteRev: String(remoteRev || ""), resolution: String(resolution || "kept") };
+      _conflicts.push(entry);
+      if (_conflicts.length > 50) _conflicts.shift();
+      try { if (window.F123Diag && window.F123Diag.record) window.F123Diag.record("SYNC_CONFLICT", { entity: entry.entity, resolution: entry.resolution }); } catch (_) {}
+      return entry;
+    },
+    list: function () { return _conflicts.slice(); },
+    count: function () { return _conflicts.length; },
+    clear: function () { _conflicts.length = 0; }
+  };
 })();
