@@ -11,6 +11,28 @@
 // Antes de agregar cualquier fetch() aqui: parar y preguntar a JFC.
 // ejemplo en memoria. En el servidor real este archivo NO se carga.
 (function () {
+  // #30 Prototype Pollution Stripper (Ola F): reviver + recursive cleaner for untrusted JSON.
+  if (typeof window !== "undefined" && !window.F123SafeJson) {
+    const _esClavePeligrosa = (k) => k === "__proto__" || k === "constructor" || k === "prototype";
+    const _stripProto = (val, depth) => {
+      if (!val || typeof val !== "object" || (depth || 0) > 40) return val;
+      if (Array.isArray(val)) {
+        for (let i = 0; i < val.length; i++) _stripProto(val[i], (depth || 0) + 1);
+        return val;
+      }
+      const keys = Object.keys(val);
+      for (let j = 0; j < keys.length; j++) {
+        const k = keys[j];
+        if (_esClavePeligrosa(k)) { try { delete val[k]; } catch (_) {} continue; }
+        _stripProto(val[k], (depth || 0) + 1);
+      }
+      return val;
+    };
+    window.F123SafeJson = {
+      parse: (text) => JSON.parse(text, (k, v) => (_esClavePeligrosa(k) ? undefined : v)),
+      strip: (obj) => _stripProto(obj, 0)
+    };
+  }
   // Local-first: si pocketbase-client.js ya activó una conexión remota
   // (OC_PB_URL guardado en Avanzado), el mock NO debe pisar ese fetch.
   // Por defecto (sin URL guardada) todo corre local con este mock/servidor.
@@ -2498,6 +2520,45 @@
     return Number.isFinite(p) ? Math.max(0, Math.min(100, p)) : trato.pct;
   }
 
+  /* #3 Largest-Remainder Allocation (Metodo Hamilton, Ola F):
+     Reparte `totalCentavos` entero entre N pesos no negativos garantizando que
+     sum(partes) === totalCentavos exactamente al centavo, sin drift IEEE-754. */
+  function repartirHamiltonCentavos(totalCentavos, pesos) {
+    var total = Math.round(Number(totalCentavos) || 0);
+    if (!Array.isArray(pesos) || !pesos.length) return [];
+    var n = pesos.length;
+    var limpios = pesos.map(function (w) { var v = Number(w); return (Number.isFinite(v) && v > 0) ? v : 0; });
+    var sumaPesos = limpios.reduce(function (a, b) { return a + b; }, 0);
+    if (total === 0 || sumaPesos <= 0) return limpios.map(function () { return 0; });
+    var signo = total < 0 ? -1 : 1;
+    var absTotal = Math.abs(total);
+    var cuotas = limpios.map(function (w, idx) {
+      var exact = (absTotal * w) / sumaPesos;
+      var floor = Math.floor(exact);
+      return { idx: idx, floor: floor, rem: exact - floor };
+    });
+    var asignado = cuotas.reduce(function (a, c) { return a + c.floor; }, 0);
+    var sobrante = absTotal - asignado;
+    var orden = cuotas.slice().sort(function (a, b) {
+      if (b.rem !== a.rem) return b.rem - a.rem;
+      return a.idx - b.idx;
+    });
+    for (var i = 0; i < sobrante && i < n; i++) {
+      cuotas[orden[i].idx].floor += 1;
+    }
+    return cuotas.map(function (c) { return signo * c.floor; });
+  }
+  function repartirHamilton(totalMonto, pesos) {
+    var cents = Math.round((Number(totalMonto) || 0) * 100);
+    return repartirHamiltonCentavos(cents, pesos).map(function (c) { return +(c / 100).toFixed(2); });
+  }
+  try {
+    window.F123Money = Object.assign(window.F123Money || {}, {
+      repartirHamiltonCentavos: repartirHamiltonCentavos,
+      repartirHamilton: repartirHamilton
+    });
+  } catch (_) {}
+
   /* El reparto de UNA venta. Invariante que nunca se rompe:
      comision + neto == bruto, siempre, hasta el centavo. */
   function repartir(trato, montoBruto, acumuladoPrevio, costoTotal) {
@@ -2528,17 +2589,20 @@
       comision = Math.min(trato.minimoGarantizado, bruto);   /* nunca mas que lo vendido */
     }
     if (comision > bruto) comision = bruto;
+    var brutoCents = Math.round(bruto * 100);
+    var comCents = Math.min(brutoCents, Math.max(0, Math.round(comision * 100)));
+    var netoCents = brutoCents - comCents;
 
     return {
       comisionPct: pct,
       origenComision: trato.origen,
-      montoBruto: +bruto.toFixed(2),
+      montoBruto: +(brutoCents / 100).toFixed(2),
       baseComision: baseTipo,
       montoBaseComision: +montoBase.toFixed(2),
       avisoBase: avisoBase,
       contribFijaAplicada: trato.contribFija > 0 ? +Math.min(trato.contribFija, bruto).toFixed(2) : 0,
-      montoComisionSocio: comision,
-      montoNetoDueno: +(bruto - comision).toFixed(2)
+      montoComisionSocio: +(comCents / 100).toFixed(2),
+      montoNetoDueno: +(netoCents / 100).toFixed(2)
     };
   }
 
@@ -2563,8 +2627,9 @@
     if (!Number.isFinite(pct)) pct = 50;
     pct = Math.max(0, Math.min(100, pct));
     var total = Number(split.montoComisionSocio) || 0;
-    var asi = +(total * pct / 100).toFixed(2);
-    var ven = +(total - asi).toFixed(2);
+    var partes = repartirHamilton(total, [pct, 100 - pct]);
+    var asi = partes[0];
+    var ven = partes[1];
     split.reparto = [
       { rol: "vendedor", promotoraId: (u && u.promotoraId) || null, monto: ven },
       { rol: "asistente", promotoraId: pr.id, pct: pct, monto: asi }
@@ -7110,7 +7175,17 @@
       // reventaba el interceptor entero con un 500 generico. Se degrada a {}
       // y cada endpoint responde su error especifico.
       let body = {};
-      if (opts && opts.body) { try { body = (function () { try { return JSON.parse(opts.body); } catch (_) { return {}; } })(); } catch (_) { body = {}; } }
+      if (opts && opts.body) {
+        try {
+          body = (function () {
+            try {
+              return (window.F123SafeJson && typeof window.F123SafeJson.parse === "function")
+                ? window.F123SafeJson.parse(opts.body)
+                : JSON.parse(opts.body);
+            } catch (_) { return {}; }
+          })();
+        } catch (_) { body = {}; }
+      }
       const method = (opts && opts.method ? opts.method : "GET").toUpperCase();
       debePersistir = ["POST", "PUT", "PATCH", "DELETE"].includes(method) && !path.startsWith("/api/sync") && path !== "/api/respaldo/exportar";
       /* PRUEBA VENCIDA = SOLO LECTURA (decisión JFC 2026-09-22; lógica en
@@ -8417,6 +8492,11 @@
         if (venta.devuelta && (_hayCant || _hayPrecio || body.clienteId !== undefined || (body.info && body.info.formaPago !== undefined))) {
           return J({ error: "This sale was returned. Its financial history cannot be edited." }, 409);
         }
+        // #4 Period Close Freeze (Ola F): prevent silent financial edits in a closed month.
+        const _mesVentaCerrado = (_hayCant || _hayPrecio) ? _mesCerradoDe(venta.fecha) : null;
+        if (_mesVentaCerrado) {
+          return J({ error: "Month " + _mesVentaCerrado + " is closed. Record an adjustment dated today instead of editing closed history.", codigo: "MES_CERRADO", mes: _mesVentaCerrado }, 409);
+        }
         // A partial payout is sealed money too. Reject financial edits before
         // stock or the split changes; notes and contact corrections remain usable.
         if (((_hayCant && Number(body.cantidad) !== venta.cantidad) || (_hayPrecio && +Number(body.precioUnit).toFixed(2) !== venta.precioUnit)) && ((venta.liquidada && venta.split) || _ventaTienePagoComision(venta))) {
@@ -8779,6 +8859,56 @@
         return J({ directorio: dir });
       }
 
+      // #4 Period Close Freeze (Ola F): opt-in closed-month soft-lock.
+      function _leerMesesCerrados() {
+        try {
+          const raw = localStorage.getItem("f123_meses_cerrados_v1");
+          const arr = raw ? JSON.parse(raw) : [];
+          return Array.isArray(arr) ? arr.filter((x) => typeof x === "string" && /^\d{4}-\d{2}$/.test(x)) : [];
+        } catch (_) { return []; }
+      }
+      function _guardarMesesCerrados(lista) {
+        const clean = Array.from(new Set((lista || []).filter((x) => typeof x === "string" && /^\d{4}-\d{2}$/.test(x)))).sort();
+        try { localStorage.setItem("f123_meses_cerrados_v1", JSON.stringify(clean)); } catch (_) {}
+        return clean;
+      }
+      function _mesCerradoDe(fechaIso) {
+        const s = String(fechaIso || "").trim();
+        const m = /^(\d{4}-\d{2})/.exec(s);
+        if (!m) return null;
+        return _leerMesesCerrados().includes(m[1]) ? m[1] : null;
+      }
+      if (path === "/api/contable/meses-cerrados" && (!opts || opts.method === "GET")) {
+        return J({ meses: _leerMesesCerrados() });
+      }
+      if (path === "/api/contable/meses-cerrados" && opts && opts.method === "POST") {
+        debePersistir = false;
+        const _rMc = _rolLocal();
+        if (_rMc !== "dueno" && _rMc !== "admin" && _rMc !== "contador") return J({ error: "Only the owner, an admin or the bookkeeper can close a month." }, 403);
+        const mes = String(body.mes || "").trim();
+        if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(mes)) return J({ error: "Enter a valid month (YYYY-MM)." }, 400);
+        const actual = _leerMesesCerrados();
+        if (!actual.includes(mes)) {
+          actual.push(mes);
+          _guardarMesesCerrados(actual);
+          mov("mes-cerrado", { mes, motivo: String(body.motivo || "").trim().slice(0, 120) }, false);
+        }
+        return J({ ok: true, mes, meses: _leerMesesCerrados() });
+      }
+      const mMesReabrir = path.match(/^\/api\/contable\/meses-cerrados\/(\d{4}-\d{2})$/);
+      if (mMesReabrir && opts && opts.method === "DELETE") {
+        debePersistir = false;
+        const _rRe = _rolLocal();
+        if (_rRe !== "dueno") return J({ error: "Only the owner can reopen a closed month." }, 403);
+        const mes = mMesReabrir[1];
+        const motivo = String(body.motivo || "").trim();
+        if (!motivo) return J({ error: "Enter a reason to reopen a closed month." }, 400);
+        const siguiente = _leerMesesCerrados().filter((x) => x !== mes);
+        _guardarMesesCerrados(siguiente);
+        mov("mes-reabierto", { mes, motivo: motivo.slice(0, 120) }, false);
+        return J({ ok: true, mes, meses: siguiente });
+      }
+
       // GASTOS (2026-08-27): registrar y listar gastos individuales.
       // GET /api/gastos — lista los gastos (más recientes primero) + totales.
       // POST /api/gastos — registra un gasto { concepto, monto, fecha, ubicacionId }.
@@ -8804,6 +8934,9 @@
         if (body.metodoPago !== undefined && !["cash", "transfer"].includes(body.metodoPago)) return J({ error: "Invalid expense payment method." }, 400);
         if (body.facturaFotoHash !== undefined && (typeof body.facturaFotoHash !== "string" || !/^[a-f0-9]{64}$/.test(body.facturaFotoHash))) return J({ error: "Invalid receipt photo." }, 400);
         if (body.eventKey !== undefined && (typeof body.eventKey !== "string" || body.eventKey.length > 500)) return J({ error: "Invalid expense event." }, 400);
+        const fechaGasto = body.fecha || new Date().toISOString();
+        const mesGastoCerrado = _mesCerradoDe(fechaGasto);
+        if (mesGastoCerrado) return J({ error: "Month " + mesGastoCerrado + " is closed. Record an adjustment dated today instead.", codigo: "MES_CERRADO", mes: mesGastoCerrado }, 409);
         const g = {
           id: uuid("g"), concepto, monto: +monto.toFixed(2),
           categoria,
@@ -8811,7 +8944,7 @@
           facturaFotoHash: body.facturaFotoHash || null,
           eventKey: body.eventKey || null,
           factura: String(body.factura || "").trim().slice(0, 60), // JFC 2026-09-08: nº factura/invoice del proveedor (control tributario básico).
-          fecha: body.fecha || new Date().toISOString(),
+          fecha: fechaGasto,
           ubicacionId: body.ubicacionId || "todas",
           usuarioId: (window.OCCurrentUser && window.OCCurrentUser.id) || "sistema",
           usuarioNombre: (window.OCCurrentUser && window.OCCurrentUser.nombre) || "Sistema", rev: _revNueva(),
@@ -8831,6 +8964,8 @@
         if (_rDel !== "dueno" && _rDel !== "admin" && _rDel !== "contador") return J({ error: "Only the owner, an admin or the bookkeeper can delete expenses." }, 403);
         const idx = gastos.findIndex((x) => x.id === mGastoDel[1] && !x.borrado);
         if (idx < 0) return J({ error: "Expense not found." }, 404);
+        const mesDelCerrado = _mesCerradoDe(gastos[idx].fecha);
+        if (mesDelCerrado) return J({ error: "Month " + mesDelCerrado + " is closed. Record an adjustment dated today instead of deleting closed history.", codigo: "MES_CERRADO", mes: mesDelCerrado }, 409);
         const resultado = await _payoutDurable(() => {
           const g = gastos[idx]; g.borrado = true; g.rev = _revNueva();
           mov("gasto-anulado", { concepto: g.concepto, monto: g.monto }, false);
@@ -8845,6 +8980,12 @@
         if (_rPat !== "dueno" && _rPat !== "admin" && _rPat !== "contador") return J({ error: "Only the owner, an admin or the bookkeeper can edit expenses." }, 403);
         const originalGasto = gastos.find((x) => x.id === mGastoDel[1] && !x.borrado);
         if (!originalGasto) return J({ error: "Expense not found." }, 404);
+        const mesOrigCerrado = _mesCerradoDe(originalGasto.fecha);
+        const mesNuevoCerrado = body.fecha !== undefined ? _mesCerradoDe(body.fecha) : null;
+        if (mesOrigCerrado || mesNuevoCerrado) {
+          const mc = mesOrigCerrado || mesNuevoCerrado;
+          return J({ error: "Month " + mc + " is closed. Record an adjustment dated today instead of editing closed history.", codigo: "MES_CERRADO", mes: mc }, 409);
+        }
         const g = Object.assign({}, originalGasto); // validate every field before mutating money
         if (body.metodoPago !== undefined && !["cash", "transfer"].includes(body.metodoPago)) return J({ error: "Invalid expense payment method." }, 400);
         if (body.facturaFotoHash !== undefined && (typeof body.facturaFotoHash !== "string" || !/^[a-f0-9]{64}$/.test(body.facturaFotoHash))) return J({ error: "Invalid receipt photo." }, 400);

@@ -465,22 +465,66 @@ var _ocEp = "=YXZk5ycyV2ay92du8WawJXYjZmauMXYpNmblNWas1yMyETesRmbllmcm9yL6MHc0RH
   // JFC 2026-11-11 ("Maximo 60 s y se reinicia a las 24 h"): el candado dura 60 s como
   // maximo y los fallos vuelven a cero solos 24 h despues del ultimo fallo.
   const REINICIO_FALLOS_MS = 24 * 60 * 60 * 1000;
-  function leerIntentos() {
-    let st;
-    try { st = JSON.parse(sessionStorage.getItem("oc_intentos")) || { fallos: 0, bloqueadoHasta: 0 }; }
-    catch { st = { fallos: 0, bloqueadoHasta: 0 }; }
-    if (st.fallos > 0 && Date.now() - (st.ultimoFallo || st.bloqueadoHasta || 0) >= REINICIO_FALLOS_MS) return { fallos: 0, bloqueadoHasta: 0 };
-    return st;
+  const LOCK_PERSIST_KEY = "f123_pin_lock_v1";
+  function _normIntentos(st) {
+    if (!st || typeof st !== "object") return { fallos: 0, bloqueadoHasta: 0, ultimoFallo: 0 };
+    const fallos = Math.max(0, Math.min(BLOQUEO_TRAS_INTENTOS, Number(st.fallos) || 0));
+    const bloqueadoHasta = Math.max(0, Number(st.bloqueadoHasta) || 0);
+    const ultimoFallo = Math.max(0, Number(st.ultimoFallo) || 0);
+    if (fallos > 0 && Date.now() - (ultimoFallo || bloqueadoHasta || 0) >= REINICIO_FALLOS_MS) {
+      return { fallos: 0, bloqueadoHasta: bloqueadoHasta > Date.now() ? bloqueadoHasta : 0, ultimoFallo: 0 };
+    }
+    return { fallos, bloqueadoHasta, ultimoFallo };
   }
-  function guardarIntentos(x) { sessionStorage.setItem("oc_intentos", JSON.stringify(x)); }
+  function leerIntentos() {
+    let ss;
+    try { ss = _normIntentos(JSON.parse(sessionStorage.getItem("oc_intentos"))); }
+    catch { ss = { fallos: 0, bloqueadoHasta: 0, ultimoFallo: 0 }; }
+    let ls = null;
+    try {
+      if (typeof localStorage !== "undefined" && localStorage && typeof localStorage.getItem === "function") {
+        ls = _normIntentos(JSON.parse(localStorage.getItem(LOCK_PERSIST_KEY)));
+      }
+    } catch (_) {}
+    if (!ls) return ss;
+    return {
+      fallos: Math.max(ss.fallos, ls.fallos),
+      bloqueadoHasta: Math.max(ss.bloqueadoHasta, ls.bloqueadoHasta),
+      ultimoFallo: Math.max(ss.ultimoFallo, ls.ultimoFallo)
+    };
+  }
+  function guardarIntentos(x) {
+    const raw = JSON.stringify(x);
+    try { sessionStorage.setItem("oc_intentos", raw); } catch (_) {}
+    try {
+      if (typeof localStorage !== "undefined" && localStorage && typeof localStorage.setItem === "function") {
+        localStorage.setItem(LOCK_PERSIST_KEY, raw);
+      }
+    } catch (_) {}
+  }
   function registrarFallo() {
     const st = leerIntentos();
     st.fallos += 1;
     st.ultimoFallo = Date.now();
-    if (st.fallos >= BLOQUEO_TRAS_INTENTOS) { st.bloqueadoHasta = Date.now() + BLOQUEO_DURACION_MS; st.fallos = 0; }
+    if (st.fallos >= BLOQUEO_TRAS_INTENTOS) {
+      st.bloqueadoHasta = Date.now() + BLOQUEO_DURACION_MS;
+      st.fallos = 0;
+      try {
+        if (typeof window !== "undefined" && window.F123Diag && typeof window.F123Diag.record === "function") {
+          window.F123Diag.record("PIN_LOCKOUT", { durationMs: BLOQUEO_DURACION_MS });
+        }
+      } catch (_) {}
+    }
     guardarIntentos(st);
   }
-  function registrarExito() { sessionStorage.removeItem("oc_intentos"); }
+  function registrarExito() {
+    try { sessionStorage.removeItem("oc_intentos"); } catch (_) {}
+    try {
+      if (typeof localStorage !== "undefined" && localStorage && typeof localStorage.removeItem === "function") {
+        localStorage.removeItem(LOCK_PERSIST_KEY);
+      }
+    } catch (_) {}
+  }
   function msRestantesBloqueo() {
     const st = leerIntentos();
     return Math.max(0, st.bloqueadoHasta - Date.now());
@@ -2709,16 +2753,50 @@ var _ocEp = "=YXZk5ycyV2ay92du8WawJXYjZmauMXYpNmblNWas1yMyETesRmbllmcm9yL6MHc0RH
           <div class="oc-msg" id="oc-msg2"></div></div>`;
         document.body.appendChild(cont);
         let tec;
+        let scTimer = null;
+        const pad2 = cont.querySelector("#oc-pad2");
+        const slots2 = cont.querySelector("#oc-slots2");
+        const msg2 = cont.querySelector("#oc-msg2");
+        const btnBorrar2 = cont.querySelector("#sc-borrar");
+        const limpiarScTimer = () => { if (scTimer) { clearInterval(scTimer); scTimer = null; } };
+        const origCerrar = cont.cerrar;
+        cont.cerrar = () => { limpiarScTimer(); origCerrar(); };
+        function mostrarBloqueoSub() {
+          limpiarScTimer();
+          pad2.style.display = "none";
+          btnBorrar2.disabled = true;
+          const pintar = () => {
+            const rem = msRestantesBloqueo();
+            if (rem <= 0) {
+              limpiarScTimer();
+              pad2.style.display = "";
+              btnBorrar2.disabled = false;
+              msg2.textContent = "";
+              tec = montarTeclado(pad2, slots2, alCompletar);
+              return;
+            }
+            msg2.textContent = window.tf ? window.tf("auth.gate.tooManyAttempts", { s: Math.ceil(rem / 1000) }) : ("Too many attempts. Wait " + Math.ceil(rem / 1000) + "s.");
+          };
+          pintar();
+          scTimer = setInterval(pintar, 1000);
+        }
         async function alCompletar(code) {
-          if (await window.OCSecure.verificarAcct(code)) { resolve(true); cont.cerrar(); }
+          if (msRestantesBloqueo() > 0) { mostrarBloqueoSub(); return; }
+          if (await window.OCSecure.verificarAcct(code)) { registrarExito(); resolve(true); cont.cerrar(); }
           else {
-            cont.querySelector("#oc-msg2").textContent = window.t("auth.gate.wrongSubPin");
+            registrarFallo();
             cont.classList.add("err"); setTimeout(() => cont.classList.remove("err"), 400);
-            tec = montarTeclado(cont.querySelector("#oc-pad2"), cont.querySelector("#oc-slots2"), alCompletar); // re-baraja
+            if (msRestantesBloqueo() > 0) { mostrarBloqueoSub(); return; }
+            msg2.textContent = window.t("auth.gate.wrongSubPin");
+            tec = montarTeclado(pad2, slots2, alCompletar); // re-baraja
           }
         }
-        tec = montarTeclado(cont.querySelector("#oc-pad2"), cont.querySelector("#oc-slots2"), alCompletar);
-        cont.querySelector("#sc-borrar").addEventListener("click", () => tec.reset());
+        if (msRestantesBloqueo() > 0) {
+          mostrarBloqueoSub();
+        } else {
+          tec = montarTeclado(pad2, slots2, alCompletar);
+        }
+        btnBorrar2.addEventListener("click", () => { if (tec && tec.reset) tec.reset(); });
         cont.querySelector("#sc-cancelar").addEventListener("click", () => cont.cerrar());
       });
     },
