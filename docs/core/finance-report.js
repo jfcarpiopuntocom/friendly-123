@@ -168,5 +168,7 @@
     }
     return rows;
   }
-  return { build, earnings };
+  // #6 Trial Balance Gate (Ola I)
+  function trialBalanceGate(c){c=c&&typeof c==='object'?c:{};const i=v=>Number.isSafeInteger(v)?v:Math.round(Number(v)||0);const totalSalesCents=i(c.totalSalesCents),tenderNetCents=i(c.cashCents)+i(c.transferCents)+i(c.creditCents)+i(c.courtesyCents)-i(c.returnsCents),diffCents=totalSalesCents-tenderNetCents;return{balanced:diffCents===0,diffCents,totalSalesCents,tenderNetCents};}
+  return { build, earnings, trialBalanceGate };
 });

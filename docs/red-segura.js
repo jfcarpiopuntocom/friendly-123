@@ -89,10 +89,70 @@
     });
   };
 
+  // #38 Captive-Portal & HTML-Instead-of-JSON Detector (Ola I):
+  function esPortalCautivo(response, texto) {
+    try {
+      var ct = (response && response.headers && typeof response.headers.get === "function")
+        ? String(response.headers.get("content-type") || "").toLowerCase()
+        : "";
+      var body = String(texto || "").trim().slice(0, 200).toLowerCase();
+      if (ct.indexOf("text/html") !== -1) return true;
+      if (body.indexOf("<!doctype html") === 0 || body.indexOf("<html") === 0) return true;
+    } catch (_) {}
+    return false;
+  }
+  function fetchJsonSeguro(url, opciones) {
+    return global.fetch(url, opciones).then(function (res) {
+      if (!res || !res.ok) return { ok: false, captive: false, status: res ? res.status : 0, data: null };
+      return res.text().then(function (txt) {
+        if (esPortalCautivo(res, txt)) {
+          try {
+            if (global.F123Diag && typeof global.F123Diag.record === "function") {
+              global.F123Diag.record("CAPTIVE_PORTAL_DETECTED", { url: String(url || "").slice(0, 80) });
+            }
+          } catch (_) {}
+          return { ok: false, captive: true, status: res.status, data: null, error: "captive_portal" };
+        }
+        try { return { ok: true, captive: false, status: res.status, data: JSON.parse(txt) }; }
+        catch (_) { return { ok: false, captive: false, status: res.status, data: null, error: "invalid_json" }; }
+      });
+    });
+  }
+
+  // #47 1-Click Zero-PII Diagnostic Bundle Exporter (Ola I):
+  // Strict allowlist of technical signals (zero names, amounts, customers, or PINs).
+  function exportarDiagnosticoZeroPii() {
+    var out = {
+      schema: "f123-diag-bundle-v1",
+      ts: new Date().toISOString(),
+      online: typeof navigator !== "undefined" ? navigator.onLine !== false : null,
+      redFallos: fallos,
+      resumen: null,
+      fallos: null,
+      itpSafari: null,
+      outboxDlqCount: null,
+      safeMode: null,
+      moneyLock: null,
+      diagEvents: []
+    };
+    try { if (global.OCSalud && global.OCSalud.resumen) out.resumen = global.OCSalud.resumen(); } catch (_) {}
+    try { if (global.OCSalud && global.OCSalud.fallos) out.fallos = global.OCSalud.fallos(); } catch (_) {}
+    try { if (global.OCStorageDurable && global.OCStorageDurable.riesgoItpSafari) out.itpSafari = global.OCStorageDurable.riesgoItpSafari(); } catch (_) {}
+    try { if (global.OCOutbox && global.OCOutbox.dlq && global.OCOutbox.dlq.count) out.outboxDlqCount = global.OCOutbox.dlq.count(); } catch (_) {}
+    try { if (global.F123SafeMode && global.F123SafeMode.active) out.safeMode = { active: !!global.F123SafeMode.active(), reason: String(global.F123SafeMode.reason() || "") }; } catch (_) {}
+    try { if (global.F123MoneyLock && global.F123MoneyLock.stats) out.moneyLock = global.F123MoneyLock.stats(); } catch (_) {}
+    try { if (global.F123Diag && global.F123Diag.snapshot) out.diagEvents = global.F123Diag.snapshot().slice(-30); } catch (_) {}
+    return out;
+  }
   global.AMG = global.AMG || {};
   global.AMG.Red = {
     VERSION: "1.0.0",
     fallos: function () { return fallos; },
-    ultimoFallo: function () { return ultimo; }
+    ultimoFallo: function () { return ultimo; },
+    esPortalCautivo: esPortalCautivo,
+    fetchJsonSeguro: fetchJsonSeguro,
+    exportarDiagnosticoZeroPii: exportarDiagnosticoZeroPii
   };
+  global.OCDiagnostico = { exportarZeroPii: exportarDiagnosticoZeroPii };
+  global.OCRedSegura = global.AMG.Red;
 })(typeof window !== "undefined" ? window : this);

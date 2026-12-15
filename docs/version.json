@@ -1,10 +1,10 @@
 {
-  "version": "v0.9.90",
+  "version": "v0.9.91",
   "fecha": "2026-12-14",
-  "changelog": "v0.9.90 · Ola H: clave de idempotencia global con huella de payload (409 en conflicto), núcleo monetario entero en centavos (F123Money), coordinador Leader-Tab WebSocket, checksum de integridad en journal A/B y suite de fuzzing de 1,000+ casos sobre dinero y ledger.",
+  "changelog": "v0.9.91 · Ola I: cadena de integridad en bitácora de auditoría (#5), balance de comprobación al cierre (#6), validador estricto de respaldos (#25), detector de portal cautivo WiFi (#38) y exportador de diagnóstico sin datos personales (#47).",
   "requerida": false,
-  "shell": "f123-shell-v990",
+  "shell": "f123-shell-v991",
   "apagar": [],
-  "releaseName": "v0.9.90",
-  "cacheGeneration": "golden528"
+  "releaseName": "v0.9.91",
+  "cacheGeneration": "golden529"
 }
