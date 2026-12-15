@@ -31,7 +31,7 @@
     "./storage-durabilidad.js": "sha256-b40b7cdac90b75bc98d9e1e76d0301831b9a86568fe615ebd8fbe62b08805946",
     "./sync-realtime.min.js": "sha256-3928d2e68a0e03a4859371e4c13d39171bf7c975d647f15115c518b5755e54bd",
     "./sync-watchdog.min.js": "sha256-43922edda70404afc87e8b734db22beb0e79678294464ac749ebaa76b92a686c",
-    "./sync-yjs.min.js": "sha256-42710a2ec1c2d3234d44758a82016270a260cfa1d7007b8cd7455413b9fbd77a",
+    "./sync-yjs.min.js": "sha256-7776dd9e4af52955c1d9287879977acf7145c65363274747a0e9b3158f9a224e",
     "./owner-approved-inventory-repair.js": "sha256-02a1fd60b355ecf58900eec1defffd0bd0397088eaa8c2e5a74d5901af7b7095",
     "./sync-latencia.min.js": "sha256-65156112ed57c12b3276864dfe085e5a78cdd5cc959592e00e452f7ef3da900d",
     "./invariantes.js": "sha256-61f5cfef85363471a05d77042a98a1a1e7c35c3eef9a35706854085f71503905",

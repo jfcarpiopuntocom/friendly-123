@@ -2116,7 +2116,7 @@
         }
         if (source === "live") {
           var _liveBytes = (d instanceof ArrayBuffer) ? d.byteLength : ((typeof Blob !== "undefined" && d instanceof Blob) ? d.size : 0);
-          if (!_permitirFrameLive(_liveBytes)) return;
+          if (typeof _permitirFrameLive === "function" && !_permitirFrameLive(_liveBytes)) return;
         }
         // ROBUSTEZ (JFC 2026-09-10, world-class): normalmente con binaryType
         // "arraybuffer" llega un ArrayBuffer, pero algunos navegadores/proxies
