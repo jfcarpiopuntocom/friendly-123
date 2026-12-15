@@ -27,7 +27,7 @@
     "./estado-idb.min.js": "sha256-6c1a83ad5e09813b1d5f67db60fab0357a359ff2e83856d734b7ac8c99e28bfc",
     "./mock-backend.min.js": "sha256-dca41e4b04efe4b7267036fec298ff6d17dbe90a5b29c31e991cf5a51259199a",
     "./red-segura.js": "sha256-9dfb1c8e104cb7f5dc947b37e0d74a9c04778d2198b2abc5885d169854ead2ef",
-    "./device-identity.js": "sha256-dd67e07f78eb26f8b3d1105e2540c2cad819fdbd5821e2058a44e686333507d2",
+    "./device-identity.js": "sha256-dab530983371ab72a1ae6fc13ca3c8c087020ab8ee01f2741c9dc3a668f3ae6a",
     "./storage-durabilidad.js": "sha256-b40b7cdac90b75bc98d9e1e76d0301831b9a86568fe615ebd8fbe62b08805946",
     "./sync-realtime.min.js": "sha256-3928d2e68a0e03a4859371e4c13d39171bf7c975d647f15115c518b5755e54bd",
     "./sync-watchdog.min.js": "sha256-43922edda70404afc87e8b734db22beb0e79678294464ac749ebaa76b92a686c",
