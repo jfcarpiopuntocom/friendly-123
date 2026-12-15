@@ -168,5 +168,25 @@
     }
     return rows;
   }
-  return { build, earnings };
+  // #6 Trial Balance Gate al Cierre del Dia (Ola I):
+  // Verifies Total Sales === Cash + Transfer + Credit + Courtesy - Returns to the exact cent.
+  function trialBalanceGate(cut) {
+    const c = cut && typeof cut === 'object' ? cut : {};
+    const toInt = (v) => (Number.isSafeInteger(v) ? v : Math.round(Number(v) || 0));
+    const totalSalesCents = toInt(c.totalSalesCents);
+    const cashCents = toInt(c.cashCents);
+    const transferCents = toInt(c.transferCents);
+    const creditCents = toInt(c.creditCents);
+    const courtesyCents = toInt(c.courtesyCents);
+    const returnsCents = toInt(c.returnsCents);
+    const tenderNetCents = cashCents + transferCents + creditCents + courtesyCents - returnsCents;
+    const diffCents = totalSalesCents - tenderNetCents;
+    return {
+      balanced: diffCents === 0,
+      diffCents,
+      totalSalesCents,
+      tenderNetCents
+    };
+  }
+  return { build, earnings, trialBalanceGate };
 });

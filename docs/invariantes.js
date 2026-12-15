@@ -85,5 +85,49 @@
     return n;
   }
 
-  global.OCInvariantes = { revisar: revisar, aplicar: aplicar };
+  // #25 Strict Backup Schema Validator (Ola I): validates structure before restoring.
+  function _tieneClavePeligrosa(obj, depth) {
+    if (!obj || typeof obj !== "object" || (depth || 0) > 12) return false;
+    if (Array.isArray(obj)) {
+      for (var i = 0; i < obj.length; i++) if (_tieneClavePeligrosa(obj[i], (depth || 0) + 1)) return true;
+      return false;
+    }
+    var keys = Object.keys(obj);
+    for (var j = 0; j < keys.length; j++) {
+      var k = keys[j];
+      if (k === "__proto__" || k === "constructor" || k === "prototype") return true;
+      if (_tieneClavePeligrosa(obj[k], (depth || 0) + 1)) return true;
+    }
+    return false;
+  }
+  function validarRespaldo(paquete) {
+    var errores = [];
+    if (!paquete || typeof paquete !== "object" || Array.isArray(paquete)) {
+      return { ok: false, errores: ["Backup root must be a JSON object."] };
+    }
+    if (_tieneClavePeligrosa(paquete, 0)) {
+      errores.push("Backup contains forbidden prototype keys.");
+    }
+    var datos = (paquete.datos && typeof paquete.datos === "object" && !Array.isArray(paquete.datos)) ? paquete.datos : paquete;
+    if (paquete.schemaVersion != null && (!Number.isFinite(Number(paquete.schemaVersion)) || Number(paquete.schemaVersion) > 3)) {
+      errores.push("Unsupported backup schemaVersion.");
+    }
+    var colecciones = ["productos", "ventas", "ubicaciones", "clientes", "gastos", "movimientos", "promotoras"];
+    for (var i = 0; i < colecciones.length; i++) {
+      var col = colecciones[i];
+      if (datos[col] !== undefined && !Array.isArray(datos[col])) {
+        errores.push("Collection '" + col + "' must be an array.");
+      }
+    }
+    if (Array.isArray(datos.ventas)) {
+      for (var vIdx = 0; vIdx < datos.ventas.length; vIdx++) {
+        var v = datos.ventas[vIdx];
+        if (!v || typeof v !== "object") { errores.push("Invalid sale entry at index " + vIdx + "."); break; }
+        if (v.precioUnit != null && !Number.isFinite(Number(v.precioUnit))) { errores.push("Non-finite price in sale " + (v.id || vIdx) + "."); break; }
+      }
+    }
+    return { ok: errores.length === 0, errores: errores };
+  }
+
+  global.OCInvariantes = { revisar: revisar, aplicar: aplicar, validarRespaldo: validarRespaldo };
 })(typeof window !== "undefined" ? window : globalThis);

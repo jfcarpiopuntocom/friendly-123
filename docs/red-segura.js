@@ -89,10 +89,43 @@
     });
   };
 
+  // #38 Captive-Portal & HTML-Instead-of-JSON Detector (Ola I):
+  function esPortalCautivo(response, texto) {
+    try {
+      var ct = (response && response.headers && typeof response.headers.get === "function")
+        ? String(response.headers.get("content-type") || "").toLowerCase()
+        : "";
+      var body = String(texto || "").trim().slice(0, 200).toLowerCase();
+      if (ct.indexOf("text/html") !== -1) return true;
+      if (body.indexOf("<!doctype html") === 0 || body.indexOf("<html") === 0) return true;
+    } catch (_) {}
+    return false;
+  }
+  function fetchJsonSeguro(url, opciones) {
+    return global.fetch(url, opciones).then(function (res) {
+      if (!res || !res.ok) return { ok: false, captive: false, status: res ? res.status : 0, data: null };
+      return res.text().then(function (txt) {
+        if (esPortalCautivo(res, txt)) {
+          try {
+            if (global.F123Diag && typeof global.F123Diag.record === "function") {
+              global.F123Diag.record("CAPTIVE_PORTAL_DETECTED", { url: String(url || "").slice(0, 80) });
+            }
+          } catch (_) {}
+          return { ok: false, captive: true, status: res.status, data: null, error: "captive_portal" };
+        }
+        try { return { ok: true, captive: false, status: res.status, data: JSON.parse(txt) }; }
+        catch (_) { return { ok: false, captive: false, status: res.status, data: null, error: "invalid_json" }; }
+      });
+    });
+  }
+
   global.AMG = global.AMG || {};
   global.AMG.Red = {
     VERSION: "1.0.0",
     fallos: function () { return fallos; },
-    ultimoFallo: function () { return ultimo; }
+    ultimoFallo: function () { return ultimo; },
+    esPortalCautivo: esPortalCautivo,
+    fetchJsonSeguro: fetchJsonSeguro
   };
+  global.OCRedSegura = global.AMG.Red;
 })(typeof window !== "undefined" ? window : this);
