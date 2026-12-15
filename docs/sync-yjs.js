@@ -2076,6 +2076,32 @@
           return false;
         }).catch(function () { return false; }); // basura o clave distinta -> no se confirma el cursor
       }
+      // #13 Message-Size & Frame-Rate Circuit Breaker (Anti-Storm, Ola G):
+      // Caps anomalous live bursts (>120 frames/s or >512 KB live frame) without
+      // ever blocking durable pull pages or peer-ack receipts.
+      var _stormWindowStart = 0, _stormCount = 0, _stormDiagAt = 0;
+      var MAX_LIVE_FRAME_BYTES = 512 * 1024;
+      var MAX_LIVE_FRAMES_PER_SEC = 120;
+      function _permitirFrameLive(bytes) {
+        var now = Date.now();
+        if (bytes > MAX_LIVE_FRAME_BYTES) {
+          if (now - _stormDiagAt > 30000) {
+            _stormDiagAt = now;
+            try { if (window.F123Diag && window.F123Diag.record) window.F123Diag.record("SYNC_STORM_GUARD", { kind: "size", bytes: bytes, canal: nombre }); } catch (_) {}
+          }
+          return false;
+        }
+        if (now - _stormWindowStart >= 1000) { _stormWindowStart = now; _stormCount = 0; }
+        _stormCount += 1;
+        if (_stormCount > MAX_LIVE_FRAMES_PER_SEC) {
+          if (now - _stormDiagAt > 30000) {
+            _stormDiagAt = now;
+            try { if (window.F123Diag && window.F123Diag.record) window.F123Diag.record("SYNC_STORM_GUARD", { kind: "rate", count: _stormCount, canal: nombre }); } catch (_) {}
+          }
+          return false;
+        }
+        return true;
+      }
       ws.onmessage = function (ev) {
         if (!API.clave || canal.ws !== ws) return;
         // A direct P2P copy is a best-effort LIVE frame, even when a durable
@@ -2087,6 +2113,10 @@
             return d instanceof ArrayBuffer ? aceptarPruebaPeer(d, ev.peerAck) : false;
           }).catch(function () { return false; });
           return;
+        }
+        if (source === "live") {
+          var _liveBytes = (d instanceof ArrayBuffer) ? d.byteLength : ((typeof Blob !== "undefined" && d instanceof Blob) ? d.size : 0);
+          if (typeof _permitirFrameLive === "function" && !_permitirFrameLive(_liveBytes)) return;
         }
         // ROBUSTEZ (JFC 2026-09-10, world-class): normalmente con binaryType
         // "arraybuffer" llega un ArrayBuffer, pero algunos navegadores/proxies

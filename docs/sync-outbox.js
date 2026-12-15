@@ -143,5 +143,66 @@
     try { return localStorage.getItem(LS_KEY); } catch (_) { return null; }
   }
 
-  window.OCOutbox = { guardar: guardar, leer: leer };
+  // #12 Outbox Poison-Pill Quarantine / Dead-Letter Queue (Ola G):
+  // Isolates malformed or repeatedly failing ops so healthy sales keep syncing.
+  var DLQ_KEY = "f123_outbox_dlq_v1";
+  var DLQ_MAX = 50;
+  var _failCounts = Object.create(null);
+
+  function _readDlq() {
+    try {
+      var raw = localStorage.getItem(DLQ_KEY);
+      var arr = raw ? JSON.parse(raw) : [];
+      return Array.isArray(arr) ? arr : [];
+    } catch (_) { return []; }
+  }
+  function _writeDlq(arr) {
+    try { localStorage.setItem(DLQ_KEY, JSON.stringify((arr || []).slice(-DLQ_MAX))); } catch (_) {}
+  }
+  function quarantine(op, reason) {
+    var list = _readDlq();
+    var entry = {
+      id: (op && (op.opId || op.id)) ? String(op.opId || op.id) : ("dlq-" + Date.now()),
+      reason: String(reason || "unknown").slice(0, 160),
+      at: Date.now(),
+      op: op || null
+    };
+    list.push(entry);
+    _writeDlq(list);
+    try {
+      if (typeof window !== "undefined" && window.F123Diag && typeof window.F123Diag.record === "function") {
+        window.F123Diag.record("OUTBOX_DLQ_QUARANTINE", { count: Math.min(list.length, DLQ_MAX) });
+      }
+    } catch (_) {}
+    return entry;
+  }
+  function recordFailure(opId, op, reason, maxRetries) {
+    var key = String(opId || (op && (op.opId || op.id)) || "");
+    var limit = Math.max(1, Number(maxRetries) || 5);
+    if (!key) return { quarantined: false, attempts: 0 };
+    _failCounts[key] = (_failCounts[key] || 0) + 1;
+    if (_failCounts[key] >= limit) {
+      var attempts = _failCounts[key];
+      delete _failCounts[key];
+      var entry = quarantine(op || { opId: key }, reason);
+      return { quarantined: true, attempts: attempts, entry: entry };
+    }
+    return { quarantined: false, attempts: _failCounts[key] };
+  }
+  function clearFailure(opId) {
+    if (opId) delete _failCounts[String(opId)];
+  }
+
+  window.OCOutbox = {
+    guardar: guardar,
+    leer: leer,
+    dlq: {
+      quarantine: quarantine,
+      recordFailure: recordFailure,
+      clearFailure: clearFailure,
+      list: _readDlq,
+      count: function () { return _readDlq().length; },
+      clear: function () { _failCounts = Object.create(null); try { localStorage.removeItem(DLQ_KEY); } catch (_) {} }
+    }
+  };
 })();

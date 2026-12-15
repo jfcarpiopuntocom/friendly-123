@@ -50,12 +50,20 @@
       if (await controllerShell() !== v.shell) return;
       var bridge = window.__dashboardUpdate;
       if (!bridge || typeof bridge.sessionActive !== "function" || bridge.sessionActive() || !bridge.safe()) return;
+      if (window.F123UpdateGuard && typeof window.F123UpdateGuard.busy === "function" && window.F123UpdateGuard.busy()) {
+        marcarRecarga('postergada:en-curso', v.shell);
+        return;
+      }
       var html = await fetch('./dashboard.html?dash=' + Date.now(),{cache:'no-store'});
       if (!html.ok) return;
       var source = await html.text();
       var match = source.match(/<meta\s+name="dashboard-shell"\s+content="([^"]+)"/);
       if (!match || match[1] !== v.shell || bridge.sessionActive() || !bridge.safe()) return;
       if (!await bridge.prepare() || bridge.sessionActive() || !bridge.safe()) return;
+      if (window.F123UpdateGuard && typeof window.F123UpdateGuard.busy === "function" && window.F123UpdateGuard.busy()) {
+        marcarRecarga('postergada:en-curso', v.shell);
+        return;
+      }
       /* (JFC 2026-11-11, v732) Tope anti-bucle: una recarga automatica por version del shell y por pestana. */
       try { var ck = 'f123_dash_recarga:' + v.shell; if (sessionStorage.getItem(ck) === '1') { marcarRecarga('omitida-tope:version-segura', v.shell); return; } sessionStorage.setItem(ck, '1'); } catch (_) {}
       marcarRecarga('version-segura', v.shell);
