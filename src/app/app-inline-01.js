@@ -1921,12 +1921,16 @@ async function pintarSaldoCartera(clienteId, datoPrometido) {
     const detalle = movimientos.length ? `<details style="margin-top:6px;font-size:13px;color:#19354B;">
       <summary style="cursor:pointer;font-weight:700;">${es ? "Ver cargos y pagos que forman este saldo" : "See charges and payments behind this balance"}</summary>
       <div style="margin:5px 0;font-weight:700;">${desglose}</div>
-      ${movimientos.map((m) => {
+      ${movimientos.map((m, indice) => {
         const esRev = m.tipo === "reverso_abono" || m.revertido === true;
         const etiquetaDef = m.tipo === "cargo" ? (es ? "Cargo" : "Charge") : m.tipo === "reverso_abono" ? (es ? "Reverso de abono" : "Payment reversal") : m.revertido ? (es ? "Abono revertido" : "Reversed payment") : (es ? "Pago/crédito" : "Payment/credit");
         const importeTxt = esRev ? `${fmtMoney(0)} (${fmtMoney(m.monto)})` : `${m.tipo === "cargo" ? "−" : "+"}${fmtMoney(m.monto)}`;
+        const puedeRevertir = !integridadPendiente && info.integridad?.ok && !info.conflictosAplicacion &&
+          m.tipo === "abono" && !m.revertido && m.id && m.monto > 0 && ["efectivo", "transferencia", "tarjeta"].includes(m.metodoPago) &&
+          ["dueno","admin"].includes(window.OCAuth?.rolActual?.()) && window.AMG?.PlanPagosUI?.modalReverso;
+        const accion = puedeRevertir ? `<br><button type="button" class="oc-edit-btn" style="min-height:44px" data-revertir-abono="${indice}">${es?"Revertir abono":"Reverse payment"}</button>` : "";
         return `<div style="display:flex;justify-content:space-between;gap:8px;border-top:1px solid #D7E0E8;padding:5px 0;${esRev ? 'color:#536575;' : ''}">
-        <span style="overflow-wrap:anywhere;">${escHtml(m.motivo || etiquetaDef)}${esRev && m.motivo ? ' · ' + escHtml(etiquetaDef) : ''}${typeof _estadoConsumoCartera === "function" ? _estadoConsumoCartera(m, es) : ""}${_accionesVinculoCartera(m, clienteId)}${m.fecha ? `<br><span style="font-size:12px;color:#19354B;">${escHtml(new Date(m.fecha).toLocaleString(es ? 'es' : 'en'))}${m.quien ? ' · ' + escHtml(m.quien) : ''}</span>` : ''}</span>
+        <span style="overflow-wrap:anywhere;">${escHtml(m.motivo || etiquetaDef)}${esRev && m.motivo ? ' · ' + escHtml(etiquetaDef) : ''}${typeof _estadoConsumoCartera === "function" ? _estadoConsumoCartera(m, es) : ""}${_accionesVinculoCartera(m, clienteId)}${m.fecha ? `<br><span style="font-size:12px;color:#19354B;">${escHtml(new Date(m.fecha).toLocaleString(es ? 'es' : 'en'))}${m.quien ? ' · ' + escHtml(m.quien) : ''}</span>` : ''}${accion}</span>
         <strong style="white-space:nowrap;${esRev ? 'text-decoration:line-through;' : ''}">${importeTxt}</strong>
       </div>`;
       }).join("")}</details>` : "";
@@ -1935,6 +1939,20 @@ async function pintarSaldoCartera(clienteId, datoPrometido) {
       : "";
     el.innerHTML = `<span style="font-size:14px;font-weight:700;color:${color} !important;-webkit-text-fill-color:${color} !important;${deco}">${texto}</span>${restringido}${badge}${btnPagar}${avisoIntegridad}${avisoAsignacion}${detalle}`;
     if (["dueno", "admin"].includes(window.OCAuth?.rolActual?.()) && movimientos.length) {
+      if (el.querySelectorAll) el.querySelectorAll("[data-revertir-abono]").forEach(btn => {
+        const pago = movimientos[Number(btn.dataset.revertirAbono)];
+        btn.onclick = () => window.AMG.PlanPagosUI.modalReverso(clienteId, el.dataset.clienteNombre, pago, vigente, async (info, mensaje) => {
+          await pintarSaldoCartera(clienteId, info);
+          if (contexto !== scope() || !el.isConnected) return;
+          const resultado = document.createElement("p");
+          resultado.style.cssText = "color:#19354B;font-size:15px;font-weight:700;";
+          resultado.textContent = mensaje;
+          el.prepend(resultado);
+          const detalle = el.querySelector("details");
+          if (detalle) { detalle.open = true; detalle.querySelector("summary")?.focus(); }
+          return true;
+        });
+      });
       const button = document.createElement("button");
       button.type = "button";
       button.className = "oc-edit-btn";

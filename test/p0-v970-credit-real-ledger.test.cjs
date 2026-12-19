@@ -179,3 +179,81 @@ for (const engine of [chromium, webkit]) {
   });
  }
 }
+
+for (const engine of [chromium, webkit]) {
+ test(engine.name()+' concurrent payment reversals commit once and reject a competing reference', async () => {
+  const browser = await engine.launch();
+  try {
+   for (const same of [true, false]) {
+    const ctx = await browser.newContext();
+    const page = await boot(ctx);
+    const result = await page.evaluate(async same => {
+     const api = AMG.Cartera;
+     await api.registrarMovimiento('c1','cargo',100,'QA',{opId:'customer-credit:synthetic-1000'});
+     const ref = 'customer-payment:synthetic-0001';
+     const payment = await api.registrarMovimiento('c1','abono',20,'QA',{opId:ref,metodoPago:'efectivo'});
+     const undo = (opId,reason='QA') => api.revertirAbono('c1',payment.id,reason,{opId});
+     const key = 'reverso-abono:synthetic-0001';
+     const responses = await Promise.allSettled([undo(key),undo(same ? key : key+'x')]);
+     const retries = await Promise.allSettled([undo(key,'otro motivo'),undo(key+'y')]);
+     return {
+      ids: responses.filter(r=>r.status==='fulfilled').map(r=>r.value.id),
+      errors: responses.filter(r=>r.status==='rejected').map(r=>r.reason.status),
+      retries: retries.map(r=>r.reason?.status)
+     };
+    },same);
+    await page.close();
+    const reopened = await boot(ctx);
+    const stored = await reopened.evaluate(async()=>{
+     const facts = await AMG.Hechos.todos();
+     const info = await AMG.Cartera.saldoDeCliente('c1',[]);
+     return {ids:facts.filter(h=>h.tipo==='cartera_reverso_abono').map(h=>h.id),
+      balance:info.saldo, provisional:info.saldoProvisional, valid:info.integridad.ok};
+    });
+    assert.equal(stored.ids.length,1);
+    assert.deepEqual(result.ids,same?[stored.ids[0],stored.ids[0]]:stored.ids);
+    assert.deepEqual(result.errors,same?[]:[409]);
+    assert.deepEqual(result.retries,[409,409]);
+    assert.equal(stored.balance,-100);
+    assert.equal(stored.provisional,false);
+    assert.equal(stored.valid,true);
+    await ctx.close();
+   }
+  } finally { await browser.close(); }
+ });
+}
+
+for (const engine of [chromium, webkit]) {
+ test(engine.name()+' reversal rejects expired authority and converges across two tabs', async () => {
+  const browser=await engine.launch();
+  try {
+   const ctx=await browser.newContext();
+   const a=await boot(ctx), b=await boot(ctx);
+   const id=await a.evaluate(async()=>{
+    const api=AMG.Cartera;
+    await api.registrarMovimiento('c1','cargo',100,'QA',{opId:'customer-credit:synthetic-1000'});
+    const p=await api.registrarMovimiento('c1','abono',20,'QA',{opId:'customer-payment:synthetic-0001',metodoPago:'efectivo'});
+    return p.id;
+   });
+   const expired=await a.evaluate(async id=>{
+    const undo=AMG.Cartera.revertirAbono('c1',id,'QA',{opId:'reverso-abono:expired'});
+    window.OC_AUTH_SESSION_EPOCH=1;
+    return undo.then(()=>0,e=>e.status);
+   },id);
+   assert.equal(expired,409);
+   const result=await Promise.all([a,b].map((page,i)=>page.evaluate(async({id,i})=>{
+    try {
+     const rev=await AMG.Cartera.revertirAbono('c1',id,'QA',{opId:'reverso-abono:tab-'+i});
+     return rev.id ? 200 : 0;
+    } catch(e){return e.status;}
+   },{id,i})));
+   assert.deepEqual(result.sort(),[200,409]);
+   const reopened=await boot(ctx);
+   assert.deepEqual(await reopened.evaluate(async()=>{
+    const info=await AMG.Cartera.saldoDeCliente('c1',[]);
+    const facts=await AMG.Hechos.todos();
+    return [info.saldo,info.integridad.ok,facts.filter(h=>h.tipo==='cartera_reverso_abono').length];
+   }),[-100,true,1]);
+  } finally { await browser.close(); }
+ });
+}

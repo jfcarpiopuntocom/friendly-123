@@ -1,10 +1,10 @@
 {
-  "version": "v0.9.93",
-  "fecha": "2026-12-15",
-  "changelog": "v0.9.93 · Ola K (cierre 100/100): cuadre exacto de caja en centavos (#8), colector de evidencia de conflictos sync (#15), verificador pre-migración (#26), matriz de degradación elegante (#44) y contrato integral de preparación (#49).",
+  "version": "v0.9.94",
+  "fecha": "2026-12-19",
+  "changelog": "v0.9.94 · Fiados: reverso accesible de abonos desde el historial, protección ante solicitudes concurrentes, bloqueo de cuotas en cero y conservación de acuerdos históricos.",
   "requerida": false,
-  "shell": "f123-shell-v993",
+  "shell": "f123-shell-v994",
   "apagar": [],
-  "releaseName": "v0.9.93",
-  "cacheGeneration": "golden531"
+  "releaseName": "v0.9.94",
+  "cacheGeneration": "golden532"
 }
