@@ -147,10 +147,11 @@
     return F.auditableSuffixes.some(function (suf) { return evt.type.indexOf(suf) !== -1 && evt.type.lastIndexOf(suf) === evt.type.length - suf.length; });
   }
 
-  // #5 Hash-Chain Audit Log (Ola I)
+  // #5 Hash-Chain Audit Log (Ola I) + RFC 8785 JCS canonicalization (v0.9.95)
   var _lastChainHash="genesis";
+  function _jcs(v){if(v===null||typeof v==="boolean")return JSON.stringify(v);if(typeof v==="number")return Number.isFinite(v)?(Object.is(v,-0)?"0":JSON.stringify(v)):"null";if(typeof v==="string")return JSON.stringify(v);if(Array.isArray(v))return"["+v.map(function(e){return e===undefined?"null":_jcs(e);}).join(",")+"]";if(typeof v==="object"){var ks=Object.keys(v).sort(),o=[];for(var i=0;i<ks.length;i++){if(v[ks[i]]!==undefined)o.push(JSON.stringify(ks[i])+":"+_jcs(v[ks[i]]));}return"{"+o.join(",")+"}";}return"null";}
   function _fnv64Chain(s){s=String(s||"");for(var h1=0x811c9dc5,h2=0x9e3779b9,i=0;i<s.length;i++){var c=s.charCodeAt(i);h1^=c;h1=Math.imul(h1,0x01000193);h2^=(c+i)&0xffff;h2=Math.imul(h2,0x85ebca6b);}return"ach-"+(h1>>>0).toString(16).padStart(8,"0")+(h2>>>0).toString(16).padStart(8,"0");}
-  function _hashRecord(r,p){var ps="";try{ps=JSON.stringify(r&&r.payload!==undefined?r.payload:null);}catch(_){}return _fnv64Chain([String(p||"genesis"),String(r&&r.id||""),String(r&&r.ts||0),String(r&&r.type||""),ps].join("|"));}
+  function _hashRecord(r,p){var ps="";try{ps=_jcs(r&&r.payload!==undefined?r.payload:null);}catch(_){}return _fnv64Chain([String(p||"genesis"),String(r&&r.id||""),String(r&&r.ts||0),String(r&&r.type||""),ps].join("|"));}
   function sealRecord(r){var p=_lastChainHash||"genesis",hh=_hashRecord(r,p);r.prevHash=p;r.entryHash=hh;_lastChainHash=hh;return r;}
   function verifyChain(a){var l=Array.isArray(a)?a:[],p="genesis";for(var i=0;i<l.length;i++){var r=l[i];if(!r||!r.entryHash)continue;if(r.prevHash!==p)return{ok:false,brokenAt:i,id:r.id||null,reason:"prev-hash-mismatch"};if(r.entryHash!==_hashRecord(r,p))return{ok:false,brokenAt:i,id:r.id||null,reason:"entry-hash-mismatch"};p=r.entryHash;}return{ok:true,checked:l.length,headHash:p};}
   function AuditStore() {

@@ -91,8 +91,12 @@
   // ---------------------------------------------------------------------------
 
   function aDia(d) {
-    // Normaliza a medianoche local. Sin esto, un plan creado a las 23:50
-    // "vence" doce minutos despues y el cliente aparece atrasado sin serlo.
+    // Normaliza a medianoche local sin deriva UTC en strings ISO YYYY-MM-DD
+    // (new Date("2026-10-01") se interpreta en UTC y se corre al 30 sep en UTC-5).
+    if (typeof d === "string") {
+      var iso = /^\s*(\d{4})-(\d{2})-(\d{2})\s*$/.exec(d);
+      if (iso) return new Date(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]), 0, 0, 0, 0);
+    }
     var x = new Date(d);
     x.setHours(0, 0, 0, 0);
     return x;
@@ -544,7 +548,7 @@
                   "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
   function fechaEnPalabras(iso) {
     if (!iso) return "";
-    var d = new Date(iso);
+    var d = aDia(iso);
     if (isNaN(d)) return "";
     var es = global.OCI18n && global.OCI18n.locale && String(global.OCI18n.locale()).startsWith("es");
     return es ? (d.getDate() + " de " + MESES_ES[d.getMonth()]) : (MESES_EN[d.getMonth()] + " " + d.getDate());

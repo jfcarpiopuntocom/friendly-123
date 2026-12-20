@@ -127,6 +127,62 @@
   // Archiva un lote. Idempotente: reintentar con el mismo lote no duplica.
   // Los movimientos sin id propio reciben uno sintetico estable (fecha+indice)
   // para que igual queden archivados sin romper el keyPath.
+  function _canonStr(v) {
+    if (v === null || typeof v === "boolean") return JSON.stringify(v);
+    if (typeof v === "number") return Number.isFinite(v) ? (Object.is(v, -0) ? "0" : JSON.stringify(v)) : "null";
+    if (typeof v === "string") return JSON.stringify(v);
+    if (Array.isArray(v)) return "[" + v.map((el) => (el === undefined ? "null" : _canonStr(el))).join(",") + "]";
+    if (typeof v === "object") {
+      const ks = Object.keys(v).sort();
+      const out = [];
+      for (let i = 0; i < ks.length; i++) {
+        if (v[ks[i]] !== undefined) out.push(JSON.stringify(ks[i]) + ":" + _canonStr(v[ks[i]]));
+      }
+      return "{" + out.join(",") + "}";
+    }
+    return "null";
+  }
+
+  function _idDeterminista(m, idx) {
+    const s = _canonStr({
+      tipo: m && m.tipo ? String(m.tipo) : "",
+      fecha: m && m.fecha ? String(m.fecha) : "sinfecha",
+      clienteId: m && m.clienteId ? String(m.clienteId) : "",
+      monto: m && m.monto !== undefined ? m.monto : null,
+      metodoPago: m && m.metodoPago ? String(m.metodoPago) : "",
+      opId: m && m.opId ? String(m.opId) : "",
+      nota: m && m.nota ? String(m.nota) : "",
+      idx: Number.isInteger(idx) ? idx : 0,
+    });
+    let h1 = 0x811c9dc5, h2 = 0x9e3779b9;
+    for (let i = 0; i < s.length; i++) {
+      const c = s.charCodeAt(i);
+      h1 ^= c; h1 = Math.imul(h1, 0x01000193);
+      h2 ^= (c + i) & 0xffff; h2 = Math.imul(h2, 0x85ebca6b);
+    }
+    const fecha = m && m.fecha ? String(m.fecha).slice(0, 10) : "sinfecha";
+    return fecha + "_" + (h1 >>> 0).toString(16).padStart(8, "0") + (h2 >>> 0).toString(16).padStart(8, "0");
+  }
+
+  // Coordinador de escritura exclusiva (Web Locks + BroadcastChannel + cola FIFO)
+  let _writeTail = Promise.resolve();
+  let _bc = null;
+  try { if (typeof BroadcastChannel !== "undefined") _bc = new BroadcastChannel("f123-ledger-sync-v1"); } catch (_) { _bc = null; }
+
+  function conCandado(fn, meta) {
+    const exec = async () => {
+      const res = await fn();
+      if (_bc) { try { _bc.postMessage({ type: "COMMIT", ts: Date.now(), meta: meta || null }); } catch (_) {} }
+      return res;
+    };
+    if (typeof navigator !== "undefined" && navigator.locks && typeof navigator.locks.request === "function") {
+      return navigator.locks.request("f123-idb-writer-v1", { mode: "exclusive" }, exec);
+    }
+    const next = _writeTail.then(exec, exec);
+    _writeTail = next.catch(() => {});
+    return next;
+  }
+
   async function archivarLote(movimientos) {
     if (!SOPORTADO || !Array.isArray(movimientos) || !movimientos.length) return false;
     for (let intento = 0; intento < 2; intento++) {
@@ -136,7 +192,7 @@
           const tx = db.transaction(STORE, "readwrite");
           const store = tx.objectStore(STORE);
           movimientos.forEach((m, i) => {
-            const conId = m && m.id ? m : { ...m, id: (m && m.fecha ? m.fecha : "sinfecha") + "_" + i + "_" + Math.random().toString(36).slice(2, 8) };
+            const conId = m && m.id ? m : { ...m, id: _idDeterminista(m, i) };
             store.put(conId);
           });
           tx.oncomplete = resolve;
@@ -191,5 +247,6 @@
     return 0;
   }
 
-  window.OCArchivo = { archivarLote, leerTodos, contar, soportado: () => SOPORTADO };
+  window.OCArchivo = { archivarLote, leerTodos, contar, conCandado, _idDeterminista, soportado: () => SOPORTADO };
+  window.F123WriteCoord = { runExclusive: conCandado };
 })();
