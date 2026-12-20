@@ -1,10 +1,10 @@
 {
-  "version": "v0.9.94",
-  "fecha": "2026-12-19",
-  "changelog": "v0.9.94 · Fiados: reverso accesible de abonos desde el historial, protección ante solicitudes concurrentes, bloqueo de cuotas en cero y conservación de acuerdos históricos.",
+  "version": "v0.9.95",
+  "fecha": "2026-12-20",
+  "changelog": "v0.9.95 · Ingeniería 2.0 (5 injertos maduros): calendario ISO YYYY-MM-DD sin deriva UTC-5 en plan-pagos, RFC 8785 JCS en ledger y audit-store, ID determinista y coordinador Web Locks en idb-archivo, y reconciliador post-merge anti-CRDT (1-de-N reversos y cuarentena post-cierre).",
   "requerida": false,
-  "shell": "f123-shell-v994",
+  "shell": "f123-shell-v995",
   "apagar": [],
-  "releaseName": "v0.9.94",
-  "cacheGeneration": "golden532"
+  "releaseName": "v0.9.95",
+  "cacheGeneration": "golden533"
 }

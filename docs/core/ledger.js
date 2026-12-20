@@ -53,15 +53,40 @@
     return s === 0 && e.lines.length > 0 && e.lines.every((l) => Number.isInteger(l.debitCents) && Number.isInteger(l.creditCents));
   }
 
+  /* RFC 8785 JSON Canonicalization Scheme (JCS) puro para desempates y hashes deterministas entre aparatos. */
+  function canonicalJson(value) {
+    if (value === null || typeof value === "boolean") return JSON.stringify(value);
+    if (typeof value === "number") {
+      if (!Number.isFinite(value)) return "null";
+      return Object.is(value, -0) ? "0" : JSON.stringify(value);
+    }
+    if (typeof value === "string") return JSON.stringify(value);
+    if (Array.isArray(value)) {
+      return "[" + value.map((el) => (el === undefined || typeof el === "function" || typeof el === "symbol" ? "null" : canonicalJson(el))).join(",") + "]";
+    }
+    if (typeof value === "object") {
+      if (typeof value.toJSON === "function") return canonicalJson(value.toJSON());
+      const keys = Object.keys(value).sort();
+      const parts = [];
+      for (let i = 0; i < keys.length; i++) {
+        const k = keys[i], v = value[k];
+        if (v === undefined || typeof v === "function" || typeof v === "symbol") continue;
+        parts.push(JSON.stringify(k) + ":" + canonicalJson(v));
+      }
+      return "{" + parts.join(",") + "}";
+    }
+    return "null";
+  }
+
   /* Regla de idempotencia (e): un hecho repetido (mismo id, o mismo opId en pagos/cobros) cuenta una vez.
-     Para que (d) se cumpla aunque dos copias difieran, se queda la de menor JSON (eleccion independiente del orden). */
+     Para que (d) se cumpla aunque dos copias difieran o reordenen claves, se usa RFC 8785 JCS. */
   function dedupe(list, keyFn) {
     const best = new Map();
     (Array.isArray(list) ? list : []).forEach((f) => {
       if (!f) return;
       const k = keyFn(f);
-      if (!k) { best.set("\u0000sin-id-" + best.size, { f, js: JSON.stringify(f), noId: true }); return; }
-      const js = JSON.stringify(f);
+      const js = canonicalJson(f);
+      if (!k) { best.set("\u0000sin-id-" + best.size, { f, js, noId: true }); return; }
       const cur = best.get(k);
       if (!cur || js < cur.js) best.set(k, { f, js });
     });
@@ -441,5 +466,118 @@ function reversalEntries(rows,errors,out) {
     return out;
   }
 
-  return { ACCOUNTS, buildLedger, productSheet };
+  /* Reconciliador determinista post-merge anti-CRDT-hazards (HLC):
+     - Unicidad 1-de-N para DEV_ABONO por reversesReceiptId (sin doble reverso offline).
+     - Cuarentena EXTEMPORANEO_POST_CIERRE para hechos tardios fechados en un mes ya cerrado.
+     - Bandeja de excepciones para sobregiro offline de cupo y posibles abonos duplicados humanos. */
+  function _cmpHlc(a, b) {
+    const aw = Number(a.hlcWallMs || 0), bw = Number(b.hlcWallMs || 0);
+    if (aw !== bw) return aw - bw;
+    const al = Number(a.hlcLogical || 0), bl = Number(b.hlcLogical || 0);
+    if (al !== bl) return al - bl;
+    const ad = str(a.deviceId), bd = str(b.deviceId);
+    if (ad !== bd) return ad < bd ? -1 : 1;
+    const ao = str(a.opId), bo = str(b.opId);
+    if (ao !== bo) return ao < bo ? -1 : 1;
+    const aj = canonicalJson(a), bj = canonicalJson(b);
+    return aj < bj ? -1 : aj > bj ? 1 : 0;
+  }
+
+  function _nextYm(ym) {
+    const m = /^(\d{4})-(\d{2})$/.exec(String(ym || ""));
+    if (!m) return String(ym || "");
+    let y = Number(m[1]), mo = Number(m[2]) + 1;
+    if (mo > 12) { y += 1; mo = 1; }
+    return String(y).padStart(4, "0") + "-" + String(mo).padStart(2, "0");
+  }
+
+  function reconciliarPostMerge(rawFacts, options) {
+    const opts = options || {};
+    const creditLimits = opts.creditLimits || {};
+    const dupWindowMs = Number.isFinite(opts.dupWindowMs) ? opts.dupWindowMs : 300000;
+    const sortedRaw = (Array.isArray(rawFacts) ? rawFacts : []).filter(Boolean).slice().sort(_cmpHlc);
+    const byOpId = new Map();
+    const exceptions = [];
+
+    sortedRaw.forEach((f) => {
+      if (!f.opId || !f.tipo) return;
+      const prev = byOpId.get(f.opId);
+      if (!prev) { byOpId.set(f.opId, f); return; }
+      const sig = (x) => canonicalJson({ tipo: x.tipo, clienteId: str(x.clienteId), centavos: x.centavos || 0, metodoPago: str(x.metodoPago), reversesReceiptId: str(x.reversesReceiptId), fecha: str(x.fecha), mes: str(x.mes) });
+      if (sig(prev) !== sig(f)) exceptions.push({ code: "CONFLICT_409_OPID", opId: f.opId, winnerDevice: prev.deviceId, rejectedDevice: f.deviceId });
+    });
+
+    const facts = [...byOpId.values()].sort(_cmpHlc);
+    const closedMonths = new Map();
+    facts.forEach((f) => { if (f.tipo === "CIERRE_MES" && typeof f.mes === "string" && !closedMonths.has(f.mes)) closedMonths.set(f.mes, f); });
+
+    const debtByClient = Object.create(null);
+    const abonosByOpId = new Map();
+    const appliedReversals = new Map();
+    const periodTotals = Object.create(null);
+    const recentAbonos = Object.create(null);
+    let totalDebe = 0, totalHaber = 0;
+
+    const ensureP = (ym) => (periodTotals[ym] || (periodTotals[ym] = { fiadosCents: 0, abonosCents: 0, reversosCents: 0, netDeltaCents: 0, extemporaneos: 0 }));
+
+    facts.forEach((f) => {
+      if (f.tipo === "CIERRE_MES") return;
+      const c = f.centavos;
+      if (!Number.isSafeInteger(c) || c <= 0) { exceptions.push({ code: "INVALID_CENTS", opId: f.opId }); return; }
+      const originYm = str(f.fecha).slice(0, 7);
+      const closeFact = closedMonths.get(originYm);
+      const late = Boolean(closeFact && _cmpHlc(f, closeFact) > 0);
+      let ym = originYm;
+      if (late) {
+        let g = 0;
+        while (closedMonths.has(ym) && g++ < 240) ym = _nextYm(ym);
+      }
+      const p = ensureP(ym);
+      if (late) {
+        p.extemporaneos += 1;
+        exceptions.push({ code: "EXTEMPORANEO_POST_CIERRE", opId: f.opId, originYm, postedToYm: ym, centavos: c });
+      }
+      const cid = str(f.clienteId) || "anon";
+      if (debtByClient[cid] === undefined) debtByClient[cid] = 0;
+
+      if (f.tipo === "FIADO") {
+        debtByClient[cid] += c; p.fiadosCents += c; p.netDeltaCents += c; totalDebe += c; totalHaber += c;
+        if (Number.isSafeInteger(creditLimits[cid]) && debtByClient[cid] > creditLimits[cid]) {
+          exceptions.push({ code: "OFFLINE_CREDIT_LIMIT_OVERDRAFT", opId: f.opId, clienteId: cid, debtCents: debtByClient[cid], limitCents: creditLimits[cid] });
+        }
+      } else if (f.tipo === "ABONO") {
+        const list = recentAbonos[cid] || (recentAbonos[cid] = []);
+        list.forEach((prev) => {
+          if (prev.deviceId !== f.deviceId && prev.centavos === c && Math.abs(Number(f.hlcWallMs || 0) - Number(prev.hlcWallMs || 0)) <= dupWindowMs) {
+            exceptions.push({ code: "SUSPICIOUS_HUMAN_DUPLICATE", opId: f.opId, otherOpId: prev.opId, clienteId: cid, centavos: c });
+          }
+        });
+        list.push({ opId: f.opId, deviceId: f.deviceId, centavos: c, hlcWallMs: f.hlcWallMs });
+        abonosByOpId.set(f.opId, { clienteId: cid, centavos: c });
+        debtByClient[cid] -= c; p.abonosCents += c; p.netDeltaCents -= c; totalDebe += c; totalHaber += c;
+      } else if (f.tipo === "DEV_ABONO") {
+        const targetId = str(f.reversesReceiptId);
+        const target = abonosByOpId.get(targetId);
+        if (!target) { exceptions.push({ code: "ORPHAN_REVERSAL", opId: f.opId, reversesReceiptId: targetId }); return; }
+        if (appliedReversals.has(targetId)) { exceptions.push({ code: "IGNORED_DUPLICATE_REVERSAL", opId: f.opId, reversesReceiptId: targetId, winnerOpId: appliedReversals.get(targetId) }); return; }
+        if (target.centavos !== c || target.clienteId !== cid) { exceptions.push({ code: "REVERSAL_MISMATCH", opId: f.opId, reversesReceiptId: targetId }); return; }
+        appliedReversals.set(targetId, f.opId);
+        debtByClient[cid] += c; p.reversosCents += c; p.netDeltaCents += c; totalDebe += c; totalHaber += c;
+      }
+    });
+
+    return {
+      debtByClient,
+      periodTotals,
+      closedMonths: [...closedMonths.keys()].sort(),
+      appliedReversals: Object.fromEntries(appliedReversals),
+      exceptions,
+      ledgerBalanced: totalDebe === totalHaber,
+      totalDebe,
+      totalHaber,
+      stateCanonical: canonicalJson({ debtByClient, periodTotals, appliedReversals: Object.fromEntries(appliedReversals) }),
+    };
+  }
+
+  return { ACCOUNTS, buildLedger, productSheet, canonicalJson, reconciliarPostMerge };
 });
