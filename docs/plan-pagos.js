@@ -193,6 +193,7 @@
         montoTotal: Number(p.montoTotal) || 0,
         numCuotas: Number(p.numCuotas) || 0,
         montoCuota: Number(p.montoCuota) || 0,
+        repartoCuotas: p.repartoCuotas,
         primerVencimiento: p.primerVencimiento,
         frecuencia: p.frecuencia || "mensual",
         diaAncla: Number(p.diaAncla) || null,
@@ -209,10 +210,16 @@
   function crearPlan(clienteId, datos) {
     if (!clienteId) return Promise.reject(new Error("plan-pagos: falta clienteId"));
     var total = Number(datos && datos.montoTotal);
-    var n = Math.floor(Number(datos && datos.numCuotas));
+    var n = Number(datos && datos.numCuotas);
+    var anterior = !!(datos && datos.referenciaFiado && datos.recuperarPlanAnterior === true);
+    var centavos = Math.round(total * 100);
+    if (!Number.isSafeInteger(n) || !Number.isSafeInteger(centavos) || (!anterior && centavos / 100 !== total))
+      return Promise.reject(new Error("plan-pagos: usa cuotas enteras y un importe en centavos"));
+    if (!anterior && n > centavos)
+      return Promise.reject(new Error("plan-pagos: cada cuota debe tener al menos un centavo"));
     if (!(total > 0)) return Promise.reject(new Error("plan-pagos: el monto total debe ser mayor a cero"));
     if (!(n > 0)) return Promise.reject(new Error("plan-pagos: debe haber al menos una cuota"));
-    if (n > 120 && !(datos && datos.referenciaFiado)) return Promise.reject(new Error("plan-pagos: maximo 120 cuotas"));
+    if (n > 120 && !anterior) return Promise.reject(new Error("plan-pagos: maximo 120 cuotas"));
     var frecuencia = (datos && datos.frecuencia) || "mensual";
     if (!FRECUENCIAS[frecuencia]) return Promise.reject(new Error("plan-pagos: frecuencia no valida"));
 
@@ -221,9 +228,8 @@
       clienteId: String(clienteId),
       montoTotal: +total.toFixed(2),
       numCuotas: n,
-      // La ultima cuota absorbe el redondeo: n cuotas iguales rara vez suman el
-      // total exacto, y que la suma no cuadre es justo lo que hace desconfiar.
-      montoCuota: +(total / n).toFixed(2),
+      // New schedules store the base installment. Read old plans exactly as agreed.
+      montoCuota: anterior ? +(total / n).toFixed(2) : Math.floor(centavos / n) / 100,
       primerVencimiento: primero.toISOString(),
       frecuencia: frecuencia,
       diaAncla: frecuencia === "mensual" ? primero.getDate() : null,
@@ -231,6 +237,7 @@
       motivo: String((datos && datos.motivo) || "").slice(0, 300),
       quien: quienSoy()
     };
+    if (!anterior) payload.repartoCuotas = "resto-final-v1";
     var referencia = datos && datos.referenciaFiado;
     if (referencia) payload.referenciaFiado = String(referencia);
     function conflicto(mensaje) {
@@ -243,7 +250,7 @@
       var cargos = lista.filter(function (h) { return h.tipo === "cartera_cargo" && _d(h).opId === referencia; });
       if (cargos.length !== 1) conflicto("cargo ausente o duplicado");
       var cargo = _d(cargos[0]);
-      if (String(cargo.clienteId) !== payload.clienteId || Math.round(Number(cargo.monto) * 100) !== Math.round(payload.montoTotal * 100) ||
+      if (String(cargo.clienteId) !== payload.clienteId || Math.round(Number(cargo.monto) * 100) !== centavos ||
           (cargo.motivo || "") !== payload.motivo || !fechaDe(cargos[0])) conflicto("cargo incompatible");
       // Recovery may happen after the first payment. Keep creation order independent.
       payload.inicioAbonos = fechaDe(cargos[0]);
@@ -251,7 +258,7 @@
       if (coincidentes.length > 1) conflicto("referencia duplicada");
       if (coincidentes.length) {
         var original = _d(coincidentes[0]);
-        var campos = ["clienteId", "montoTotal", "numCuotas", "montoCuota", "primerVencimiento", "frecuencia", "diaAncla", "avisarDesdeDias", "motivo"];
+        var campos = ["clienteId", "montoTotal", "numCuotas", "montoCuota", "repartoCuotas", "primerVencimiento", "frecuencia", "diaAncla", "avisarDesdeDias", "motivo"];
         if (campos.some(function(k) { return original[k] !== payload[k]; })) conflicto("referencia incompatible");
         return coincidentes[0];
       }
@@ -361,6 +368,11 @@
         var integridadPendiente = !!(cartera && cartera.integridad && cartera.integridad.ok === false);
         var vencidas = cuotasVencidasA(plan, hoy);
         function programado(cuotas) {
+          if (plan.repartoCuotas === "resto-final-v1") {
+            var cents = Math.round(plan.montoTotal * 100), n = plan.numCuotas;
+            var simples = n - cents % n;
+            return (Math.floor(cents / n) * cuotas + Math.max(0, cuotas - simples)) / 100;
+          }
           return cuotas === plan.numCuotas ? plan.montoTotal :
             Math.min(plan.montoTotal, +(cuotas * plan.montoCuota).toFixed(2));
         }

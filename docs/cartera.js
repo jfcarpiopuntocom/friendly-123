@@ -596,31 +596,43 @@
     }
     var opts = (opciones && typeof opciones === "object") ? opciones : {};
     var opId = opts.opId ? String(opts.opId).trim() : ("reverso-abono:" + ab + ":" + Date.now() + ":" + Math.random().toString(36).slice(2, 8));
-    return global.AMG.Hechos.todos().then(function (todos) {
-      var previo = (todos || []).find(function (h) {
-        var d = _d(h);
-        return h.tipo === REVERSO_ABONO && d.opId && String(d.opId) === opId;
-      });
-      if (previo) {
-        var dp = _d(previo);
-        if (String(dp.clienteId || "") === cid && String(dp.abonoId || "") === ab) return previo;
-        var errDup = new Error("cartera: la referencia de reverso pertenece a otro abono");
-        errDup.status = 409;
-        throw errDup;
+    function conflicto() {
+      var error = new Error("cartera: el abono o la referencia de reverso requieren revisión");
+      error.status = 409;
+      throw error;
+    }
+    function contextoReverso() {
+      return JSON.stringify([global.OC_AUTH_SESSION_EPOCH, global.OCAuth?.rolActual?.(),
+        global.OCAuth?.usuarioActual?.()?.id, global.OCTienda?.cuadernoId?.(), global.OCTienda?.licenciaActual?.()]);
+    }
+    var contexto = contextoReverso();
+    function verificar(todos) {
+      if (contexto !== contextoReverso()) conflicto();
+      var proy = calcularSaldo(todos, cid, _ventasActuales());
+      var canonAb = proy.aliasesAbonoExperimental.get(ab) || ab;
+      var movAb = proy.movimientos.find(function (m) { return m.tipo === "abono" && String(m.id) === String(canonAb); });
+      var previo = null;
+      for (var i = 0; i < todos.length; i++) {
+        var h = todos[i], d = _d(h);
+        if (!d.opId || String(d.opId) !== opId) continue;
+        var destino = String(d.abonoId || "");
+        if (h.tipo !== REVERSO_ABONO || String(d.clienteId) !== cid ||
+            (proy.aliasesAbonoExperimental.get(destino) || destino) !== canonAb ||
+            String(d.motivo || "") !== mot.slice(0, 300)) conflicto();
+        if (!previo) previo = h;
       }
-      var proy = calcularSaldo(todos || [], cid, _ventasActuales());
-      var canonAb = (proy.aliasesAbonoExperimental && proy.aliasesAbonoExperimental.get(ab)) || ab;
-      var movAb = (proy.movimientos || []).find(function (m) { return m.tipo === "abono" && String(m.id) === String(canonAb); });
       if (!movAb) {
         var errNo = new Error("cartera: abono no encontrado para este cliente");
         errNo.status = 404;
         throw errNo;
       }
-      if (movAb.revertido) {
-        var errYa = new Error("cartera: este abono ya fue revertido");
-        errYa.status = 409;
-        throw errYa;
-      }
+      if (!opId || proy.conflictosIdentidadExperimental || !!movAb.revertido !== !!previo) conflicto();
+      return { previo: previo, movAb: movAb, canonAb: canonAb };
+    }
+    return global.AMG.Hechos.todos().then(function (todos) {
+      var actual = verificar(todos);
+      if (actual.previo) return actual.previo;
+      var movAb = actual.movAb, canonAb = actual.canonAb;
       var autor = "Sistema";
       try {
         var u = global.OCAuth && typeof global.OCAuth.usuarioActual === "function" ? global.OCAuth.usuarioActual() : null;
@@ -636,10 +648,21 @@
         quien: autor
       };
       if (movAb.metodoPago) payload.metodoPago = movAb.metodoPago;
-      return global.AMG.Hechos.registrar(REVERSO_ABONO, payload).then(function (r) {
+      // Recheck at the ledger tail, including after a concurrent tab commits.
+      var reutilizado = false;
+      return global.AMG.Hechos.registrar(REVERSO_ABONO, payload, {
+        propagarConflicto: true, verificarRevision: true,
+        repetido: function (lista) {
+          var vigente = verificar(lista);
+          if (vigente.canonAb !== canonAb || vigente.movAb.monto !== payload.monto ||
+              vigente.movAb.metodoPago !== payload.metodoPago) conflicto();
+          reutilizado = !!vigente.previo;
+          return vigente.previo;
+        }
+      }).then(function (r) {
         if (!r) throw new Error("cartera: no se pudo guardar el reverso del abono");
         var eb = bus();
-        if (eb && typeof eb.emit === "function") eb.emit(REVERSO_ABONO + ":registrado", { payload: payload });
+        if (!reutilizado && eb && typeof eb.emit === "function") eb.emit(REVERSO_ABONO + ":registrado", { payload: payload });
         return r;
       });
     });

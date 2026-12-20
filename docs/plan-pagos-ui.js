@@ -377,7 +377,8 @@
           $("pp-frec").value = acuerdo.frecuencia;
           $("pp-desde").value = acuerdo.primerVencimiento;
           $("pp-gracia").value = acuerdo.avisarDesdeDias;
-          if (!Number.isSafeInteger(acuerdo.numCuotas) || acuerdo.numCuotas < 1 ||
+          if ((acuerdo.repartoCuotas !== undefined && acuerdo.repartoCuotas !== "resto-final-v1") ||
+              !Number.isSafeInteger(acuerdo.numCuotas) || acuerdo.numCuotas < 1 ||
               !$("pp-frec").value || !$("pp-desde").value ||
               !Number.isFinite(acuerdo.avisarDesdeDias) || acuerdo.avisarDesdeDias < 0)
             throw new Error("Invalid pending terms");
@@ -425,24 +426,44 @@
       if (previo && monto === previo.monto) return true;
       return monto > 0 && Number.isSafeInteger(Math.round(monto * 100)) && Math.round(monto * 100) / 100 === monto;
     }
+    function politicaAnterior() {
+      var intento = apertura && (apertura.value || apertura.plan);
+      return !!(intento && intento.planAcordado && intento.planAcordado.repartoCuotas === undefined);
+    }
+    function errorCuotas(total, n) {
+      if (politicaAnterior()) return "";
+      if (n > 120) return es ? "El máximo es 120 cuotas." : "Enter up to 120 payments.";
+      if (n > Math.round(total * 100)) return es ? "Cada cuota debe ser de al menos $0.01. Reduce el número de cuotas." :
+        "Each payment must be at least $0.01. Choose fewer payments.";
+      return "";
+    }
     function resumir() {
       var total = Number($("pp-monto").value), n = Number($("pp-cuotas").value);
       var salida = $("pp-resumen");
       if (!importeValido(total)) { salida.textContent = es ? "Ingresa el monto con hasta dos decimales." : "Enter the amount with up to two decimals."; return; }
       if (!Number.isSafeInteger(n) || n < 1) { salida.textContent = es ? "Ingresa un número entero de cuotas." : "Enter a whole number of payments."; return; }
+      var error = errorCuotas(total, n);
+      if (error) { salida.textContent = error; return; }
       if (n === 1) { salida.textContent = (es ? "1 cuota de " : "1 payment of ") + fmt(total); return; }
-      // Group identical installments in constant space. The ledger caps the
-      // cumulative due at the total, even if rounding exhausts it early.
-      var cents = Math.round(+total.toFixed(2) * 100), regular = Math.round(+(total / n).toFixed(2) * 100);
-      var count = regular ? Math.min(n - 1, Math.floor(cents / regular)) : n - 1;
-      var rest = cents - count * regular, groups = [];
+      var cents = Math.round(total * 100), groups = [];
       function group(size, amount) {
         if (size) groups.push(size + " × " + fmt(amount / 100));
       }
-      if (rest === regular) { count++; rest = 0; }
-      group(count, regular);
-      if (rest) group(1, rest);
-      group(n - count - (rest ? 1 : 0), 0);
+      if (politicaAnterior()) {
+        // An unconfirmed legacy receipt must resume with its original rounding.
+        cents = Math.round(+total.toFixed(2) * 100);
+        var regular = Math.round(+(total / n).toFixed(2) * 100);
+        var count = regular ? Math.min(n - 1, Math.floor(cents / regular)) : n - 1;
+        var rest = cents - count * regular;
+        if (rest === regular) { count++; rest = 0; }
+        group(count, regular);
+        if (rest) group(1, rest);
+        group(n - count - (rest ? 1 : 0), 0);
+      } else {
+        var base = Math.floor(cents / n), extras = cents % n;
+        group(n - extras, base);
+        group(extras, base + 1);
+      }
       var labels = es ? {mensual:"cuotas mensuales",quincenal:"cuotas quincenales",semanal:"cuotas semanales"}
         : {mensual:"monthly payments",quincenal:"biweekly payments",semanal:"weekly payments"};
       salida.textContent = fmt(total) + " · " + n + " " + labels[$("pp-frec").value] + "\n" + groups.join(" + ");
@@ -472,6 +493,7 @@
           if (actual.value || canonicalPaymentJSON(actual.plan) !== canonicalPaymentJSON(pendiente))
             throw new Error("Pending credit or recovery reference changed");
           await global.AMG.PlanPagos.crearPlan(clienteId, {montoTotal:pendiente.monto,
+            recuperarPlanAnterior:datosRecuperados.repartoCuotas === undefined,
             numCuotas:datosRecuperados.numCuotas, frecuencia:datosRecuperados.frecuencia,
             primerVencimiento:new Date(datosRecuperados.primerVencimiento + "T00:00:00"),
             avisarDesdeDias:datosRecuperados.avisarDesdeDias, motivo:pendiente.motivo,
@@ -556,6 +578,13 @@
           $("pp-cuotas").focus();
           return;
         }
+        var errorPlan = errorCuotas(monto, nCuotas);
+        if (errorPlan) {
+          msg.style.color = "#B0183E";
+          msg.textContent = errorPlan;
+          $("pp-cuotas").focus();
+          return;
+        }
         var gracia = Number($("pp-gracia").value), fechaElegida = $("pp-desde").value;
         var acuerdoPrevio = apertura && apertura.value && apertura.value.planAcordado;
         if ((!Number.isSafeInteger(gracia) || gracia < 0) && (!acuerdoPrevio || gracia !== acuerdoPrevio.avisarDesdeDias)) {
@@ -607,7 +636,7 @@
             ? ("customer-credit:" + global.crypto.randomUUID())
             : ("customer-credit:" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10));
           intentoActual = {opId:opFiar, firma:firmaFiar, monto:monto, motivo:motivo,
-            planAcordado:planDatos ? {numCuotas:nCuotas, frecuencia:planDatos.frecuencia,
+            planAcordado:planDatos ? {repartoCuotas:"resto-final-v1", numCuotas:nCuotas, frecuencia:planDatos.frecuencia,
               primerVencimiento:fechaElegida, avisarDesdeDias:planDatos.avisarDesdeDias} : null};
           m._intentoFiar = intentoActual;
           await ctx.store.putIfAbsent({clientId:claveFiar.clientId, kind:"credit", value:intentoActual, expectedGeneration:apertura.generation});
@@ -621,6 +650,7 @@
         if (Object.prototype.hasOwnProperty.call(intentoActual, "planAcordado")) {
           var acordado = intentoActual.planAcordado;
           planDatos = acordado ? {montoTotal:intentoActual.monto, numCuotas:acordado.numCuotas,
+            recuperarPlanAnterior:acordado.repartoCuotas === undefined,
             frecuencia:acordado.frecuencia, primerVencimiento:new Date(acordado.primerVencimiento + "T00:00:00"),
             avisarDesdeDias:acordado.avisarDesdeDias, motivo:intentoActual.motivo} : null;
         }
@@ -1597,6 +1627,80 @@ function canonicalPaymentJSON(dato){
      untouched: it emits a plan_pago_anulado fact, and from then on the engine
      stops seeing an active plan. If a new one is agreed later, it is created
      fresh and the history shows both. */
+  // Only a recorded payment can be reversed. Store credit has its own rules.
+  function modalReverso(cid, nombre, pago, vigente, repintar) {
+    if (!vigente() || document.getElementById("pp-reverso")) return;
+    var es = String(global.OCI18n?.locale?.() || "").startsWith("es");
+    var generacion = generacionSesionPlanes;
+    var m = document.createElement("div");
+    document.getElementById("pp-recibo-toast")?.remove();
+    m.id = "pp-reverso";
+    m.className = "pp-modal";
+    var metodo = {efectivo:es?"Efectivo":"Cash", transferencia:es?"Transferencia":"Transfer", tarjeta:es?"Tarjeta":"Card"}[pago.metodoPago];
+    var importe = fmt(pago.monto);
+    var titulo = (es ? "Revertir abono de " : "Reverse payment of ") + importe;
+    m.innerHTML = '<div class="pp-caja" role="dialog" aria-labelledby="pp-rev-titulo" aria-describedby="pp-rev-info">' +
+      '<h3 id="pp-rev-titulo">' + esc(titulo) + '</h3><p id="pp-rev-info">' +
+      esc([nombre, metodo, new Date(pago.fecha).toLocaleString(es?"es":"en")].join(" · ")) + '<br>' +
+      (es ? "Se quitará este abono de la cuenta. La deuda aumentará o el crédito a favor disminuirá. No se enviará dinero al cliente." :
+        "Removing this payment increases the amount owed or reduces available credit. This does not issue a refund.") + '</p>' +
+      '<div class="pp-fg"><label for="pp-rev-motivo">' + (es?"Motivo obligatorio":"Reason required") +
+      '</label><input id="pp-rev-motivo" required maxlength="300" autocomplete="off" aria-describedby="pp-rev-msg"></div>' +
+      '<p class="pp-msg" role="alert" id="pp-rev-msg"></p>' +
+      '<button type="button" class="pp-btn" id="pp-rev-ok">' + (es?"Confirmar reverso":"Confirm reversal") + '</button>' +
+      '<button type="button" class="pp-btn gris" id="pp-rev-cancel">' + (es?"Cancelar":"Cancel") + '</button></div>';
+    document.body.appendChild(m);
+    var retirar = focoFormulario(m), ocupado = false;
+    var motivo = m.querySelector("input"), ok = m.querySelector("#pp-rev-ok"), msg = m.querySelector("#pp-rev-msg");
+    function cerrar() { if (!ocupado) retirar(); }
+    m.querySelector("#pp-rev-cancel").onclick = cerrar;
+    m.onkeydown = function(e) { if (e.key === "Escape") { e.stopPropagation(); cerrar(); } };
+    motivo.focus();
+    ok.onclick = async function() {
+      if (ocupado || !m.isConnected) return;
+      if (!vigente() || generacion !== generacionSesionPlanes) {
+        ok.disabled = true;
+        msg.textContent = es?"La cuenta cambió. Vuelve a abrir el historial.":"Account changed. Reopen the history.";
+        return;
+      }
+      var razon = motivo.value.trim();
+      if (!razon) {
+        msg.textContent = es?"Escribe el motivo del reverso.":"Enter a reason for the reversal.";
+        motivo.focus();
+        return;
+      }
+      var clave = global.crypto?.randomUUID?.() || Date.now() + "-" + Math.random().toString(36).slice(2);
+      ocupado = true;
+      ok.disabled = motivo.disabled = true;
+      m.querySelector("#pp-rev-cancel").disabled = true;
+      m.querySelector(".pp-caja").focus();
+      msg.textContent = es?"Guardando…":"Saving…";
+      var url = "/api/clientes/" + encodeURIComponent(cid) + "/";
+      var datos = {abonoId:pago.id, motivo:razon, opId:"reverso-abono:" + clave};
+      var info;
+      try {
+        var res = await fetch(url+"revertir-abono", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(datos)});
+        if (res.ok) info = await res.json();
+      } catch (_) {}
+      // A lost response is ambiguous. Read the ledger instead of submitting again.
+      if (!info && vigente()) {
+        try {
+          var lectura = await fetch(url+"cartera");
+          if (lectura.ok) info = await lectura.json();
+        } catch (_) {}
+      }
+      retirar();
+      if (!vigente() || generacion !== generacionSesionPlanes) return;
+      var confirmado = info && !info.saldoProvisional && info.integridad?.ok &&
+        info.historial?.some(function(h) { return h.tipo==="reverso_abono" && h.abonoId===pago.id && h.monto===pago.monto; });
+      var mensaje = confirmado ? (es?"Abono revertido · ":"Payment reversed · ") + importe :
+        (es?"No se pudo confirmar el reverso. Consulta el historial.":"Reversal unconfirmed. Check the history.");
+      if (!await repintar(info, mensaje) || generacion !== generacionSesionPlanes) return;
+      anunciarRecibo(mensaje);
+      refrescarHoy();
+    };
+  }
+
   function modalAnular(clienteId) {
     if (document.getElementById("pp-modal-anular")) return;
     var es = !!(global.OCI18n && global.OCI18n.locale && String(global.OCI18n.locale()).startsWith("es"));
@@ -1879,6 +1983,7 @@ function canonicalPaymentJSON(dato){
   }
 
   global.addEventListener("oc-login", function () {
+    document.getElementById("pp-reverso")?.remove();
     generacionSesionPlanes += 1;
     limpiarResumenHoy();
     limpiarBannerIntentos();
@@ -1897,11 +2002,12 @@ function canonicalPaymentJSON(dato){
     solicitudFiltro += 1;
     var estado = document.getElementById("pp-filtro-vacio");
     if (estado) estado.hidden = true;
+    document.getElementById("pp-reverso")?.remove();
     generacionSesionPlanes += 1;
     limpiarResumenHoy();
     limpiarBannerIntentos();
   });
 
   global.AMG = global.AMG || {};
-  global.AMG.PlanPagosUI = { VERSION: "1.0.0", refrescarHoy: refrescarHoy, aplicarFiltro: aplicarFiltro, montar: montar, normalizarTelefonoWA: normalizarTelefonoWA, enlaceWhatsAppRecibo: enlaceWhatsAppRecibo, verificarIntentosPendientes: verificarIntentosPendientes };
+  global.AMG.PlanPagosUI = { modalReverso: modalReverso, VERSION: "1.0.0", refrescarHoy: refrescarHoy, aplicarFiltro: aplicarFiltro, montar: montar, normalizarTelefonoWA: normalizarTelefonoWA, enlaceWhatsAppRecibo: enlaceWhatsAppRecibo, verificarIntentosPendientes: verificarIntentosPendientes };
 })(typeof window !== "undefined" ? window : this);

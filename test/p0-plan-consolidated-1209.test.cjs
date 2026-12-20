@@ -37,3 +37,45 @@ for(const file of ['docs/plan-pagos.js','docs/plan-pagos.min.js'])test(file+' re
  await assert.rejects(window.AMG.PlanPagos.crearPlan('client',{...data,numCuotas:5}),conflict);
  await assert.rejects(window.AMG.PlanPagos.crearPlan('client',{...data,referenciaFiado:'other'}),conflict);assert.equal(facts.length,3);
 });
+
+for(const file of ['docs/plan-pagos.js','docs/plan-pagos.min.js'])test(file+' F01b: positive cents, last installments receive remainder, legacy calendars stay immutable',async()=>{
+ const window={};vm.runInNewContext(fs.readFileSync(file,'utf8'),{window});
+ const api=window.AMG.PlanPagos, facts=[];
+ window.AMG.Hechos={registrar:async(tipo,datos,opts)=>{
+   const original=opts?.repetido(facts);
+   if(original)return original;
+   const fact={id:'p'+facts.length,tipo,ts:100,datos};facts.push(fact);return fact;
+ }};
+ const terms={numCuotas:3,montoTotal:0.01,frecuencia:'mensual',primerVencimiento:new Date(2027,0,1)};
+ for(const invalid of [terms,{...terms,numCuotas:1.5},{...terms,montoTotal:1.005}])
+   await assert.rejects(api.crearPlan('s',invalid));
+ assert.equal(facts.length,0);
+ async function schedule(plan,expected){
+   const serialized=JSON.stringify(plan);
+   let total=0;
+   for(let i=0;i<expected.length;i++){
+    const s=await api.estadoDelPlan('s',new Date(2027,i,1),{todos:[plan]});
+    total+=expected[i];
+    assert.equal(s.esperadoAHoy,total/100);
+    assert.equal(s.pendienteHoy,expected[i]/100);
+    assert.equal(s.montoProximoVencimiento,i+1<expected.length?expected[i+1]/100:null);
+   }
+   assert.equal(JSON.stringify(plan),serialized);
+ }
+ for(const [montoTotal,amounts] of [[0.01,[1]],[0.03,[1,1,1]],[0.1,[1,1,2,2,2,2]],[1,[16,16,17,17,17,17]],[100,[3333,3333,3334]]]){
+  const plan=await api.crearPlan('s',{...terms,numCuotas:amounts.length,montoTotal});
+  await schedule(plan,amounts);
+ }
+ facts.push({id:'old',tipo:'cartera_cargo',ts:5,datos:{clienteId:'s',monto:0.01,opId:'legacy'}});
+ const old=await api.crearPlan('s',{...terms,referenciaFiado:'legacy',recuperarPlanAnterior:true});
+ await schedule(old,[0,0,1]);
+ assert.equal(old.datos.repartoCuotas,undefined);
+ for(const monto of [10.123,2.675]){
+  const opId='historical-'+monto;
+  facts.push({id:opId,tipo:'cartera_cargo',ts:5,datos:{clienteId:'s',monto,opId}});
+  const recovery={...terms,montoTotal:monto,referenciaFiado:opId,recuperarPlanAnterior:true};
+  const restored=await api.crearPlan('s',recovery);
+  assert.equal(restored.datos.montoTotal,+monto.toFixed(2));
+  assert.equal(await api.crearPlan('s',recovery),restored);
+ }
+});
