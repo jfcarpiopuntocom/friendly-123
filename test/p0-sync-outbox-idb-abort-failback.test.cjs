@@ -26,7 +26,7 @@ function storage({abort=false,localQuota=false}={}) {
   const ctx={
     window:{},
     indexedDB:{open(name,version){
-      assert.equal(name,'f123_outbox');assert.equal(version,1);
+      assert.equal(name,'f123_outbox');assert.equal(version,2);
       const req={result:db};queueMicrotask(()=>req.onsuccess?.());return req;
     }},
     localStorage:{

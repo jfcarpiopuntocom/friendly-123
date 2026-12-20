@@ -556,6 +556,17 @@ var _avxEsDefer = !!(document.currentScript && document.currentScript.defer);
     vista.appendChild(recMount);
     if (window.AMG && window.AMG.Reconciliacion) window.AMG.Reconciliacion.montarPanel(recMount);
 
+    // === POST-MERGE RECONCILIATION ALERTS (v0.9.96, read-only) =============
+    const pmaMount = document.createElement("div");
+    pmaMount.id = "oc-post-merge-alerts-mount";
+    vista.appendChild(pmaMount);
+    if (window.F123PostMergeAlerts && window.OCLedger && typeof window.OCLedger.reconciliarPostMerge === "function") {
+      try {
+        const rawFacts = (window.F123Hechos && typeof window.F123Hechos.listar === "function") ? window.F123Hechos.listar() : [];
+        window.F123PostMergeAlerts.montar(pmaMount, Array.isArray(rawFacts) ? rawFacts : [], {});
+      } catch (_) {}
+    }
+
     // === ACCOUNTING EDUTIP =================================================
     // Blue box at the foot. Color rule: blue lives ONLY here, never as a state
     // color on inventory cards (there the Simon color language rules).
