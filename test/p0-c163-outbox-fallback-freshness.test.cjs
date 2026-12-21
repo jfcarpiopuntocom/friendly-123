@@ -22,7 +22,7 @@ function fixture(){
    });return tx;
  }};
  const indexedDB={open(name,version){
-   assert.equal(name,'f123_outbox');assert.equal(version,1);dbOpens++;
+   assert.equal(name,'f123_outbox');assert.equal(version,2);dbOpens++;
    const req={result:db};queueMicrotask(()=>req.onsuccess?.());return req;
  }};
  const localStorage={

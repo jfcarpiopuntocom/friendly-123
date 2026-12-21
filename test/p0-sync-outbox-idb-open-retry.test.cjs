@@ -24,7 +24,7 @@ function fixture(firstFailure) {
     return tx;
   }};
   const indexedDB={open(name,version) {
-    assert.equal(name,'f123_outbox');assert.equal(version,1);
+    assert.equal(name,'f123_outbox');assert.equal(version,2);
     openCalls++;
     if(openCalls===1 && firstFailure==='throw')throw new Error('synthetic transient open exception');
     const req=openCalls===1

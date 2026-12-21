@@ -8,7 +8,7 @@ function fixture(){
  const records=new Map(),local=new Map(),connections=[];
  let full=false,failOpen=false,opens=0;
  const indexedDB={open(name,version){
-  assert.equal(name,'f123_outbox');assert.equal(version,1);
+  assert.equal(name,'f123_outbox');assert.equal(version,2);
   opens++;
   if(failOpen){const bad={error:new Error('open failed')};queueMicrotask(()=>bad.onerror?.());return bad;}
   const db={closed:false,

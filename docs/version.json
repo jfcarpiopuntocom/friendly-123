@@ -1,10 +1,10 @@
 {
-  "version": "v0.9.95",
+  "version": "v0.9.96",
   "fecha": "2026-12-20",
-  "changelog": "v0.9.95 · Ingeniería 2.0 (5 injertos maduros): calendario ISO YYYY-MM-DD sin deriva UTC-5 en plan-pagos, RFC 8785 JCS en ledger y audit-store, ID determinista y coordinador Web Locks en idb-archivo, y reconciliador post-merge anti-CRDT (1-de-N reversos y cuarentena post-cierre).",
+  "changelog": "v0.9.96 · Outbox DLQ en IndexedDB v2 (stores dlq y fail_counts, migración desde localStorage, 0 ops perdidas) y bandeja visual de alertas de conciliación post-merge en Avanzado.",
   "requerida": false,
-  "shell": "f123-shell-v995",
+  "shell": "f123-shell-v996",
   "apagar": [],
-  "releaseName": "v0.9.95",
-  "cacheGeneration": "golden533"
+  "releaseName": "v0.9.96",
+  "cacheGeneration": "golden534"
 }
