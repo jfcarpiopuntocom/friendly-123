@@ -239,7 +239,14 @@
      Pagos reales (cartera_abono) no se tocan: si superan el valor de la venta, el saldo queda
      POSITIVO = credito a favor del cliente (convencion existente: deuda negativa).
      --------------------------------------------------------------------------- */
-  function _centavos(n) { return Math.round((Number(n) || 0) * 100); }
+  function _centavos(n) {
+    var x = Number(n) || 0;
+    if (!Number.isFinite(x)) return 0;
+    var mc = global.OCMoneyCore;
+    if (mc && typeof mc.toCents === "function") return mc.toCents(x);
+    if (Math.abs(x) >= 1e21) return Math.round(x * 100);
+    return Math.round(Number(x.toFixed(10) + "e2"));
+  }
   function _ventasActuales(ventas) {
     if (Array.isArray(ventas)) return ventas;
     try { if (global.AMG && typeof global.AMG.ventasActuales === "function") return global.AMG.ventasActuales(); } catch (_) {}
@@ -255,6 +262,10 @@
   function _centavosVenta(v) {
     if (!v || v.anulada || v.devuelta) return 0;
     if (!v.info || v.info.formaPago !== "fiado") return 0;
+    var mc = global.OCMoneyCore;
+    if (mc && typeof mc.mulHalfUpCents === "function") {
+      return mc.mulHalfUpCents(Number(v.precioUnit) || 0, Number(v.cantidad) || 0);
+    }
     return _centavos((Number(v.precioUnit) || 0) * (Number(v.cantidad) || 0));
   }
   // cargoId -> ventaId vigente (ultimo hecho por ts, desempate por id) o null si se deshizo.

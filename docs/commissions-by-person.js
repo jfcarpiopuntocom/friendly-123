@@ -4,7 +4,15 @@
   'use strict';
   function cents(n) {
     if (typeof n !== 'number' || !Number.isFinite(n)) return null;
-    var v = Math.round(n * 100);
+    var mc = root && root.OCMoneyCore;
+    var v;
+    if (mc && typeof mc.toCents === 'function') {
+      try { v = mc.toCents(n); } catch (_) { return null; }
+    } else if (Math.abs(n) >= 1e21) {
+      v = Math.round(n * 100);
+    } else {
+      v = Math.round(Number(n.toFixed(10) + 'e2'));
+    }
     return Number.isSafeInteger(v) ? v : null;
   }
   function add(a, b) {
