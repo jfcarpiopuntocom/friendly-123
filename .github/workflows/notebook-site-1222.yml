@@ -1,0 +1,43 @@
+name: Publish friendly123.com shared notebook
+on:
+  push:
+    branches: [release/friendly123-notebook-1222]
+    paths: ['.github/workflows/notebook-site-1222.yml']
+permissions:
+  contents: read
+jobs:
+  site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 42fde82c2ed86ed9355fbbac606f828f8ef62e68
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build approved site and check both languages
+        run: |
+          set -eu
+          git clone --depth 1 https://github.com/jfcarpiopuntocom/website.git "$RUNNER_TEMP/website"
+          test "$(git -C "$RUNNER_TEMP/website" rev-parse HEAD)" = "b2741cfb5e99e03b921160bc2b5b98d191c54d25"
+          npm ci --ignore-scripts --no-audit --no-fund
+          cd sitio-friendly123
+          SITE_REPO="$RUNNER_TEMP/website" node build.mjs
+          grep -Fq "Your team’s shared digital" dist/index.html
+          grep -Fq 'cuaderno digital compartido</span> de tu negocio' dist/es/index.html
+          ! grep -Fq 'copy.es.heroTitle=' dist/es/index.html
+          grep -Fq 'Excel' dist/es/index.html
+          grep -Fq 'Excel' dist/index.html
+          ../node_modules/.bin/wrangler deploy --dry-run
+      - name: Publish public website
+        working-directory: sitio-friendly123
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -eu
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          ../node_modules/.bin/wrangler deploy --name friendly123-com
