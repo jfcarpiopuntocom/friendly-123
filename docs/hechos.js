@@ -87,7 +87,7 @@
   // Cuando el dispositivo se active de verdad, auth-ui.js escribira el suyo;
   // los hechos viejos conservan el id con el que nacieron, que es correcto:
   // fueron generados por este aparato antes de tener licencia.
-  function instanceId() {
+  function deviceId() {
     try {
       /* BUG (JFC 2026-08-19): esto leia "amigable_owned", la clave de la app
          HERMANA. friendly-123 guarda en "f123_owned", asi que el instanceId
@@ -109,6 +109,15 @@
     }
   }
 
+  // A new ledger stream is local to this device and notebook. Never change
+  // the enrollment ID, PIN, or identifiers on already committed receipts.
+  function instanceId(meta) {
+    var device = deviceId();
+    meta = meta || leerMeta();
+    return meta.dispositivo === device && /^ledger-[a-f0-9]{32}$/.test(meta.instanceId)
+      ? meta.instanceId : device;
+  }
+
   function autorActual() {
     try {
       if (global.OCCurrentUser && global.OCCurrentUser.nombre) return String(global.OCCurrentUser.nombre);
@@ -122,9 +131,13 @@
   // ---------------------------------------------------------------------------
   // Meta local: contador, reloj vectorial y ultimo hash de la cadena
   // ---------------------------------------------------------------------------
+  var metaVolatil = null;
   function leerMeta() {
     try {
       var m = JSON.parse(localStorage.getItem(META_KEY) || "null");
+      if (metaVolatil && metaVolatil.dispositivo === deviceId() &&
+          metaVolatil.ambito === localStorage.getItem("f123_tienda_activa") &&
+          metaVolatil.anterior === JSON.stringify(m)) m = JSON.parse(metaVolatil.valor);
       if (m && typeof m === "object") {
         m.contador = Number(m.contador) || 0;
         m.reloj = (m.reloj && typeof m.reloj === "object") ? m.reloj : {};
@@ -136,7 +149,19 @@
   }
 
   function guardarMeta(m) {
-    try { localStorage.setItem(META_KEY, JSON.stringify(m)); } catch (_) {}
+    try {
+      localStorage.setItem(META_KEY, JSON.stringify(m));
+      metaVolatil = null;
+    } catch (_) {
+      // Quota on the metadata sidecar does not undo a committed IDB receipt.
+      // Keep its author recognizable by the activity log and sync in this tab.
+      try {
+        if (m.dispositivo) metaVolatil = { dispositivo: m.dispositivo,
+          ambito: localStorage.getItem("f123_tienda_activa"),
+          anterior: JSON.stringify(JSON.parse(localStorage.getItem(META_KEY) || "null")),
+          valor: JSON.stringify(m) };
+      } catch (_) {}
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -546,7 +571,8 @@
       var repetido = opciones && opciones.repetido && opciones.repetido(lista);
       if (repetido) return repetido;
       var meta = leerMeta();
-      var yo = instanceId();
+      var yo = instanceId(meta);
+      var nuevoFlujo = false;
       // Metadata belongs to an author, not to the browser forever. Activation used
       // to carry an anonymous author's counter/hash into the licensed author and
       // generate a false sequence gap. IndexedDB is the committed source of truth;
@@ -558,8 +584,22 @@
       var sec = ultimo ? Number(ultimo.id.slice(yo.length + 1)) : 0;
       if (!Number.isSafeInteger(sec) || sec < 0 || sec >= Number.MAX_SAFE_INTEGER) throw new Error('secuencia local invalida');
       if (meta.instanceId === yo && meta.contador > sec) {
-        var cambiado = new Error('faltan hechos locales: recuperar antes de registrar');
-        cambiado.name = 'RevisionChanged'; throw cambiado;
+        // A second tab may have committed between todos() and leerMeta().
+        // Recheck the row count in the write transaction. Never reuse a
+        // sequence number or invent a predecessor on the original stream.
+        if (!Number.isSafeInteger(meta.contador)) throw new Error('contador local invalido');
+        var bytes = global.crypto.getRandomValues(new Uint8Array(16));
+        meta.corte = { origen: yo, registrado: meta.contador, visible: sec, ultimoHash: meta.ultimoHash };
+        meta.dispositivo = deviceId();
+        meta.reloj[yo] = sec;
+        yo = 'ledger-' + Array.from(bytes, function (n) { return n.toString(16).padStart(2, '0'); }).join('');
+        sec = 0;
+        ultimo = null;
+        nuevoFlujo = true;
+      }
+      if (meta.dispositivo && meta.dispositivo !== deviceId()) {
+        delete meta.dispositivo;
+        delete meta.corte;
       }
       meta.instanceId = yo;
       meta.contador = sec + 1;
@@ -593,7 +633,7 @@
       return calcularHash(base).then(function (h) {
         hecho.hash = h;
         meta.ultimoHash = h;
-        var escritura = opciones && opciones.verificarRevision
+        var escritura = nuevoFlujo || (opciones && opciones.verificarRevision)
           ? guardarConRevision(hecho, lista.length) : guardar(hecho);
         return escritura.then(function () {
           // La meta se persiste SOLO si el hecho llego a disco. Al reves se
@@ -671,7 +711,14 @@
   function verificarCadena() {
     return todos().then(function (lista) {
       var yo = instanceId();
+      var meta = leerMeta();
+      if (meta.corte && meta.dispositivo === deviceId()) {
+        return { ok: false, razon: 'discontinuidad local registrada', corte: meta.corte };
+      }
       var mios = lista.filter(function (h) { return h.instanceId === yo; });
+      if (meta.instanceId === yo && meta.contador > mios.length) {
+        return { ok: false, razon: 'secuencia local incompleta' };
+      }
       mios.sort(function (a, b) {
         return (Number(a.id.split("-").pop()) || 0) - (Number(b.id.split("-").pop()) || 0);
       });

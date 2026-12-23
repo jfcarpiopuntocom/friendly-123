@@ -138,16 +138,11 @@
     // Manual debts have no sale key and must remain independent movements.
     var clave = JSON.stringify([String(clienteId), String(relacion.ventaId)]);
     var previo = cargosVentaEnCurso[clave] || Promise.resolve();
-    var tarea = previo.catch(function () {}).then(function () {
-      if (!global.AMG || !global.AMG.Hechos || !global.AMG.Hechos.todos) {
-        throw new Error("cartera: AMG.Hechos no disponible");
-      }
-      return global.AMG.Hechos.todos();
-    }).then(function (hechos) {
+    function cargoExistente(hechos) {
       var vinculos = reusarCargoVenta ? _vinculosManuales(hechos, clienteId) : {};
       // v490 (2026-10-13): one sale, one debtor. A receipt for this sale under
       // another customer (legacy customer change) blocks a second charge.
-      if (reusarCargoVenta && hechos.some(function (h) {
+      if (hechos.some(function (h) {
         var d = _d(h);
         return h.tipo === TIPOS.cargo && String(d.ventaId || "") === String(relacion.ventaId) &&
           String(d.clienteId) !== String(clienteId);
@@ -165,7 +160,15 @@
         }
         return existente;
       }
-      return guardarMovimiento(clienteId, tipo, monto, motivo, relacion);
+      return null;
+    }
+    var tarea = previo.catch(function () {}).then(function () {
+      if (!global.AMG || !global.AMG.Hechos || !global.AMG.Hechos.todos) {
+        throw new Error("cartera: AMG.Hechos no disponible");
+      }
+      return global.AMG.Hechos.todos();
+    }).then(function (hechos) {
+      return cargoExistente(hechos) || guardarMovimiento(clienteId, tipo, monto, motivo, relacion, cargoExistente);
     });
     cargosVentaEnCurso[clave] = tarea;
     var limpiar = function () { if (cargosVentaEnCurso[clave] === tarea) delete cargosVentaEnCurso[clave]; };
@@ -173,7 +176,7 @@
     return tarea;
   }
 
-  function guardarMovimiento(clienteId, tipo, monto, motivo, relacion) {
+  function guardarMovimiento(clienteId, tipo, monto, motivo, relacion, cargoExistente) {
     if (tipo !== "cargo" && tipo !== "abono") {
       return Promise.reject(new Error("cartera: tipo debe ser 'cargo' o 'abono'"));
     }
@@ -214,6 +217,8 @@
       var opciones = relacion && relacion.opId ? { verificarRevision: tipo === 'abono', propagarConflicto: true, repetido: function (hechos) {
         return movimientoExistente(hechos, clienteId, tipo, monto, motivo, relacion);
       }} : null;
+      // Check again on each IndexedDB revision retry, including a second tab.
+      if (cargoExistente) opciones = { verificarRevision: true, repetido: cargoExistente };
       return global.AMG.Hechos.registrar(TIPOS[tipo], payload, opciones).then(function (r) {
         if (!r) throw new Error("cartera: no se pudo guardar el hecho");
         var eb = bus();
