@@ -1,10 +1,10 @@
 {
-  "version": "v0.9.97",
+  "version": "v0.9.98",
   "fecha": "2026-12-23",
-  "changelog": "v0.9.97 · Gastos vuelve a permitir ingresar el número de factura del proveedor, con o sin foto.",
+  "changelog": "v0.9.98 · Sistema de dinero endurecido (6 parches quirúrgicos): stableJSON RFC 8785 en payout-ledger (sin JSON inválido en undefined) y redondeo decimal exacto con hooks opcionales OCMoneyCore en sales-audit, caja-chica, commissions-by-person, cartera y plan-pagos.",
   "requerida": false,
-  "shell": "f123-shell-v997",
+  "shell": "f123-shell-v998",
   "apagar": [],
-  "releaseName": "v0.9.97",
-  "cacheGeneration": "golden535"
+  "releaseName": "v0.9.98",
+  "cacheGeneration": "golden536"
 }

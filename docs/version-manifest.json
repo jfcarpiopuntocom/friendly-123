@@ -1,6 +1,6 @@
 {
-  "version": "v0.9.97",
-  "shell": "f123-shell-v997",
+  "version": "v0.9.98",
+  "shell": "f123-shell-v998",
   "algoritmo": "sha256",
   "files": {
     "./index.html": "sha256-6869c3b495552094619599859798f3417af7b38a9842119c8a68ec6429b5c93b",
@@ -83,7 +83,7 @@
     "./device-environment.js": "sha256-5517a20f30d38eed8097a82f1925e9d2c6f456de19aed6e443ed383705d4b5cd",
     "./micelio-ui.min.js": "sha256-3dea3a568249b3576a0e0a7e8ed8e6cc76aec313ad88dfd50a7abf803b24e0ca",
     "./tablero.html": "sha256-084ef03c6d1420c9ddfa692818cca1fc710f83f6b3db54ec73bfeb5fb7ee2387",
-    "./dashboard.html": "sha256-33437b6346f53c7eacf0fe646119be06993382a390776c8610205d8a6ef5d336",
+    "./dashboard.html": "sha256-2fd77ae4c322ca6dbf989063618ed7772abedde96fa672f3c1d3265566aa4d25",
     "./dashboard-updates.js": "sha256-dffe53dd60ccf4a3bc6c58cbc87852327c5e704ebd394bba7a21e5f09c8edb8f",
     "./tablero-avanzado.js": "sha256-c0ffd90aa930474c4cb48025660ee244a94b7260bfdeb4f1b91fee0c26d71454",
     "./borradores.min.js": "sha256-074c104a416e866382a20e5302972d946c979d95fc508cf8468722bbb3212510",
