@@ -1462,15 +1462,19 @@ function canonicalPaymentJSON(dato){
         var confirmado = !!(pendienteAsignacion && pendienteAsignacion.abonoId) || !!(e && e.cobroConfirmado);
         var conflicto = !!(e && e.status === 409);
         var sinReferencia = !!(e && e.codigo === "F123_REFERENCIA_PAGO_NO_GUARDADA");
-        if (conflicto) msg.textContent = confirmado
+        var _detPago = "";
+        if (e && (e.status || e.message || e.codigo)) {
+          _detPago = " (" + (e.status ? "HTTP " + e.status + ": " : "") + String(e.message || e.codigo || "").slice(0, 160) + ")";
+        }
+        if (conflicto) msg.textContent = (confirmado
           ? (es ? "Pago confirmado; asignación en conflicto. Revisa el historial antes de continuar." : "Payment confirmed; allocation conflict. Review history before continuing.")
-          : (es ? "Conflicto de pago; recibo sin confirmar. Revisa la referencia original." : "Payment conflict; receipt unconfirmed. Review the original reference.");
-        else if (confirmado) msg.textContent = es
-          ? "Pago confirmado; asignación pendiente. No cobres de nuevo." : "Payment confirmed; allocation pending. Do not charge again.";
-        else if (sinReferencia) msg.textContent = es
-          ? "Referencia no guardada; verifica el estado del pago antes de reanudar." : "Reference not saved; verify payment status before resuming.";
-        else msg.textContent = es
-          ? "Pago sin confirmar. Reanuda con la misma referencia." : "Payment unconfirmed. Resume with the same reference.";
+          : (es ? "Conflicto de pago; recibo sin confirmar. Revisa la referencia original." : "Payment conflict; receipt unconfirmed. Review the original reference.")) + _detPago;
+        else if (confirmado) msg.textContent = (es
+          ? "Pago confirmado; asignación pendiente. No cobres de nuevo." : "Payment confirmed; allocation pending. Do not charge again.") + _detPago;
+        else if (sinReferencia) msg.textContent = (es
+          ? "Referencia no guardada; verifica el estado del pago antes de reanudar." : "Reference not saved; verify payment status before resuming.") + _detPago;
+        else msg.textContent = (es
+          ? "Pago sin confirmar. Reanuda con la misma referencia." : "Payment unconfirmed. Resume with the same reference.") + _detPago;
       };
       async function finalizar() {
         // The opening balance may already include a replayed payment.

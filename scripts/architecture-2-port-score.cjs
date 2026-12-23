@@ -2,7 +2,7 @@
 'use strict';
 // C234 (JFC 23 nov 2026: "deben correr pues"): versions after v0.8.x (v0.9.00+) are newer than every v0.8 patch.
 // PATCH08.exec mimics the old v0.8-only regex exec and returns a huge patch number for v0.9+.
-const PATCH08={exec(v){const m=/^v0\.(\d+)\.(\d+)$/.exec(String(v||''));if(!m)return null;const mi=Number(m[1]);return mi>8?[m[0],'999999']:mi===8?[m[0],m[2]]:null;}};
+const PATCH08={exec(v){const m=/^v(\d+)\.(\d+)\.(\d+)$/.exec(String(v||''));if(!m)return null;const ma=Number(m[1]),mi=Number(m[2]);return ma>0||mi>8?[m[0],'999999']:mi===8?[m[0],m[3]]:null;}};
 // PORT = code assembled into friendly-123, not a separately shipped app.
 // Reproducible weighted capabilities, with physical/customer GO kept separate.
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict'),crypto=require('node:crypto');

@@ -28,9 +28,10 @@ test('C212: production HTML serves the three optimized, byte-exact compiled sour
 test('C212: release version stays internally consistent',()=>{
  const v=JSON.parse(read('docs/version.json')),sw=read('docs/sw.js'),dashboard=read('docs/dashboard.html');
  // C213: a pinned literal breaks every later release; check the three identities agree instead.
- const n=String(v.version||'').match(/^v0\.(\d)\.(\d\d)$/);
- assert.ok(n,'version must look like v0.N.NN');
- assert.equal(v.shell,'f123-shell-v'+n[1]+n[2]);
+ const pre=String(v.version||'').match(/^v0\.(\d+)\.(\d\d)$/);
+ const rel=String(v.version||'').match(/^v1\.0\.(\d+)$/);
+ assert.ok(pre||rel,'version must look like v0.N.NN or v1.0.N');
+ assert.equal(v.shell,pre?'f123-shell-v'+pre[1]+pre[2]:'f123-shell-v'+(1000+Number(rel[1])));
  assert.match(v.cacheGeneration,/^golden\d+$/);
  assert.ok(sw.includes('const CACHE = "'+v.shell+'";'));
  assert.ok(sw.includes('const CACHE_GENERACION = "-'+v.cacheGeneration+'";'));
