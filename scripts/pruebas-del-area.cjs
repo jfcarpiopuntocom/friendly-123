@@ -30,6 +30,14 @@ if (nombres.length) {
     if (nombres.some(n => src.includes(n))) elegidas.add('test/' + t);
   }
 }
+// Both the PR gate and the fallback promotion path call this selector.
+if (exists('release/capabilities.json')) {
+  for (const file of ['test/ui-continuity.test.js','test/expense-presale-allocation-browser.test.js',
+    'test/expense-receipt-period.test.js','test/p0-one-apparatus-local-journey.test.cjs']) {
+    if (!exists(file)) throw Error('Missing release guard: ' + file);
+    elegidas.add(file);
+  }
+}
 // Explicit areas cover adapters outside docs/ that the basename scan missed.
 const areas = [
  ['supabase-relay/', ['test/supabase-relay-transport.test.js', 'test/supabase-relay-gateway.test.js']],

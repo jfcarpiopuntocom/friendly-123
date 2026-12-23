@@ -3,18 +3,28 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { chromium } = require('playwright');
+const { chromium, webkit } = require('playwright');
 
-test('an expense can be allocated to an existing shelf before its first sale', async () => {
-  const browser = await chromium.launch({ headless: true });
+for (const engine of [chromium, webkit]) test(engine.name() + ' supplier invoices with and without photo survive reload and pre-sale allocation', async () => {
+  const browser = await engine.launch({ headless: true });
   try {
-    const page = await browser.newPage();
+    const page = await browser.newPage(engine === webkit ? {
+      viewport: {width:390, height:844}, isMobile:true, hasTouch:true
+    } : {});
     await page.goto(pathToFileURL(path.resolve(__dirname, '../docs/index.html')).href, { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => window.OCExpenseReceipt && window.OCAuth);
     const invoice = page.locator('#vista-gastos #gastoFactura');
     assert.equal(await invoice.count(), 1, 'Expenses must offer the supplier invoice number');
     assert.equal(await invoice.getAttribute('maxlength'), '60');
     await page.locator('#vista-gastos').evaluate(view => view.classList.add('activa'));
+    for (const id of ['gastoConcepto','gastoCategoria','gastoMonto','gastoFecha','gastoFactura',
+      'gastoMetodoPago','gastoFoto','gastoDestino']) {
+      const field = page.locator('#vista-gastos #' + id);
+      await field.waitFor({state:'visible', timeout:4000});
+      assert.ok(await field.isEditable(), id + ' must be editable');
+    }
+    const submit = page.locator('#vista-gastos button[onclick="registrarGasto()"]');
+    assert.ok(await submit.isVisible() && await submit.isEnabled());
     await invoice.fill('001-002-000000017', { timeout: 4000 });
     const result = await page.evaluate(async () => {
       OCAuth.rolActual = () => 'dueno';
@@ -63,7 +73,8 @@ test('an expense can be allocated to an existing shelf before its first sale', a
       document.getElementById('gastoMonto').value = '2';
     });
     await invoice.fill('000-0042', { timeout: 4000 });
-    await page.evaluate(() => registrarGasto());
+    await submit.evaluate(button => button.click());
+    await page.waitForFunction(() => document.getElementById('gastoFactura').value === '', null, {timeout:5000});
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => window.OCExpenseReceipt && window.OCAuth);
     const list = await page.evaluate(async () => {

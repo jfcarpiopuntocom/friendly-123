@@ -7,6 +7,9 @@
 //  - algun archivo del shell servido no cuadra con su SHA-256 del manifiesto.
 // Uso: node scripts/recorrido-vivo.cjs [baseUrl]   (por defecto https://jfcarpiopuntocom.github.io/friendly-123/)
 const { chromium, webkit, devices } = require('playwright');
+const fs = require('node:fs');
+const path = require('node:path');
+const {inventory, losses} = require('./ui-continuity.cjs');
 const crypto = require('node:crypto');
 const BASE = (process.argv[2] || 'https://jfcarpiopuntocom.github.io/friendly-123/').replace(/\/?$/, '/');
 const fallas = [];
@@ -26,8 +29,22 @@ async function recorrer(nombre, engine, opciones) {
       const page = await ctx.newPage();
       const errores = [];
       page.on('pageerror', (e) => errores.push(String(e && e.message || e)));
-      await page.goto(BASE + pagina, { waitUntil: 'load', timeout: 60000 });
+      const response = await page.goto(BASE + pagina, { waitUntil: 'load', timeout: 60000 });
+      const file = pagina || 'index.html';
+      const expected = await page.evaluate(inventory, fs.readFileSync(path.join(__dirname,'../docs',file),'utf8'));
+      const served = await page.evaluate(inventory, await response.text());
+      const missing = losses(expected, served);
+      console.log(nombre + ' ' + file + ': ' + served.length + ' controles publicados, ' + missing.length + ' diferencias incompatibles');
+      for (const issue of missing) mal(nombre + ' ' + file + ': ' + issue);
       await page.waitForTimeout(4000);
+      if (!pagina) {
+        const invalid = await page.evaluate(() => ['gastoConcepto','gastoCategoria','gastoMonto',
+          'gastoFecha','gastoFactura','gastoMetodoPago','gastoFoto','gastoDestino'].filter(id => {
+          const fields = document.querySelectorAll('#vista-gastos #' + id);
+          return fields.length !== 1 || fields[0].disabled || fields[0].readOnly || fields[0].hidden;
+        }));
+        if (invalid.length) mal(nombre + ' Expenses: ' + invalid.join(', '));
+      }
       // ResizeObserver es ruido conocido del navegador, no un fallo de la app.
       const reales = errores.filter((e) => !/ResizeObserver loop/.test(e));
       if (reales.length) mal(`${nombre} ${pagina || 'app'}: ${reales.length} error(es) JS: ${reales.slice(0, 3).join(' | ')}`);
