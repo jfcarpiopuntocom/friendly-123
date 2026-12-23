@@ -1,10 +1,10 @@
 {
-  "version": "v0.9.98",
+  "version": "v0.9.99",
   "fecha": "2026-12-23",
-  "changelog": "v0.9.98 · Sistema de dinero endurecido (6 parches quirúrgicos): stableJSON RFC 8785 en payout-ledger (sin JSON inválido en undefined) y redondeo decimal exacto con hooks opcionales OCMoneyCore en sales-audit, caja-chica, commissions-by-person, cartera y plan-pagos.",
+  "changelog": "v0.9.99 · Nuevos fiados y abonos con contador local desfasado y protección contra cargos repetidos entre pestañas.",
   "requerida": false,
-  "shell": "f123-shell-v998",
+  "shell": "f123-shell-v999",
   "apagar": [],
-  "releaseName": "v0.9.98",
-  "cacheGeneration": "golden536"
+  "releaseName": "v0.9.99",
+  "cacheGeneration": "golden537"
 }
