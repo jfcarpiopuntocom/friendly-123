@@ -14,12 +14,13 @@ test('calendar quarters and years cover exact boundaries including leap February
 
 test('receipt reference and payment method survive reload and a second device, never photo bytes in money', async () => {
   const w = browser(); w.OCAuth = { rolActual: () => 'dueno' };
-  const input = { concepto: 'Synthetic receipt', monto: 12, categoria: 'services', fecha: '2026-10-16', metodoPago: 'transfer', facturaFotoHash: 'a'.repeat(64), ubicacionId: 'workshop', eventKey: 'dia:painting|2026-10-16' };
+  const input = { concepto: 'Synthetic receipt', monto: 12, factura: '001-002-000000017', categoria: 'services', fecha: '2026-10-16', metodoPago: 'transfer', facturaFotoHash: 'a'.repeat(64), ubicacionId: 'workshop', eventKey: 'dia:painting|2026-10-16' };
   const saved = await w.request('/api/gastos', 'POST', input);
   assert.ok(saved.id);
   const peer = browser(); peer.receive(w);
   for (const app of [w, browser(w.localStorage), peer]) {
     const expense = (await app.request('/api/gastos')).gastos.find(g => g.id === saved.id);
+    assert.equal(expense.factura, input.factura);
     assert.equal(expense.metodoPago, 'transfer'); assert.equal(expense.facturaFotoHash, input.facturaFotoHash);
     assert.equal(expense.eventKey, input.eventKey); assert.equal(expense.ubicacionId, 'workshop');
     assert.doesNotMatch(JSON.stringify(expense), /data:image/);

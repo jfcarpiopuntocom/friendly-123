@@ -11,6 +11,11 @@ test('an expense can be allocated to an existing shelf before its first sale', a
     const page = await browser.newPage();
     await page.goto(pathToFileURL(path.resolve(__dirname, '../docs/index.html')).href, { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => window.OCExpenseReceipt && window.OCAuth);
+    const invoice = page.locator('#vista-gastos #gastoFactura');
+    assert.equal(await invoice.count(), 1, 'Expenses must offer the supplier invoice number');
+    assert.equal(await invoice.getAttribute('maxlength'), '60');
+    await page.locator('#vista-gastos').evaluate(view => view.classList.add('activa'));
+    await invoice.fill('001-002-000000017', { timeout: 4000 });
     const result = await page.evaluate(async () => {
       OCAuth.rolActual = () => 'dueno';
       const request = async (url, method = 'GET', body) => {
@@ -46,10 +51,28 @@ test('an expense can be allocated to an existing shelf before its first sale', a
     assert.equal(result.hasShelf, true, 'A real shelf with no sales must be available for its preparation costs');
     assert.equal(result.saved.ubicacionId, result.shelfId);
     assert.equal(result.saved.metodoPago, 'transfer');
+    assert.equal(result.saved.factura, '001-002-000000017');
+    assert.equal(await invoice.inputValue(), '');
     assert.equal(result.saved.monto, 15);
     assert.match(result.saved.facturaFotoHash, /^[a-f0-9]{64}$/);
     assert.equal(result.receiptShown, true);
     assert.doesNotMatch(JSON.stringify(result.saved), /data:image/);
+    await page.evaluate(async () => {
+      document.querySelector('dialog[open]').close();
+      document.getElementById('gastoConcepto').value = 'Synthetic without photo';
+      document.getElementById('gastoMonto').value = '2';
+    });
+    await invoice.fill('000-0042', { timeout: 4000 });
+    await page.evaluate(() => registrarGasto());
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => window.OCExpenseReceipt && window.OCAuth);
+    const list = await page.evaluate(async () => {
+      OCAuth.rolActual = () => 'dueno';
+      await cargarGastos();
+      return document.getElementById('listaGastos').textContent;
+    });
+    assert.match(list, /001-002-000000017/);
+    assert.match(list, /000-0042/);
     assert.equal(result.sales.filter(sale => sale.ubicacionId === result.shelfId).length, 0);
   } finally {
     await browser.close();
