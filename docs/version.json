@@ -1,10 +1,10 @@
 {
-  "version": "v0.9.96",
-  "fecha": "2026-12-20",
-  "changelog": "v0.9.96 · Outbox DLQ en IndexedDB v2 (stores dlq y fail_counts, migración desde localStorage, 0 ops perdidas) y bandeja visual de alertas de conciliación post-merge en Avanzado.",
+  "version": "v0.9.97",
+  "fecha": "2026-12-23",
+  "changelog": "v0.9.97 · Gastos vuelve a permitir ingresar el número de factura del proveedor, con o sin foto.",
   "requerida": false,
-  "shell": "f123-shell-v996",
+  "shell": "f123-shell-v997",
   "apagar": [],
-  "releaseName": "v0.9.96",
-  "cacheGeneration": "golden534"
+  "releaseName": "v0.9.97",
+  "cacheGeneration": "golden535"
 }

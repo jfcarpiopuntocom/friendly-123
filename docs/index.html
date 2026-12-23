@@ -818,6 +818,9 @@
         <input id="gastoMonto" type="number" inputmode="decimal" enterkeyhint="done" min="0" step="any" placeholder="Amount" style="flex:1;min-width:100px;padding:9px;border:2px solid var(--azul-medio);border-radius:4px;font-size:16px;">
         <input id="gastoFecha" type="date" style="flex:1;min-width:130px;padding:8px;border:2px solid var(--azul-medio);border-radius:4px;font-size:15px;">
         <!-- JFC 2026-09-08: nº de factura/invoice del proveedor externo, para control tributario básico. Opcional. -->
+        <label style="flex:1;min-width:180px;"><span data-i18n="sale.lblInvoiceNo">Invoice number (optional)</span>
+          <input id="gastoFactura" type="text" maxlength="60" autocomplete="off" autocapitalize="off" spellcheck="false" style="display:block;box-sizing:border-box;width:100%;padding:9px;border:2px solid var(--azul-medio);border-radius:4px;font-size:16px;">
+        </label>
         <label><span data-i18n="exp.paymentMethod">Payment method</span>
           <select id="gastoMetodoPago"><option value="cash" data-i18n="exp.cash">Cash</option><option value="transfer" data-i18n="exp.transfer">Transfer</option></select>
         </label>

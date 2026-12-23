@@ -1,6 +1,7 @@
 // Source-specific contracts. Unmapped sources retain the conservative basename
 // fallback; the full release-control suite still runs independently in parallel.
 module.exports = {
+  'docs/index.html': ['test/expense-presale-allocation-browser.test.js'],
   'docs/core/ledger.js': [
     'test/ledger-v1.test.js', 'test/ficha-producto.test.js',
     'test/product-sheet-direction-continuity.test.js',
