@@ -1127,7 +1127,7 @@ var _ocEp = "=YXZk5ycyV2ay92du8WawJXYjZmauMXYpNmblNWas1yMyETesRmbllmcm9yL6MHc0RH
           const m = /^f123-shell-v([1-9][0-9]*)$/.exec(String(id || ""));
           if (!m) return "";
           const n = Number(m[1]);
-          return n >= 100 && n < 1000
+          return n >= 100 && n < 10000
             ? "v0." + Math.floor(n / 100) + "." + String(n % 100).padStart(2, "0")
             : "v" + n;
         };

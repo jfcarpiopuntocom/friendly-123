@@ -565,6 +565,24 @@
   // Registrar un hecho
   // ---------------------------------------------------------------------------
   var _cola = Promise.resolve();   // serializa: la cadena de hash no admite carreras
+  var _ultimoError = null;
+  function _registrarUltimoError(e) {
+    if (!e) { _ultimoError = null; return; }
+    _ultimoError = {
+      name: String(e.name || "Error").slice(0, 60),
+      message: String(e.message || e).slice(0, 140),
+      status: Number.isFinite(Number(e.status)) ? Number(e.status) : null
+    };
+  }
+  function _parseSeq(id, yo) {
+    if (typeof id !== "string" || typeof yo !== "string" || !yo) return null;
+    var prefix = yo + "-";
+    if (id.indexOf(prefix) !== 0) return null;
+    var tail = id.slice(prefix.length);
+    if (!/^\d+$/.test(tail)) return null;
+    var n = Number(tail);
+    return Number.isSafeInteger(n) && n >= 0 && n < Number.MAX_SAFE_INTEGER ? n : null;
+  }
 
   function construirYGuardar(tipo, datos, reintentos, opciones) {
     return todos().then(function (lista) {
@@ -577,11 +595,11 @@
       // to carry an anonymous author's counter/hash into the licensed author and
       // generate a false sequence gap. IndexedDB is the committed source of truth;
       // reading its tail also recovers a lost/stale localStorage counter on reload.
-      var colaAutor = lista.filter(function (h) { return h.instanceId === yo; }).sort(function (a, b) {
-        return Number(a.id.slice(yo.length + 1)) - Number(b.id.slice(yo.length + 1));
+      var colaAutor = lista.filter(function (h) { return h && h.instanceId === yo && _parseSeq(h.id, yo) !== null; }).sort(function (a, b) {
+        return _parseSeq(a.id, yo) - _parseSeq(b.id, yo);
       });
       var ultimo = colaAutor[colaAutor.length - 1];
-      var sec = ultimo ? Number(ultimo.id.slice(yo.length + 1)) : 0;
+      var sec = ultimo ? _parseSeq(ultimo.id, yo) : 0;
       if (!Number.isSafeInteger(sec) || sec < 0 || sec >= Number.MAX_SAFE_INTEGER) throw new Error('secuencia local invalida');
       if (meta.instanceId === yo && meta.contador > sec) {
         // A second tab may have committed between todos() and leerMeta().
@@ -640,6 +658,7 @@
           // perderia un eslabon de la cadena y todo lo siguiente pareceria
           // manipulado sin serlo.
           guardarMeta(meta);
+          _ultimoError = null;
           try { global.dispatchEvent(new CustomEvent("oc-hecho-local", { detail: hecho })); } catch (_) {}
           return hecho;
         });
@@ -648,16 +667,19 @@
       // Two tabs can read the same tail before either commits. add() protects the
       // first receipt; the other tab must reread and append, never overwrite it.
       if (e && (e.name === 'ConstraintError' || e.name === 'RevisionChanged') && reintentos < 4) return construirYGuardar(tipo, datos, reintentos + 1, opciones);
+      _registrarUltimoError(e);
       throw e;
     });
   }
   function registrar(tipo, datos, opciones) {
     var trabajo = _cola.then(function () { return construirYGuardar(tipo, datos, 0, opciones); });
     _cola = trabajo.catch(function (e) {
+      _registrarUltimoError(e);
       try { console.warn("[hechos] no se pudo registrar:", e && e.message); } catch (_) {}
       return null;
     });
     return opciones && opciones.propagarConflicto ? trabajo.catch(function (e) {
+      _registrarUltimoError(e);
       if (e && e.status === 409) throw e;
       return null;
     }) : _cola;
@@ -840,6 +862,7 @@
     verificarCadenas: verificarCadenas,
     instanceId: instanceId,
     meta: leerMeta,
+    ultimoError: function () { return _ultimoError ? Object.assign({}, _ultimoError) : null; },
     _arrancar: arrancar
   };
 

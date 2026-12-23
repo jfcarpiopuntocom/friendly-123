@@ -8382,7 +8382,7 @@
           ? { promotoraId: _promotoraVenta, comision: Number(split.montoComisionSocio), cantidad: cant, precioUnit: precioEfectivo,
               productoNombre: p.nombre || "", ubicacionNombre: (ubicP && ubicP.nombre) || "" }
           : null;
-        return J({ producto: ficha(p), ventaId, opId: opIdVenta, avisoComisionista });
+        return J({ producto: ficha(p), ventaId, opId: opIdVenta, montoVenta: +montoBruto.toFixed(2), avisoComisionista });
         } catch (e) {
           if (!_ventaGuardada) { _revertirVenta(); debePersistir = false; }
           throw e;
