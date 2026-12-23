@@ -5884,10 +5884,7 @@ async function confirmarVentaConInfo(id, esTicket){
     msg.textContent = "On credit needs a customer — pick one above (or use New).";
     return;
   }
-  // Precio para registrar la deuda del fiado (se captura antes de cerrar el modal).
-  const _precioFiado = _tieneOverride ? _ovNum : ((_ventaInfoProductoCache && Number(precioEntradaElegido(_ventaInfoProductoCache) ?? _ventaInfoProductoCache.precio)) || 0);
   const _nombreFiado = (_ventaInfoProductoCache && _ventaInfoProductoCache.nombre) || "";
-  const _cantVenta = _esBar ? _servings : _cantMostrador;
   // REGLA DURA JFC 2026-09-30 (shell v429): COUNTER NO ES LA CASA. COUNTER SALE = venta
   // de mostrador/puerta y se comisiona con el trato de la pieza o de la percha (el motor
   // lo aplica). Reemplaza el diseño del 2026-09-22 ("venta pura de la casa"), que chocaba
@@ -5950,9 +5947,11 @@ async function confirmarVentaConInfo(id, esTicket){
     // (es ingreso, aunque impago); aquí se cuelga la deuda al cliente con el
     // endpoint que ya existe. Si falla, la venta NO se pierde: se avisa a consola.
     if (_fiadoOn && clienteId) {
-      const _montoFiado = +(_precioFiado * _cantVenta).toFixed(2);
-      if (_montoFiado > 0) {
+      // Use the committed sale total, including its actual markdown and quantity.
+      const _montoFiado = data.montoVenta;
+      if (_montoFiado !== 0) {
         try {
+          if (!Number.isFinite(_montoFiado) || _montoFiado < 0) throw new Error("Missing committed sale amount");
           // Codex 2026-10-07: retain the returned sale ID; never infer a debt link from its label.
           const deudaRes = await fetch(`${API}/clientes/${clienteId}/fiar`, {
             method: "POST", headers: { "Content-Type": "application/json" },

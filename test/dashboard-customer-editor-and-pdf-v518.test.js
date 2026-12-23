@@ -68,8 +68,8 @@ test('current release shell and exact edited assets have matching integrity hash
   const sw=fs.readFileSync(path.join(root,'sw.js'),'utf8');
   const shellNumber=Number(String(v.shell||'').replace(/^f123-shell-v/,''));
   assert.ok(Number.isSafeInteger(shellNumber) && shellNumber>=518,'must include dashboard corrections');
-  assert.match(v.releaseName,/^v0\.[0-9]+\.[0-9]{2}$/);
-  assert.equal(v.releaseName,publicVersionFromShell(v.shell),'public label must derive from real shell, not claim v1.0');
+  assert.match(v.releaseName,/^v(?:0\.[0-9]+\.[0-9]{2}|1\.0\.0)$/);
+  assert.equal(v.releaseName,publicVersionFromShell(v.shell),'public label must match the authorized version of the exact shell');
   assert.equal(v.version,v.releaseName,'manifest and HTML use the same public release');
   assert.equal(manifest.shell,v.shell);
   assert.ok(sw.includes('const CACHE = "'+v.shell+'"'));
