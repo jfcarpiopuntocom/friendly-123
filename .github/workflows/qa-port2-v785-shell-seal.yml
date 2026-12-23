@@ -39,9 +39,10 @@ jobs:
           const versionFromShell=(shell)=>{
             const n=num(shell);
             assert.ok(Number.isSafeInteger(n)&&n>=0,'shell must be a nonnegative integer');
+            if(n>=1000&&n<2000)return 'v1.0.'+(n-1000);
             return 'v0.'+Math.floor(n/100)+'.'+String(n%100).padStart(2,'0');
           };
-          assert.match(v.version,/^v0\.\d+\.\d{2}$/);
+          assert.match(v.version,/^v(?:0\.\d+\.\d{2}|1\.0\.\d+)$/);
           assert.equal(v.version,versionFromShell(v.shell),'new display version must exactly encode its shell');
           assert.equal(old.version,versionFromShell(old.shell),'base display version must exactly encode its shell');
           assert.match(v.shell,/^f123-shell-v\d+$/);
