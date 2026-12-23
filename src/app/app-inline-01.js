@@ -5953,11 +5953,26 @@ async function confirmarVentaConInfo(id, esTicket){
         try {
           if (!Number.isFinite(_montoFiado) || _montoFiado < 0) throw new Error("Missing committed sale amount");
           // Codex 2026-10-07: retain the returned sale ID; never infer a debt link from its label.
-          const deudaRes = await fetch(`${API}/clientes/${clienteId}/fiar`, {
+          // One idempotent retry on transient network/5xx failure before surfacing exact error detail.
+          const _postFiar = () => fetch(`${API}/clientes/${clienteId}/fiar`, {
             method: "POST", headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ monto: _montoFiado, motivo: `Sale on credit: ${_nombreFiado}`, ventaId: data.ventaId })
           });
-          if (!deudaRes.ok) throw new Error(`Debt posting failed (${deudaRes.status})`);
+          let deudaRes;
+          try {
+            deudaRes = await _postFiar();
+            if (deudaRes.status >= 500) deudaRes = await _postFiar();
+          } catch (_) {
+            deudaRes = await _postFiar();
+          }
+          let _det = "";
+          if (!deudaRes.ok) {
+            try {
+              const _jb = await deudaRes.json();
+              if (_jb && _jb.error) _det = ": " + String(_jb.error).slice(0, 140);
+            } catch (_) {}
+          }
+          if (!deudaRes.ok) throw new Error(`Debt posting failed (${deudaRes.status}${_det})`);
           try { window.OCReactivo && window.OCReactivo.emitir("clientes"); } catch (_) {}
         } catch (e) {
           console.error("[fiado] no se pudo confirmar la deuda:", e);
@@ -5965,9 +5980,10 @@ async function confirmarVentaConInfo(id, esTicket){
           // v736 (JFC 2026-11-11): este aviso ya NO es un alert nativo bloqueante; el MISMO texto
           // se muestra como línea dentro de la ficha del producto (o en el contenedor del toast de venta).
           // Para volver al cuadro bloqueante: reemplazar este bloque por un alert nativo con _txtFiado. Texto sin cambios.
-          const _txtFiado = es
+          const _causaFiado = (e && e.message) ? ` (${String(e.message).slice(0, 180)})` : "";
+          const _txtFiado = (es
             ? "La venta quedó registrada, pero no se pudo confirmar el fiado. Revisa primero el saldo del cliente; no repitas la venta."
-            : "The sale was recorded, but the debt could not be confirmed. Check the customer's balance first; do not repeat the sale.";
+            : "The sale was recorded, but the debt could not be confirmed. Check the customer's balance first; do not repeat the sale.") + _causaFiado;
           const _hostFiado = document.getElementById(fichaTargetActual) || document.getElementById("oc-toast-venta");
           if (_hostFiado) {
             let _lin = document.getElementById("oc-fiado-aviso");

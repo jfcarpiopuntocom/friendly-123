@@ -220,7 +220,11 @@
       // Check again on each IndexedDB revision retry, including a second tab.
       if (cargoExistente) opciones = { verificarRevision: true, repetido: cargoExistente };
       return global.AMG.Hechos.registrar(TIPOS[tipo], payload, opciones).then(function (r) {
-        if (!r) throw new Error("cartera: no se pudo guardar el hecho");
+        if (!r) {
+          var ue = (global.AMG.Hechos.ultimoError && global.AMG.Hechos.ultimoError()) || null;
+          var det = ue ? " [" + (ue.name || "Error") + (ue.status ? " " + ue.status : "") + ": " + (ue.message || "") + "]" : "";
+          throw new Error("cartera: no se pudo guardar el hecho" + det);
+        }
         var eb = bus();
         if (eb) eb.emit(TIPOS[tipo] + ":registrado", { payload: payload });
         return r;
