@@ -211,12 +211,23 @@
   // Escritura
   // ---------------------------------------------------------------------------
 
+  function _centavos(n) {
+    var x = Number(n);
+    if (!Number.isFinite(x)) return NaN;
+    var mc = global.OCMoneyCore;
+    if (mc && typeof mc.toCents === "function") {
+      try { return mc.toCents(x); } catch (_) { return NaN; }
+    }
+    if (Math.abs(x) >= 1e21) return Math.round(x * 100);
+    return Math.round(Number(x.toFixed(10) + "e2"));
+  }
+
   function crearPlan(clienteId, datos) {
     if (!clienteId) return Promise.reject(new Error("plan-pagos: falta clienteId"));
     var total = Number(datos && datos.montoTotal);
     var n = Number(datos && datos.numCuotas);
     var anterior = !!(datos && datos.referenciaFiado && datos.recuperarPlanAnterior === true);
-    var centavos = Math.round(total * 100);
+    var centavos = _centavos(total);
     if (!Number.isSafeInteger(n) || !Number.isSafeInteger(centavos) || (!anterior && centavos / 100 !== total))
       return Promise.reject(new Error("plan-pagos: usa cuotas enteras y un importe en centavos"));
     if (!anterior && n > centavos)
@@ -254,7 +265,7 @@
       var cargos = lista.filter(function (h) { return h.tipo === "cartera_cargo" && _d(h).opId === referencia; });
       if (cargos.length !== 1) conflicto("cargo ausente o duplicado");
       var cargo = _d(cargos[0]);
-      if (String(cargo.clienteId) !== payload.clienteId || Math.round(Number(cargo.monto) * 100) !== centavos ||
+      if (String(cargo.clienteId) !== payload.clienteId || _centavos(cargo.monto) !== centavos ||
           (cargo.motivo || "") !== payload.motivo || !fechaDe(cargos[0])) conflicto("cargo incompatible");
       // Recovery may happen after the first payment. Keep creation order independent.
       payload.inicioAbonos = fechaDe(cargos[0]);
@@ -373,7 +384,7 @@
         var vencidas = cuotasVencidasA(plan, hoy);
         function programado(cuotas) {
           if (plan.repartoCuotas === "resto-final-v1") {
-            var cents = Math.round(plan.montoTotal * 100), n = plan.numCuotas;
+            var cents = _centavos(plan.montoTotal), n = plan.numCuotas;
             var simples = n - cents % n;
             return (Math.floor(cents / n) * cuotas + Math.max(0, cuotas - simples)) / 100;
           }
@@ -426,7 +437,7 @@
                 return m.fechaRango[0] >= plan.inicioAbonos;
               }
               return Number(m.fecha) >= plan.inicioAbonos;
-            }).reduce(function (a, m) { return a + Math.round(m.monto * 100); }, 0) / 100)
+            }).reduce(function (a, m) { return a + _centavos(m.monto); }, 0) / 100)
           : hechosDe(clienteId, contexto).then(function (hs) {
               // Without the canonical Cartera projection, reversals cannot be verified.
               if (hs.some(function (h) { return h.tipo === "cartera_reverso_abono"; })) {
@@ -441,7 +452,7 @@
                   return false;
                 }
                 return rg[0] >= plan.inicioAbonos;
-              }).reduce(function (a, h) { return a + Math.round((Number(_d(h).monto) || 0) * 100); }, 0) / 100;
+              }).reduce(function (a, h) { return a + (_centavos(_d(h).monto) || 0); }, 0) / 100;
             });
         return lecturaAbonos.then(function (abonado) {
         if (fechaAmbigua || reversoSinCartera) {

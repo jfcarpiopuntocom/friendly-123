@@ -45,9 +45,33 @@
   }
 
   function stableJSON(value) {
-    if (!value || typeof value !== 'object') return JSON.stringify(value);
-    if (Array.isArray(value)) return '[' + value.map(stableJSON).join(',') + ']';
-    return '{' + Object.keys(value).sort().map(k => JSON.stringify(k) + ':' + stableJSON(value[k])).join(',') + '}';
+    if (value === null || typeof value === 'boolean') return JSON.stringify(value);
+    if (typeof value === 'number') {
+      if (!Number.isFinite(value)) return 'null';
+      return Object.is(value, -0) ? '0' : JSON.stringify(value);
+    }
+    if (typeof value === 'bigint') return JSON.stringify(value.toString());
+    if (typeof value === 'string') return JSON.stringify(value);
+    if (Array.isArray(value)) {
+      const items = new Array(value.length);
+      for (let i = 0; i < value.length; i++) {
+        const el = value[i];
+        items[i] = (el === undefined || typeof el === 'function' || typeof el === 'symbol') ? 'null' : stableJSON(el);
+      }
+      return '[' + items.join(',') + ']';
+    }
+    if (typeof value === 'object') {
+      if (typeof value.toJSON === 'function') return stableJSON(value.toJSON());
+      const keys = Object.keys(value).sort();
+      const parts = [];
+      for (let i = 0; i < keys.length; i++) {
+        const k = keys[i], v = value[k];
+        if (v === undefined || typeof v === 'function' || typeof v === 'symbol') continue;
+        parts.push(JSON.stringify(k) + ':' + stableJSON(v));
+      }
+      return '{' + parts.join(',') + '}';
+    }
+    return 'null';
   }
   function requestSignature(p) {
     return stableJSON({payeeId:p.payeeId || null, locationId:p.locationId || '', period:p.period || '',

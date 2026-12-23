@@ -126,11 +126,18 @@
   // #8 Cash Drawer Variance & Reconciliation Guard (Ola K): exact cent cash close check.
   function cuadrarCaja(opts) {
     opts = opts && typeof opts === "object" ? opts : {};
-    var c = function (v) { return Math.round((Number(v) || 0) * 100); };
+    var c = function (v) {
+      var x = Number(v) || 0;
+      if (!Number.isFinite(x)) return 0;
+      var mc = global.OCMoneyCore;
+      if (mc && typeof mc.toCents === "function") return mc.toCents(x);
+      if (Math.abs(x) >= 1e21) return Math.round(x * 100);
+      return Math.round(Number(x.toFixed(10) + "e2"));
+    };
     var esperadoCentavos = c(opts.apertura) + c(opts.ingresos) - c(opts.egresos) - c(opts.retiros);
     var contadoCentavos = c(opts.contado);
     var diferenciaCentavos = contadoCentavos - esperadoCentavos;
-    var toleranciaCentavos = Math.max(0, Math.round((Number(opts.tolerancia) || 0) * 100));
+    var toleranciaCentavos = Math.max(0, c(opts.tolerancia));
     var estado = diferenciaCentavos === 0 ? "exacto" : diferenciaCentavos > 0 ? "sobrante" : "faltante";
     var alerta = Math.abs(diferenciaCentavos) > toleranciaCentavos;
     return { esperadoCentavos: esperadoCentavos, contadoCentavos: contadoCentavos, diferenciaCentavos: diferenciaCentavos, estado: estado, alerta: alerta };
