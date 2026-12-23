@@ -10,7 +10,7 @@
     var etiqueta = document.getElementById('dashboard-version');
     var publicMeta = document.querySelector('meta[name="dashboard-release"]');
     var publicVersion = publicMeta && String(publicMeta.content || '');
-    if (etiqueta && /^(?:v\d+\.\d+\.\d{2}|(?:shell )?v\d+)$/.test(publicVersion)) etiqueta.textContent = 'Dashboard ' + publicVersion;
+    if (etiqueta && /^(?:v\d+\.\d+\.\d+|(?:shell )?v\d+)$/.test(publicVersion)) etiqueta.textContent = 'Dashboard ' + publicVersion;
   } catch (_) {}
   // #37 BFCache (pageshow/pagehide) Re-Hydration Guard (Ola J):
   // When mobile Safari/Chrome restores a frozen tab from BFCache (ev.persisted === true),

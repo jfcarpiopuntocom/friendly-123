@@ -8102,7 +8102,7 @@
             if (ya.productoId !== p.id || ya.cantidad !== cantidadSolicitada ||
                 fechaEnReintento !== String((ya.info && ya.info.fechaVenta) || ""))
               return J({ error:"Operation id belongs to a different sale or sale date.",code:"SALE_OPID_CONFLICT" },409);
-            return J({ producto:ficha(p), ventaId:ya.id, opId:_opIdVenta, duplicate:true });
+            return J({ producto:ficha(p), ventaId:ya.id, opId:_opIdVenta, montoVenta: Math.round(ya.precioUnit * ya.cantidad * 100) / 100, duplicate:true });
           }
         }
         /* VENDER SIEMPRE (JFC 2026-11-11, diseno Fable 5.2): un perecible vencido YA NO rechaza la venta.
@@ -8382,7 +8382,7 @@
           ? { promotoraId: _promotoraVenta, comision: Number(split.montoComisionSocio), cantidad: cant, precioUnit: precioEfectivo,
               productoNombre: p.nombre || "", ubicacionNombre: (ubicP && ubicP.nombre) || "" }
           : null;
-        return J({ producto: ficha(p), ventaId, opId: opIdVenta, avisoComisionista });
+        return J({ producto: ficha(p), ventaId, opId: opIdVenta, montoVenta: Math.round(montoBruto * 100) / 100, avisoComisionista });
         } catch (e) {
           if (!_ventaGuardada) { _revertirVenta(); debePersistir = false; }
           throw e;
