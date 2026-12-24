@@ -176,6 +176,12 @@
     return tarea;
   }
 
+  function _errorHecho(base) {
+    var ue = (global.AMG && global.AMG.Hechos && global.AMG.Hechos.ultimoError && global.AMG.Hechos.ultimoError()) || null;
+    var det = ue ? " [" + (ue.name || "Error") + (ue.status ? " " + ue.status : "") + ": " + (ue.message || "") + "]" : "";
+    return new Error(base + det);
+  }
+
   function guardarMovimiento(clienteId, tipo, monto, motivo, relacion, cargoExistente) {
     if (tipo !== "cargo" && tipo !== "abono") {
       return Promise.reject(new Error("cartera: tipo debe ser 'cargo' o 'abono'"));
@@ -220,11 +226,7 @@
       // Check again on each IndexedDB revision retry, including a second tab.
       if (cargoExistente) opciones = { verificarRevision: true, repetido: cargoExistente };
       return global.AMG.Hechos.registrar(TIPOS[tipo], payload, opciones).then(function (r) {
-        if (!r) {
-          var ue = (global.AMG.Hechos.ultimoError && global.AMG.Hechos.ultimoError()) || null;
-          var det = ue ? " [" + (ue.name || "Error") + (ue.status ? " " + ue.status : "") + ": " + (ue.message || "") + "]" : "";
-          throw new Error("cartera: no se pudo guardar el hecho" + det);
-        }
+        if (!r) throw _errorHecho("cartera: no se pudo guardar el hecho");
         var eb = bus();
         if (eb) eb.emit(TIPOS[tipo] + ":registrado", { payload: payload });
         return r;
@@ -535,7 +537,7 @@
           return null;
         }
       }).then(function (r) {
-        if (!r) throw new Error("cartera: no se pudo confirmar la asignación; el pago permanece guardado");
+        if (!r) throw _errorHecho("cartera: no se pudo confirmar la asignación; el pago permanece guardado");
         var eb = bus();
         if (eb) eb.emit(APLICACION + ":registrado", { payload: payload });
         return r;
@@ -680,7 +682,7 @@
           return vigente.previo;
         }
       }).then(function (r) {
-        if (!r) throw new Error("cartera: no se pudo guardar el reverso del abono");
+        if (!r) throw _errorHecho("cartera: no se pudo guardar el reverso del abono");
         var eb = bus();
         if (!reutilizado && eb && typeof eb.emit === "function") eb.emit(REVERSO_ABONO + ":registrado", { payload: payload });
         return r;
@@ -1195,7 +1197,7 @@
       })()
     };
     return global.AMG.Hechos.registrar(VINCULO, payload).then(function (r) {
-      if (!r) throw new Error("cartera: no se pudo guardar el hecho");
+      if (!r) throw _errorHecho("cartera: no se pudo guardar el hecho");
       var eb = bus();
       if (eb) eb.emit(VINCULO + ":registrado", { payload: payload });
       return r;

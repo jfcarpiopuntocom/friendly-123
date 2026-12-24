@@ -139,7 +139,8 @@
           metaVolatil.ambito === localStorage.getItem("f123_tienda_activa") &&
           metaVolatil.anterior === JSON.stringify(m)) m = JSON.parse(metaVolatil.valor);
       if (m && typeof m === "object") {
-        m.contador = Number(m.contador) || 0;
+        var _mc = Number(m.contador);
+        m.contador = Number.isSafeInteger(_mc) && _mc >= 0 ? _mc : 0;
         m.reloj = (m.reloj && typeof m.reloj === "object") ? m.reloj : {};
         m.ultimoHash = typeof m.ultimoHash === "string" ? m.ultimoHash : "";
         return m;

@@ -10034,7 +10034,11 @@
             return J({ error: "Invalid allocation reference." }, 400);
           }
           asignacion = await window.AMG.Cartera.aplicarAbono(c.id, String(body.abonoId || ""), partes, ventas, opId);
-          if (!asignacion || !asignacion.id) return J({ error: "Payment saved, but allocation not confirmed." }, 503);
+          if (!asignacion || !asignacion.id) {
+            const _ueA = (window.AMG.Hechos && window.AMG.Hechos.ultimoError && window.AMG.Hechos.ultimoError()) || null;
+            const _detA = _ueA ? ` [${_ueA.name || "Error"}: ${_ueA.message || ""}]` : "";
+            return J({ error: "Payment saved, but allocation not confirmed." + _detA }, 503);
+          }
         } catch (e) {
           return J({ error: (e && e.message) || "Could not apply the payment." }, e && e.status === 409 ? 409 : 400);
         }

@@ -1,10 +1,10 @@
 {
-  "version": "v1.0.1",
+  "version": "v1.0.2",
   "fecha": "2026-12-23",
-  "changelog": "v1.0.1 · Degradación segura y causas reales en fiados y pagos: hechos.js ignora IDs legados no numéricos, cae a Math.random si falta Web Crypto y expone ultimoError(); el fiado reintenta una vez ante fallo transitorio de red/5xx (idempotente por ventaId); cartera.js, fiados y pagos muestran la causa técnica exacta (HTTP/IDB).",
+  "changelog": "v1.0.2 · Sin errores ciegos restantes en cartera: _errorHecho en cartera.js cubre asignaciones, reversos y vínculos; el reverso de abono y el abono directo muestran la causa HTTP/JSON exacta; /aplicar 503 incluye ultimoError().",
   "requerida": false,
-  "shell": "f123-shell-v1001",
+  "shell": "f123-shell-v1002",
   "apagar": [],
-  "releaseName": "v1.0.1",
-  "cacheGeneration": "golden539"
+  "releaseName": "v1.0.2",
+  "cacheGeneration": "golden540"
 }
