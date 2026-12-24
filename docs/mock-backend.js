@@ -4554,19 +4554,6 @@
 
   /* Claude 2026-10-07: vista de cartera + (solo dueno/admin) marca de cada cargo sin venta: `vinculables`
      = cuantas ventas fiadas del cliente podria elegir la persona. Sin candidatas, la UI no ofrece el boton. */
-  // Only call after the ledger confirms the write and, for allocations,
-  // the projection accepts it. Display errors cannot undo that receipt.
-  async function _respuestaConRecibo(opts, clienteId, recibo, info) {
-    if (opts.headers && opts.headers["X-F123-Receipt"] === "only") return J(recibo);
-    try {
-      const saldo = info || await window.AMG.Cartera.saldoDeCliente(clienteId, ventas);
-      const vista = await _vistaCarteraConVinculos(clienteId, saldo, _rolLocal() || "empleado");
-      return J(Object.assign(vista, recibo));
-    } catch (_) {
-      return J(Object.assign({ saldoProvisional: true }, recibo));
-    }
-  }
-
   async function _vistaCarteraConVinculos(clienteId, info, rol, contexto) {
     const ventasVista = contexto ? contexto.ventas : ventas;
     const vista = window.AMG.Cartera.vistaCarteraSegunRol(info, rol);
@@ -10065,7 +10052,14 @@
         if (!movimientos.some((m) => m.detalle && m.detalle.aplicacionId === asignacion.id)) {
           mov("cartera-aplicacion", { cliente: c.nombre, abonoId: String(body.abonoId || ""), aplicacionId: asignacion.id });
         }
-        return _respuestaConRecibo(opts, c.id, { aplicacionId: asignacion.id, opId: body.opId || null }, info);
+        // Only an accepted allocation can issue a receipt, even in receipt-only mode.
+        const confirmado = { aplicacionId: asignacion.id, opId: body.opId || null };
+        if (opts.headers && opts.headers["X-F123-Receipt"] === "only") return J(confirmado);
+        try {
+          return J(Object.assign(await _vistaCarteraConVinculos(c.id, info, _rolLocal() || "empleado"), confirmado));
+        } catch (_) {
+          return J(Object.assign({ saldoProvisional: true }, confirmado));
+        }
       }
       const mCliFiar = path.match(/^\/api\/clientes\/([^/]+)\/(fiar|abonar)$/);
       if (mCliFiar && opts && opts.method === "POST") {
@@ -10144,7 +10138,16 @@
           }
           }
         }
-        return _respuestaConRecibo(opts, c.id, { movimientoId: recibo.id, opId: body.opId || null });
+        // A failed balance read cannot undo a committed movement. Legacy clients
+        // still receive the customer view when available, never a fabricated zero.
+        const confirmado = { movimientoId: recibo.id, opId: body.opId || null };
+        if (opts.headers && opts.headers["X-F123-Receipt"] === "only") return J(confirmado);
+        try {
+          const info = await window.AMG.Cartera.saldoDeCliente(c.id, ventas);
+          return J(Object.assign(await _vistaCarteraConVinculos(c.id, info, _rolLocal() || "empleado"), confirmado));
+        } catch (_) {
+          return J(Object.assign({ saldoProvisional: true }, confirmado));
+        }
       }
 
       const mCliRev = path.match(/^\/api\/clientes\/([^/]+)\/revertir-abono$/);

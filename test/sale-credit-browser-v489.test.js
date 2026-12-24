@@ -89,7 +89,11 @@ for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]])for(const l
  await page.waitForFunction(()=>window.creditPosting);
  const posting=await page.evaluate(()=>window.creditPosting);
  assert.equal(posting.status,200,posting.body.error);
- assert.equal(posting.body.saldo,-45);
+ assert.ok(posting.body.movimientoId);
+ // The sale requests just the committed receipt. Verify the balance independently.
+ const balance=await page.evaluate(async c=>(await fetch('/api/clientes/'+c+'/cartera')).json(),credit.customer);
+ assert.equal(balance.saldo,-45);
+ assert.equal(balance.historial.filter(m=>m.tipo==='cargo').length,1);
  const sold=await page.evaluate(async p=>(await (await fetch('/api/respaldo/exportar')).json()).ventas.filter(v=>v.productoId===p),credit.item);
  assert.equal(sold.length,1);
  assert.equal(sold[0].precioUnit,45);

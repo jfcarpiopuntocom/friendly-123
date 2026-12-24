@@ -25,7 +25,7 @@
     "./pocketbase-client.min.js": "sha256-b2be57dded143ea02946eecff6ada2f5c6ff6ed6636e54bc890aed08b20312d6",
     "./estado-ab.min.js": "sha256-b3e80615e17f82a38da2715052e98e7579251de16323afd5cd92d7bd74a9e489",
     "./estado-idb.min.js": "sha256-6c1a83ad5e09813b1d5f67db60fab0357a359ff2e83856d734b7ac8c99e28bfc",
-    "./mock-backend.min.js": "sha256-059836f605ddd02fe6f344b3fc197fcd292f152567646766255ad3cb24244450",
+    "./mock-backend.min.js": "sha256-335c049d73fb12e58a185bb371ee538df1848a7229978846d99e442481bed2f5",
     "./red-segura.js": "sha256-9dfb1c8e104cb7f5dc947b37e0d74a9c04778d2198b2abc5885d169854ead2ef",
     "./device-identity.js": "sha256-dab530983371ab72a1ae6fc13ca3c8c087020ab8ee01f2741c9dc3a668f3ae6a",
     "./storage-durabilidad.js": "sha256-b40b7cdac90b75bc98d9e1e76d0301831b9a86568fe615ebd8fbe62b08805946",
