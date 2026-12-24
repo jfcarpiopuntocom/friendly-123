@@ -153,3 +153,70 @@ for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]]){
   } finally {await browser.close();}
  });
 }
+
+// Real demo PIN and rendered controls. Never substitute the role, invoke a
+// modal directly or POST a payment from the test.
+for (const engine of [chromium, webkit]) {
+ test(engine.name()+' UI flow: customer card, partial transfer, reopen, cash settlement', {timeout:120000},async()=>{
+  const browser=await engine.launch();
+  try {
+   const ctx=await demoContext(browser);
+   let page,card,pay;
+   async function reopen(){
+    if(page)await page.close();
+    page=await ctx.newPage();
+    page.setDefaultTimeout(15000);
+    await page.setViewportSize(engine===webkit ? {width:390,height:844} : {width:1280,height:800});
+    card=page.locator('.cliente-card[data-cliente-id="c01"]');
+    pay=card.locator('button[onclick^="ocPagarDeuda"]');
+    await page.goto(origin+'/index.html');
+    await customers();
+   }
+   const wallet=async()=>page.evaluate(async()=>{
+    const res=await fetch('/api/clientes/c01/cartera');
+    if(!res.ok)throw Error('Cartera HTTP '+res.status);
+    return res.json();
+   });
+   async function customers(){
+    await ready(page);
+    assert.equal(await page.evaluate(()=>OCAuth.rolActual()),'dueno');
+    await page.locator('button[data-vista="clientes"]').click();
+    await card.waitFor();
+   }
+   async function collect(amount,method){
+    await pay.click();
+    const chip=page.locator('#pp-ab-consumos .pp-chip').filter({hasText:'Synthetic demo credit'});
+    await chip.click();
+    await page.locator('#pp-ab-monto').fill(amount);
+    await page.locator('#pp-ab-metodos [data-mp="'+method+'"]').click();
+    await page.locator('#pp-ab-ok').click();
+    await page.locator('#pp-modal-abono').waitFor({state:'detached'});
+    await reopen();
+    return wallet();
+   }
+   await reopen();
+   assert.equal((await wallet()).saldo,0);
+   await card.locator('button[onclick^="fiarCliente"]').click();
+   await page.waitForSelector('#pp-ok:enabled');
+   await fill(page);
+   await page.locator('#pp-ok').click();
+   await page.locator('#pp-modal-fiar').waitFor({state:'detached'});
+   await pay.waitFor();
+   assert.equal((await wallet()).saldo,-5);
+   const partial=await collect('2.35','transferencia');
+   assert.equal(partial.saldo,-2.65);
+   assert.equal(partial.consumosPendientes.length,1);
+   assert.equal(partial.consumosPendientes[0].pendiente,2.65);
+   await card.locator('#cartera-c01 > span').first().filter({hasText:/Deuda.*2[.,]65/}).waitFor();
+   const paid=await collect('2.65','efectivo');
+   assert.equal(paid.saldo,0);
+   assert.deepEqual(paid.consumosPendientes,[]);
+   assert.equal(paid.historial.length,3);
+   assert.deepEqual(paid.historial.filter(m=>m.tipo==='abono').map(m=>[m.metodoPago,m.monto,m.sinAsignar]).sort(),
+     [['efectivo',2.65,0],['transferencia',2.35,0]]);
+   assert.equal(paid.historial.find(m=>m.tipo==='cargo').estado,'pagado');
+   await card.locator('#cartera-c01 > span').first().filter({hasText:/Cuenta saldada.*0[.,]00/}).waitFor();
+   assert.equal(await pay.count(),0);
+  } finally {await browser.close();}
+ });
+}

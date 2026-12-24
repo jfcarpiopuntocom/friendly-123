@@ -33,7 +33,12 @@ if (nombres.length) {
 // Both the PR gate and the fallback promotion path call this selector.
 if (exists('release/capabilities.json')) {
   for (const file of ['test/ui-continuity.test.js','test/expense-presale-allocation-browser.test.js',
-    'test/expense-receipt-period.test.js','test/p0-one-apparatus-local-journey.test.cjs']) {
+    'test/expense-receipt-period.test.js','test/p0-one-apparatus-local-journey.test.cjs',
+    'test/p0-v970-credit-demo-app.test.cjs',
+    'test/p0-hermes-roles-cobros-real-source.test.cjs',
+    'test/credit-forward-gap.test.cjs',
+    'test/p0-v1001-fiado-primitive-fallback.test.cjs',
+    'test/sale-credit-browser-v489.test.js']) {
     if (!exists(file)) throw Error('Missing release guard: ' + file);
     elegidas.add(file);
   }
