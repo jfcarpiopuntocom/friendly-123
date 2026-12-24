@@ -659,7 +659,7 @@
         _pagoAutorizarCobro();
         enviado = true;
         var res = await fetch(API + "/clientes/" + clienteId + "/fiar", {
-          method:"POST", headers:{"Content-Type":"application/json"},
+          method:"POST", headers:{"X-F123-Receipt":"only", "Content-Type":"application/json"},
           body:JSON.stringify({monto:intentoActual.monto, motivo:intentoActual.motivo, opId:intentoActual.opId})
         });
         var r = await res.json();
@@ -970,10 +970,10 @@ function canonicalPaymentJSON(dato){
     var contextoPago = await guardarReferenciaPagoDurable(key, payload, false, clienteId, "payment", observacion);
     _pagoMismaSesion(contextoPago);
     _pagoAutorizarCobro(); // role may have changed while async IDB intent persisted
-    var response = await fetch(API + '/clientes/' + clienteId + '/abonar', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)});
+    var response = await fetch(API + '/clientes/' + clienteId + '/abonar', {method:'POST', headers:{"X-F123-Receipt":"only", 'Content-Type':'application/json'}, body:JSON.stringify(payload)});
     var result = await response.json();
     if (!response.ok || result.error) { var e = new Error(result.error || 'Could not confirm the payment.'); e.status = response.status; throw e; }
-    if (result.opId !== payload.opId || !result.movimientoId) throw new Error(es ? 'El pago no está confirmado. Conserva este importe para revisarlo.' : 'The payment is not confirmed. Keep this amount for review.');
+    if (result.opId !== payload.opId || typeof result.movimientoId !== "string" || !result.movimientoId.trim()) throw new Error(es ? 'El pago no está confirmado. Conserva este importe para revisarlo.' : 'The payment is not confirmed. Keep this amount for review.');
     if (!(opciones && opciones.conservarIntencion)) {
       _pagoMismaSesion(contextoPago);
       await _pagoLiberarReferencia(key, clienteId, "payment", payload.opId, contextoPago, {confirmedReceipt:String(result.movimientoId)});
@@ -996,11 +996,11 @@ function canonicalPaymentJSON(dato){
   async function confirmarAsignacion(clienteId, dato, contextoPago) {
     _pagoMismaSesion(contextoPago);
     var res = await fetch(API + "/clientes/" + clienteId + "/aplicar", {
-      method: "POST", headers: { "Content-Type": "application/json" },
+      method: "POST", headers: { "X-F123-Receipt": "only", "Content-Type": "application/json" },
       body: JSON.stringify({ abonoId: dato.abonoId, partes: dato.partes, opId: dato.opId })
     });
     var respuesta = await res.json().catch(function () { return {}; });
-    if (!res.ok || respuesta.error || !respuesta.aplicacionId || respuesta.opId !== dato.opId) {
+    if (!res.ok || respuesta.error || typeof respuesta.aplicacionId !== "string" || !respuesta.aplicacionId.trim() || respuesta.opId !== dato.opId) {
       var e = new Error(respuesta.error || "Payment saved; allocation pending confirmation."); e.status = res.status; throw e;
     }
     _pagoMismaSesion(contextoPago);

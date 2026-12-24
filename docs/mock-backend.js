@@ -4554,6 +4554,19 @@
 
   /* Claude 2026-10-07: vista de cartera + (solo dueno/admin) marca de cada cargo sin venta: `vinculables`
      = cuantas ventas fiadas del cliente podria elegir la persona. Sin candidatas, la UI no ofrece el boton. */
+  // Only call after the ledger confirms the write and, for allocations,
+  // the projection accepts it. Display errors cannot undo that receipt.
+  async function _respuestaConRecibo(opts, clienteId, recibo, info) {
+    if (opts.headers && opts.headers["X-F123-Receipt"] === "only") return J(recibo);
+    try {
+      const saldo = info || await window.AMG.Cartera.saldoDeCliente(clienteId, ventas);
+      const vista = await _vistaCarteraConVinculos(clienteId, saldo, _rolLocal() || "empleado");
+      return J(Object.assign(vista, recibo));
+    } catch (_) {
+      return J(Object.assign({ saldoProvisional: true }, recibo));
+    }
+  }
+
   async function _vistaCarteraConVinculos(clienteId, info, rol, contexto) {
     const ventasVista = contexto ? contexto.ventas : ventas;
     const vista = window.AMG.Cartera.vistaCarteraSegunRol(info, rol);
@@ -10034,7 +10047,7 @@
             return J({ error: "Invalid allocation reference." }, 400);
           }
           asignacion = await window.AMG.Cartera.aplicarAbono(c.id, String(body.abonoId || ""), partes, ventas, opId);
-          if (!asignacion || !asignacion.id) {
+          if (!asignacion || typeof asignacion.id !== "string" || !asignacion.id.trim()) {
             const _ueA = (window.AMG.Hechos && window.AMG.Hechos.ultimoError && window.AMG.Hechos.ultimoError()) || null;
             const _detA = _ueA ? ` [${_ueA.name || "Error"}: ${_ueA.message || ""}]` : "";
             return J({ error: "Payment saved, but allocation not confirmed." + _detA }, 503);
@@ -10052,8 +10065,7 @@
         if (!movimientos.some((m) => m.detalle && m.detalle.aplicacionId === asignacion.id)) {
           mov("cartera-aplicacion", { cliente: c.nombre, abonoId: String(body.abonoId || ""), aplicacionId: asignacion.id });
         }
-        return J(Object.assign(await _vistaCarteraConVinculos(c.id, info, _rolLocal() || "empleado"),
-          { aplicacionId: asignacion.id, opId: body.opId || null }));
+        return _respuestaConRecibo(opts, c.id, { aplicacionId: asignacion.id, opId: body.opId || null }, info);
       }
       const mCliFiar = path.match(/^\/api\/clientes\/([^/]+)\/(fiar|abonar)$/);
       if (mCliFiar && opts && opts.method === "POST") {
@@ -10103,6 +10115,9 @@
         } catch (e) {
           return J({ error: (e && e.message) || "No se pudo registrar el movimiento." }, e && e.status === 409 ? 409 : 400);
         }
+        if (!recibo || typeof recibo.id !== "string" || !recibo.id.trim()) {
+          return J({ error: "Missing customer ledger receipt." }, 503);
+        }
         const _autorLocalHecho = (window.AMG.Hechos && typeof window.AMG.Hechos.instanceId === "function")
           ? String(window.AMG.Hechos.instanceId() || "") : "";
         const _reciboEsNuevoLocal = !_yaExistiaOpEnHechos &&
@@ -10129,9 +10144,7 @@
           }
           }
         }
-        const info = await window.AMG.Cartera.saldoDeCliente(c.id, ventas);
-        const rol = (window.OCAuth && window.OCAuth.rolActual && window.OCAuth.rolActual()) || "empleado";
-        return J(Object.assign(await _vistaCarteraConVinculos(c.id, info, rol), {movimientoId: recibo.id, opId: body.opId || null}));
+        return _respuestaConRecibo(opts, c.id, { movimientoId: recibo.id, opId: body.opId || null });
       }
 
       const mCliRev = path.match(/^\/api\/clientes\/([^/]+)\/revertir-abono$/);

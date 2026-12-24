@@ -37,6 +37,7 @@ if (exists('release/capabilities.json')) {
     'test/p0-v970-credit-demo-app.test.cjs',
     'test/p0-hermes-roles-cobros-real-source.test.cjs',
     'test/credit-forward-gap.test.cjs',
+    'test/credit-receipt-boundary.test.cjs',
     'test/p0-v1001-fiado-primitive-fallback.test.cjs',
     'test/sale-credit-browser-v489.test.js']) {
     if (!exists(file)) throw Error('Missing release guard: ' + file);

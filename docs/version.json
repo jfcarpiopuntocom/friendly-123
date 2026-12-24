@@ -1,10 +1,10 @@
 {
-  "version": "v1.0.2",
-  "fecha": "2026-12-23",
-  "changelog": "v1.0.2 · Sin errores ciegos restantes en cartera: _errorHecho en cartera.js cubre asignaciones, reversos y vínculos; el reverso de abono y el abono directo muestran la causa HTTP/JSON exacta; /aplicar 503 incluye ultimoError().",
+  "version": "v1.0.3",
+  "fecha": "2026-12-24",
+  "changelog": "v1.0.3 · Los fiados y abonos se confirman con el recibo guardado aunque falle la vista del saldo. Se verifica cada asignación a compras antes de confirmarla.",
   "requerida": false,
-  "shell": "f123-shell-v1002",
+  "shell": "f123-shell-v1003",
   "apagar": [],
-  "releaseName": "v1.0.2",
-  "cacheGeneration": "golden540"
+  "releaseName": "v1.0.3",
+  "cacheGeneration": "golden541"
 }
