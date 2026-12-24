@@ -9,7 +9,12 @@ const {selectTests} = require('../scripts/pruebas-del-area.cjs');
 test('even CSS-only releases exercise the customer workflows before promotion', () => {
   const selected = selectTests(['docs/app-style-02.min.css']);
   for (const file of ['ui-continuity.test.js','expense-presale-allocation-browser.test.js',
-    'expense-receipt-period.test.js','p0-one-apparatus-local-journey.test.cjs']) {
+    'expense-receipt-period.test.js','p0-one-apparatus-local-journey.test.cjs',
+    'p0-v970-credit-demo-app.test.cjs',
+    'p0-hermes-roles-cobros-real-source.test.cjs',
+    'credit-forward-gap.test.cjs',
+    'p0-v1001-fiado-primitive-fallback.test.cjs',
+    'sale-credit-browser-v489.test.js']) {
     assert.ok(selected.includes('test/' + file), 'missing release guard: ' + file);
   }
 });
