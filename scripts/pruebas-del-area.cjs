@@ -39,7 +39,8 @@ if (exists('release/capabilities.json')) {
     'test/credit-forward-gap.test.cjs',
     'test/credit-receipt-boundary.test.cjs',
     'test/p0-v1001-fiado-primitive-fallback.test.cjs',
-    'test/sale-credit-browser-v489.test.js']) {
+    'test/sale-credit-browser-v489.test.js',
+    'test/credit-sale-payment-pin.test.js']) {
     if (!exists(file)) throw Error('Missing release guard: ' + file);
     elegidas.add(file);
   }
