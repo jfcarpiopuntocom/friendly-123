@@ -1612,7 +1612,8 @@ function canonicalPaymentJSON(dato){
           errorAsignacion(e);
         } else {
           msg.style.color = "#B0183E";
-          msg.textContent = (e && e.message) || (es ? "No se pudo confirmar el abono." : "Could not confirm the payment.");
+          var _stAb = e && e.status ? ("HTTP " + e.status + ": ") : "";
+          msg.textContent = (e && e.message) ? (_stAb + e.message) : (es ? "No se pudo confirmar el abono." : "Could not confirm the payment.");
         }
       }).finally(function () {
         enCursoAbono = false;
@@ -1681,11 +1682,17 @@ function canonicalPaymentJSON(dato){
       msg.textContent = es?"Guardando…":"Saving…";
       var url = "/api/clientes/" + encodeURIComponent(cid) + "/";
       var datos = {abonoId:pago.id, motivo:razon, opId:"reverso-abono:" + clave};
-      var info;
+      var info, _errRev = "";
       try {
         var res = await fetch(url+"revertir-abono", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(datos)});
         if (res.ok) info = await res.json();
-      } catch (_) {}
+        else {
+          var _jbRev = await res.json().catch(function () { return null; });
+          _errRev = " (HTTP " + res.status + (_jbRev && _jbRev.error ? ": " + String(_jbRev.error).slice(0, 140) : "") + ")";
+        }
+      } catch (eRev) {
+        _errRev = (eRev && eRev.message) ? " (" + String(eRev.message).slice(0, 140) + ")" : "";
+      }
       // A lost response is ambiguous. Read the ledger instead of submitting again.
       if (!info && vigente()) {
         try {
@@ -1698,7 +1705,7 @@ function canonicalPaymentJSON(dato){
       var confirmado = info && !info.saldoProvisional && info.integridad?.ok &&
         info.historial?.some(function(h) { return h.tipo==="reverso_abono" && h.abonoId===pago.id && h.monto===pago.monto; });
       var mensaje = confirmado ? (es?"Abono revertido · ":"Payment reversed · ") + importe :
-        (es?"No se pudo confirmar el reverso. Consulta el historial.":"Reversal unconfirmed. Check the history.");
+        ((es?"No se pudo confirmar el reverso. Consulta el historial.":"Reversal unconfirmed. Check the history.") + _errRev);
       if (!await repintar(info, mensaje) || generacion !== generacionSesionPlanes) return;
       anunciarRecibo(mensaje);
       refrescarHoy();
