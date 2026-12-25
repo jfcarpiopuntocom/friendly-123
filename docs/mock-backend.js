@@ -10034,7 +10034,7 @@
             return J({ error: "Invalid allocation reference." }, 400);
           }
           asignacion = await window.AMG.Cartera.aplicarAbono(c.id, String(body.abonoId || ""), partes, ventas, opId);
-          if (!asignacion || !asignacion.id) {
+          if (!asignacion || typeof asignacion.id !== "string" || !asignacion.id.trim()) {
             const _ueA = (window.AMG.Hechos && window.AMG.Hechos.ultimoError && window.AMG.Hechos.ultimoError()) || null;
             const _detA = _ueA ? ` [${_ueA.name || "Error"}: ${_ueA.message || ""}]` : "";
             return J({ error: "Payment saved, but allocation not confirmed." + _detA }, 503);
@@ -10052,8 +10052,14 @@
         if (!movimientos.some((m) => m.detalle && m.detalle.aplicacionId === asignacion.id)) {
           mov("cartera-aplicacion", { cliente: c.nombre, abonoId: String(body.abonoId || ""), aplicacionId: asignacion.id });
         }
-        return J(Object.assign(await _vistaCarteraConVinculos(c.id, info, _rolLocal() || "empleado"),
-          { aplicacionId: asignacion.id, opId: body.opId || null }));
+        // Only an accepted allocation can issue a receipt, even in receipt-only mode.
+        const confirmado = { aplicacionId: asignacion.id, opId: body.opId || null };
+        if (opts.headers && opts.headers["X-F123-Receipt"] === "only") return J(confirmado);
+        try {
+          return J(Object.assign(await _vistaCarteraConVinculos(c.id, info, _rolLocal() || "empleado"), confirmado));
+        } catch (_) {
+          return J(Object.assign({ saldoProvisional: true }, confirmado));
+        }
       }
       const mCliFiar = path.match(/^\/api\/clientes\/([^/]+)\/(fiar|abonar)$/);
       if (mCliFiar && opts && opts.method === "POST") {
@@ -10103,6 +10109,9 @@
         } catch (e) {
           return J({ error: (e && e.message) || "No se pudo registrar el movimiento." }, e && e.status === 409 ? 409 : 400);
         }
+        if (!recibo || typeof recibo.id !== "string" || !recibo.id.trim()) {
+          return J({ error: "Missing customer ledger receipt." }, 503);
+        }
         const _autorLocalHecho = (window.AMG.Hechos && typeof window.AMG.Hechos.instanceId === "function")
           ? String(window.AMG.Hechos.instanceId() || "") : "";
         const _reciboEsNuevoLocal = !_yaExistiaOpEnHechos &&
@@ -10129,9 +10138,16 @@
           }
           }
         }
-        const info = await window.AMG.Cartera.saldoDeCliente(c.id, ventas);
-        const rol = (window.OCAuth && window.OCAuth.rolActual && window.OCAuth.rolActual()) || "empleado";
-        return J(Object.assign(await _vistaCarteraConVinculos(c.id, info, rol), {movimientoId: recibo.id, opId: body.opId || null}));
+        // A failed balance read cannot undo a committed movement. Legacy clients
+        // still receive the customer view when available, never a fabricated zero.
+        const confirmado = { movimientoId: recibo.id, opId: body.opId || null };
+        if (opts.headers && opts.headers["X-F123-Receipt"] === "only") return J(confirmado);
+        try {
+          const info = await window.AMG.Cartera.saldoDeCliente(c.id, ventas);
+          return J(Object.assign(await _vistaCarteraConVinculos(c.id, info, _rolLocal() || "empleado"), confirmado));
+        } catch (_) {
+          return J(Object.assign({ saldoProvisional: true }, confirmado));
+        }
       }
 
       const mCliRev = path.match(/^\/api\/clientes\/([^/]+)\/revertir-abono$/);

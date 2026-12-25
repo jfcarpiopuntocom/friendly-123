@@ -5955,7 +5955,7 @@ async function confirmarVentaConInfo(id, esTicket){
           // Codex 2026-10-07: retain the returned sale ID; never infer a debt link from its label.
           // One idempotent retry on transient network/5xx failure before surfacing exact error detail.
           const _postFiar = () => fetch(`${API}/clientes/${clienteId}/fiar`, {
-            method: "POST", headers: { "Content-Type": "application/json" },
+            method: "POST", headers: { "Content-Type": "application/json", "X-F123-Receipt": "only" },
             body: JSON.stringify({ monto: _montoFiado, motivo: `Sale on credit: ${_nombreFiado}`, ventaId: data.ventaId })
           });
           let deudaRes;
@@ -5973,6 +5973,10 @@ async function confirmarVentaConInfo(id, esTicket){
             } catch (_) {}
           }
           if (!deudaRes.ok) throw new Error(`Debt posting failed (${deudaRes.status}${_det})`);
+          const deuda = await deudaRes.json();
+          if (!deuda || deuda.error || typeof deuda.movimientoId !== "string" || !deuda.movimientoId.trim()) {
+            throw new Error("Missing credit sale receipt.");
+          }
           try { window.OCReactivo && window.OCReactivo.emitir("clientes"); } catch (_) {}
         } catch (e) {
           console.error("[fiado] no se pudo confirmar la deuda:", e);
