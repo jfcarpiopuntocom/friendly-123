@@ -14,7 +14,8 @@ test('even CSS-only releases exercise the customer workflows before promotion', 
     'p0-hermes-roles-cobros-real-source.test.cjs',
     'credit-forward-gap.test.cjs',
     'p0-v1001-fiado-primitive-fallback.test.cjs',
-    'sale-credit-browser-v489.test.js']) {
+    'sale-credit-browser-v489.test.js',
+    'credit-sale-payment-pin.test.js']) {
     assert.ok(selected.includes('test/' + file), 'missing release guard: ' + file);
   }
 });
