@@ -5950,6 +5950,7 @@ async function confirmarVentaConInfo(id, esTicket){
       // Use the committed sale total, including its actual markdown and quantity.
       const _montoFiado = data.montoVenta;
       if (_montoFiado !== 0) {
+        let conflictoFiado = false;
         try {
           if (!Number.isFinite(_montoFiado) || _montoFiado < 0) throw new Error("Missing committed sale amount");
           // Codex 2026-10-07: retain the returned sale ID; never infer a debt link from its label.
@@ -5965,6 +5966,7 @@ async function confirmarVentaConInfo(id, esTicket){
           } catch (_) {
             deudaRes = await _postFiar();
           }
+          conflictoFiado = deudaRes.status === 409;
           let _det = "";
           if (!deudaRes.ok) {
             try {
@@ -5979,21 +5981,40 @@ async function confirmarVentaConInfo(id, esTicket){
           }
           try { window.OCReactivo && window.OCReactivo.emitir("clientes"); } catch (_) {}
         } catch (e) {
-          console.error("[fiado] no se pudo confirmar la deuda:", e);
-          const es = window.OCI18n && window.OCI18n.locale && window.OCI18n.locale() === "es";
-          // v736 (JFC 2026-11-11): este aviso ya NO es un alert nativo bloqueante; el MISMO texto
-          // se muestra como línea dentro de la ficha del producto (o en el contenedor del toast de venta).
-          // Para volver al cuadro bloqueante: reemplazar este bloque por un alert nativo con _txtFiado. Texto sin cambios.
-          const _causaFiado = (e && e.message) ? ` (${String(e.message).slice(0, 180)})` : "";
-          const _txtFiado = (es
-            ? "La venta quedó registrada, pero no se pudo confirmar el fiado. Revisa primero el saldo del cliente; no repitas la venta."
-            : "The sale was recorded, but the debt could not be confirmed. Check the customer's balance first; do not repeat the sale.") + _causaFiado;
-          const _hostFiado = document.getElementById(fichaTargetActual) || document.getElementById("oc-toast-venta");
-          if (_hostFiado) {
-            let _lin = document.getElementById("oc-fiado-aviso");
-            if (!_lin) { _lin = document.createElement("div"); _lin.id = "oc-fiado-aviso"; _lin.className = "linea"; _lin.setAttribute("role", "alert"); _hostFiado.appendChild(_lin); }
-            _lin.style.cssText = "font-size:14px;font-weight:700;margin-top:10px;color:var(--rojo-ink,#a3392a);";
-            _lin.textContent = _txtFiado;
+          // The committed sale can itself carry the obligation if the secondary write fails.
+          // Only an exact, payable match for this customer can confirm it.
+          let verificado = false;
+          try {
+            const r = await fetch(`${API}/clientes/${clienteId}/cartera`, { cache: "no-store" });
+            const vista = r.ok ? await r.json() : null;
+            const cargos = vista && !vista.error && vista.saldoProvisional === false &&
+              Array.isArray(vista.consumosPendientes) ?
+              vista.consumosPendientes.filter(c => c.cargoKey === "venta:" + data.ventaId) : [];
+            const centavos = Math.round(_montoFiado * 100);
+            verificado = !conflictoFiado && Number.isFinite(_montoFiado) && Number.isSafeInteger(centavos) && centavos > 0 &&
+              cargos.length === 1 && Number.isFinite(cargos[0].monto) &&
+              Number.isFinite(cargos[0].pendiente) && cargos[0].pendiente > 0 && cargos[0].pendiente <= cargos[0].monto &&
+              Math.round(cargos[0].monto * 100) === centavos;
+          } catch (_) {}
+          if (verificado) {
+            try { window.OCReactivo && window.OCReactivo.emitir("clientes"); } catch (_) {}
+          } else {
+            console.error("[fiado] no se pudo confirmar la deuda:", e);
+            const es = window.OCI18n && window.OCI18n.locale && window.OCI18n.locale() === "es";
+            // v736 (JFC 2026-11-11): este aviso ya NO es un alert nativo bloqueante; el MISMO texto
+            // se muestra como línea dentro de la ficha del producto (o en el contenedor del toast de venta).
+            // Para volver al cuadro bloqueante: reemplazar este bloque por un alert nativo con _txtFiado. Texto sin cambios.
+            const _causaFiado = (e && e.message) ? ` (${String(e.message).slice(0, 180)})` : "";
+            const _txtFiado = (es
+              ? "La venta quedó registrada, pero no se pudo confirmar el fiado. Revisa primero el saldo del cliente; no repitas la venta."
+              : "The sale was recorded, but the debt could not be confirmed. Check the customer's balance first; do not repeat the sale.") + _causaFiado;
+            const _hostFiado = document.getElementById(fichaTargetActual) || document.getElementById("oc-toast-venta");
+            if (_hostFiado) {
+              let _lin = document.getElementById("oc-fiado-aviso");
+              if (!_lin) { _lin = document.createElement("div"); _lin.id = "oc-fiado-aviso"; _lin.className = "linea"; _lin.setAttribute("role", "alert"); _hostFiado.appendChild(_lin); }
+              _lin.style.cssText = "font-size:14px;font-weight:700;margin-top:10px;color:var(--rojo-ink,#a3392a);";
+              _lin.textContent = _txtFiado;
+            }
           }
         }
       }

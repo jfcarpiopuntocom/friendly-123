@@ -1,10 +1,10 @@
 {
-  "version": "v1.0.3",
-  "fecha": "2026-12-24",
-  "changelog": "v1.0.3 · Los fiados y abonos se confirman con el recibo guardado aunque falle la vista del saldo. Se verifica cada asignación a compras antes de confirmarla.",
+  "version": "v1.0.4",
+  "fecha": "2026-12-30",
+  "changelog": "v1.0.4 · Si falla el registro secundario de un fiado, se verifica la deuda pendiente de esa venta y cliente por el importe exacto.",
   "requerida": false,
-  "shell": "f123-shell-v1003",
+  "shell": "f123-shell-v1004",
   "apagar": [],
-  "releaseName": "v1.0.3",
-  "cacheGeneration": "golden541"
+  "releaseName": "v1.0.4",
+  "cacheGeneration": "golden542"
 }

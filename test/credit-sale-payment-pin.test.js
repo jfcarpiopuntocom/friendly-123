@@ -4,7 +4,7 @@ const assert=require('node:assert/strict');
 const {chromium,webkit}=require('playwright');
 const {startServer,openDevice}=require('./helpers/e2e-app.cjs');
 
-for(const engine of [chromium,webkit]) test(engine.name()+' owned notebook: two credit sales, one payment and reopening',{timeout:90000},async t=>{
+for(const engine of [chromium,webkit]) for(const mode of ['normal','secondary failure','wrong amount']) test(mode+' '+engine.name()+' owned notebook: two credit sales, one payment and reopening',{timeout:90000},async t=>{
  const {srv,base}=await startServer();
  t.after(()=>srv.close());
  const browser=await engine.launch();
@@ -38,6 +38,26 @@ for(const engine of [chromium,webkit]) test(engine.name()+' owned notebook: two 
   return {id,item};
  });
  await p.locator('button[data-vista="escanear"]').click();
+ const degraded=mode!=='normal';
+ if(mode==='wrong amount')await p.evaluate(()=>{
+  const original=window.fetch;
+  window.fetch=async(url,opts)=>{
+   const r=await original(url,opts);
+   if(!String(url).endsWith('/cartera')||!window.failures)return r;
+   const v=await r.json();
+   for(const c of v.consumosPendientes)c.monto+=0.01;
+   window.changed=true;
+   return new Response(JSON.stringify(v));
+  };
+ });
+ if(degraded)await p.evaluate(()=>{
+  const register=AMG.Cartera.registrarMovimiento;
+  window.failures=0;
+  AMG.Cartera.registrarMovimiento=async function(...args){
+   if(args[1]==='cargo'&&args[4]?.ventaId){window.failures++;throw Error('Synthetic secondary failure');}
+   return register.apply(this,args);
+  };
+ });
  for(const amount of [108,3]){
   await p.locator('[data-vender-tile="'+item+'"]').click();
   await p.locator('#vi-cliente').selectOption(id);
@@ -48,7 +68,16 @@ for(const engine of [chromium,webkit]) test(engine.name()+' owned notebook: two 
   }
   await p.locator('#vi-confirmar').click();
   await p.locator('#vi-cliente').waitFor({state:'detached'});
-  await p.waitForFunction(async ([id,n])=>(await AMG.Hechos.todos()).filter(h=>h.tipo==='cartera_cargo'&&h.datos.clienteId===id).length===n,[id,amount===108?1:2]);
+  if(degraded){
+   await p.waitForFunction(()=>!_ventasEnCurso.size);
+   assert.equal(await p.evaluate(()=>window.failures),amount===108?1:2);
+   if(mode==='wrong amount'){
+    assert.equal(await p.evaluate(()=>window.changed),true);
+    assert.equal(await p.locator('#oc-fiado-aviso').count(),1);
+    return;
+   }
+   assert.equal(await p.locator('#oc-fiado-aviso').count(),0);
+  }else await p.waitForFunction(async ([id,n])=>(await AMG.Hechos.todos()).filter(h=>h.tipo==='cartera_cargo'&&h.datos.clienteId===id).length===n,[id,amount===108?1:2]);
  }
  await p.locator('button[data-vista="clientes"]').click();
  const card=p.locator('.cliente-card[data-cliente-id="'+id+'"]');
