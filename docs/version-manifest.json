@@ -1,6 +1,6 @@
 {
-  "version": "v1.0.3",
-  "shell": "f123-shell-v1003",
+  "version": "v1.0.4",
+  "shell": "f123-shell-v1004",
   "algoritmo": "sha256",
   "files": {
     "./index.html": "sha256-6869c3b495552094619599859798f3417af7b38a9842119c8a68ec6429b5c93b",
@@ -83,7 +83,7 @@
     "./device-environment.js": "sha256-5517a20f30d38eed8097a82f1925e9d2c6f456de19aed6e443ed383705d4b5cd",
     "./micelio-ui.min.js": "sha256-3dea3a568249b3576a0e0a7e8ed8e6cc76aec313ad88dfd50a7abf803b24e0ca",
     "./tablero.html": "sha256-084ef03c6d1420c9ddfa692818cca1fc710f83f6b3db54ec73bfeb5fb7ee2387",
-    "./dashboard.html": "sha256-c36d04b37f4c1a28eefdc06d7eed836508103ae8f7b57d23ce85d310cd533403",
+    "./dashboard.html": "sha256-53f7e8592f6b7ff32165aa5eeeaf60ff152594575f50be984c7b2afb48b4a621",
     "./dashboard-updates.js": "sha256-b0455ef4a11cf0a39789e7b9e0c6b7bae35b2f981d9c164db5cb944c17e92b52",
     "./tablero-avanzado.js": "sha256-c0ffd90aa930474c4cb48025660ee244a94b7260bfdeb4f1b91fee0c26d71454",
     "./borradores.min.js": "sha256-074c104a416e866382a20e5302972d946c979d95fc508cf8468722bbb3212510",
@@ -122,7 +122,7 @@
     "./manifest.json": "sha256-743a5bb38267f5bfc683b81232d64227e5d6c6bec0dd3dd35856029da1db8923",
     "./dashboard-manifest.json": "sha256-c1847d560f60b8639d590ae6bf7dad29c6b1e88604cb3d4949d54e556a83f870",
     "./pwa-rescue.html": "sha256-51917debbf27e6c529869a2fa88764f1d04405b55823b265d547890c714a1967",
-    "./app-inline-01.min.js": "sha256-553c47237a4417a360368a6502b169a75e6238658099eface2ea335ffce30fdf",
+    "./app-inline-01.min.js": "sha256-44f7a04a2c53fe7074823b62b5a7d61c9642a26cda0daa32ee1e5bcbfbda6841",
     "./commissions-by-person.js": "sha256-ee6d9ad048acc483c566c0adb58e1fc7aac940a278bbdb8b1cbcc127cae6020c",
     "./app-inline-02.min.js": "sha256-b47c0440ecc7c35d54332f9be3bf992b033114708bce3283cc523aebf8932588",
     "./app-inline-03.min.js": "sha256-8beb02b59eb92a2c483ffe2bef5a5dfc4aa9e73e3eabf749b34053884519c460",
